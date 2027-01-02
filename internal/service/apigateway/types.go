@@ -39,25 +39,29 @@ type Resource struct {
 
 // Method represents an API Gateway method.
 type Method struct {
-	HTTPMethod        string       `json:"httpMethod"`
-	AuthorizationType string       `json:"authorizationType,omitempty"`
-	AuthorizerID      string       `json:"authorizerId,omitempty"`
-	APIKeyRequired    bool         `json:"apiKeyRequired,omitempty"`
-	OperationName     string       `json:"operationName,omitempty"`
-	MethodIntegration *Integration `json:"methodIntegration,omitempty"`
+	HTTPMethod          string       `json:"httpMethod"`
+	AuthorizationType   string       `json:"authorizationType,omitempty"`
+	AuthorizerID        string       `json:"authorizerId,omitempty"`
+	AuthorizationScopes []string     `json:"authorizationScopes,omitempty"`
+	APIKeyRequired      bool         `json:"apiKeyRequired,omitempty"`
+	OperationName       string       `json:"operationName,omitempty"`
+	MethodIntegration   *Integration `json:"methodIntegration,omitempty"`
 }
 
 // Authorizer represents an API Gateway authorizer. Only the fields kumo needs
 // to authorize a request are modeled.
 type Authorizer struct {
-	ID                           string `json:"id"`
-	RestAPIID                    string `json:"-"` // internal: owning REST API
-	Name                         string `json:"name"`
-	Type                         string `json:"type"` // "REQUEST" | "TOKEN" | "COGNITO_USER_POOLS"
-	AuthorizerURI                string `json:"authorizerUri,omitempty"`
-	IdentitySource               string `json:"identitySource,omitempty"`
-	IdentityValidationExpression string `json:"identityValidationExpression,omitempty"`
-	AuthorizerResultTTLInSeconds int32  `json:"authorizerResultTtlInSeconds,omitempty"`
+	ID        string `json:"id"`
+	RestAPIID string `json:"-"` // internal: owning REST API
+	Name      string `json:"name"`
+	Type      string `json:"type"` // "REQUEST" | "TOKEN" | "COGNITO_USER_POOLS"
+	// ProviderARNs are the user pools of a COGNITO_USER_POOLS authorizer. An
+	// authorizer stored by an earlier version has none.
+	ProviderARNs                 []string `json:"providerARNs,omitempty"`
+	AuthorizerURI                string   `json:"authorizerUri,omitempty"`
+	IdentitySource               string   `json:"identitySource,omitempty"`
+	IdentityValidationExpression string   `json:"identityValidationExpression,omitempty"`
+	AuthorizerResultTTLInSeconds int32    `json:"authorizerResultTtlInSeconds,omitempty"`
 }
 
 // Integration represents an API Gateway integration.
@@ -143,12 +147,13 @@ type ResourceResponse struct {
 
 // MethodOutput represents a Method in response.
 type MethodOutput struct {
-	HTTPMethod        string             `json:"httpMethod,omitempty"`
-	AuthorizationType string             `json:"authorizationType,omitempty"`
-	AuthorizerID      string             `json:"authorizerId,omitempty"`
-	APIKeyRequired    bool               `json:"apiKeyRequired,omitempty"`
-	OperationName     string             `json:"operationName,omitempty"`
-	MethodIntegration *IntegrationOutput `json:"methodIntegration,omitempty"`
+	HTTPMethod          string             `json:"httpMethod,omitempty"`
+	AuthorizationType   string             `json:"authorizationType,omitempty"`
+	AuthorizerID        string             `json:"authorizerId,omitempty"`
+	AuthorizationScopes []string           `json:"authorizationScopes,omitempty"`
+	APIKeyRequired      bool               `json:"apiKeyRequired,omitempty"`
+	OperationName       string             `json:"operationName,omitempty"`
+	MethodIntegration   *IntegrationOutput `json:"methodIntegration,omitempty"`
 }
 
 // IntegrationOutput represents an Integration in response.
@@ -175,10 +180,11 @@ type GetResourcesResponse struct {
 
 // PutMethodRequest represents a PutMethod request.
 type PutMethodRequest struct {
-	AuthorizationType string `json:"authorizationType"`
-	AuthorizerID      string `json:"authorizerId,omitempty"`
-	APIKeyRequired    bool   `json:"apiKeyRequired,omitempty"`
-	OperationName     string `json:"operationName,omitempty"`
+	AuthorizationType   string   `json:"authorizationType"`
+	AuthorizerID        string   `json:"authorizerId,omitempty"`
+	AuthorizationScopes []string `json:"authorizationScopes,omitempty"`
+	APIKeyRequired      bool     `json:"apiKeyRequired,omitempty"`
+	OperationName       string   `json:"operationName,omitempty"`
 }
 
 // CreateAuthorizerRequest represents a CreateAuthorizer request.
@@ -186,12 +192,13 @@ type PutMethodRequest struct {
 // AuthorizerResultTTLInSeconds is a pointer because an explicit 0 (caching
 // disabled) and an absent field (AWS defaults to 300) are different.
 type CreateAuthorizerRequest struct {
-	Name                         string `json:"name"`
-	Type                         string `json:"type"`
-	AuthorizerURI                string `json:"authorizerUri,omitempty"`
-	IdentitySource               string `json:"identitySource,omitempty"`
-	IdentityValidationExpression string `json:"identityValidationExpression,omitempty"`
-	AuthorizerResultTTLInSeconds *int32 `json:"authorizerResultTtlInSeconds,omitempty"`
+	Name                         string   `json:"name"`
+	Type                         string   `json:"type"`
+	ProviderARNs                 []string `json:"providerARNs,omitempty"`
+	AuthorizerURI                string   `json:"authorizerUri,omitempty"`
+	IdentitySource               string   `json:"identitySource,omitempty"`
+	IdentityValidationExpression string   `json:"identityValidationExpression,omitempty"`
+	AuthorizerResultTTLInSeconds *int32   `json:"authorizerResultTtlInSeconds,omitempty"`
 }
 
 // resolvedTTL returns the requested result TTL, applying the AWS default of 300
@@ -207,13 +214,14 @@ func (r *CreateAuthorizerRequest) resolvedTTL() int32 {
 // AuthorizerResponse represents an Authorizer response. The result TTL is
 // always emitted: 0 means caching is disabled, which is not the same as absent.
 type AuthorizerResponse struct {
-	ID                           string `json:"id"`
-	Name                         string `json:"name"`
-	Type                         string `json:"type"`
-	AuthorizerURI                string `json:"authorizerUri,omitempty"`
-	IdentitySource               string `json:"identitySource,omitempty"`
-	IdentityValidationExpression string `json:"identityValidationExpression,omitempty"`
-	AuthorizerResultTTLInSeconds int32  `json:"authorizerResultTtlInSeconds"`
+	ID                           string   `json:"id"`
+	Name                         string   `json:"name"`
+	Type                         string   `json:"type"`
+	ProviderARNs                 []string `json:"providerARNs,omitempty"`
+	AuthorizerURI                string   `json:"authorizerUri,omitempty"`
+	IdentitySource               string   `json:"identitySource,omitempty"`
+	IdentityValidationExpression string   `json:"identityValidationExpression,omitempty"`
+	AuthorizerResultTTLInSeconds int32    `json:"authorizerResultTtlInSeconds"`
 }
 
 // GetAuthorizersResponse represents a GetAuthorizers response.

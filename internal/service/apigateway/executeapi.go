@@ -41,14 +41,10 @@ func (s *Service) HandleExecuteAPI(w http.ResponseWriter, r *http.Request, apiID
 		return true
 	}
 
-	// CUSTOM methods run a REQUEST-type Lambda authorizer before the
-	// integration; only an Allow lets the request continue.
-	if resolved.method.AuthorizationType == authTypeCustom {
-		if status := s.authorize(r, apiID, stage, &resolved); status != 0 {
-			writeExecuteError(w, status, authorizerErrorMessage(status))
+	if status := s.authorizeMethod(r, apiID, stage, &resolved); status != 0 {
+		writeExecuteError(w, status, authorizerErrorMessage(status))
 
-			return true
-		}
+		return true
 	}
 
 	execapi.Dispatch(w, r,

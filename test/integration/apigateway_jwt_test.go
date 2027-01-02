@@ -17,6 +17,8 @@ import (
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/apigateway"
+	apigatewaytypes "github.com/aws/aws-sdk-go-v2/service/apigateway/types"
 	"github.com/aws/aws-sdk-go-v2/service/apigatewayv2"
 	apigatewayv2types "github.com/aws/aws-sdk-go-v2/service/apigatewayv2/types"
 	"github.com/aws/aws-sdk-go-v2/service/cognitoidentityprovider"
@@ -120,6 +122,66 @@ func signedJWT(t *testing.T, key *rsa.PrivateKey, header, claims map[string]any)
 	}
 
 	return strings.Join(append(segments, base64.RawURLEncoding.EncodeToString(signature)), ".")
+}
+
+// cognitoAPI wires GET /items/{id} behind a COGNITO_USER_POOLS authorizer of
+// user's pool, requiring one of scopes, and returns the API id.
+func cognitoAPI(t *testing.T, user signedInUser, scopes ...string) string {
+	t.Helper()
+
+	return authorizedAPI(t, executeAPIClient(t), "COGNITO_USER_POOLS", scopes, &apigateway.CreateAuthorizerInput{
+		Type:         apigatewaytypes.AuthorizerTypeCognitoUserPools,
+		ProviderARNs: []string{"arn:aws:cognito-idp:us-east-1:000000000000:userpool/" + user.poolID},
+	})
+}
+
+// requireCognitoStatuses calls the API with each Authorization header and checks
+// the status.
+func requireCognitoStatuses(t *testing.T, apiID string, auth map[string]string, want map[string]int) {
+	t.Helper()
+
+	for name, header := range auth {
+		if status, _ := authorizerContextOf(t, apiID, header); status != want[name] {
+			t.Errorf("%s = %d, want %d", name, status, want[name])
+		}
+	}
+}
+
+// Without authorization scopes a method takes an ID token of its user pools.
+// https://docs.aws.amazon.com/apigateway/latest/developerguide/apigateway-enable-cognito-user-pool.html
+func TestExecuteAPIAuthorizer_Cognito(t *testing.T) {
+	user := signIn(t, "executeapi-cognito")
+	apiID := cognitoAPI(t, user)
+
+	const ok, refused = http.StatusOK, http.StatusUnauthorized
+
+	requireCognitoStatuses(t, apiID,
+		map[string]string{
+			"no token": "", "no JWT": "token", "forged token": forgedJWT(t, user.idToken),
+			"another pool": signIn(t, "executeapi-cognito-other").idToken, "access token": user.accessToken,
+			"ID token": user.idToken, "Bearer ID token": "Bearer " + user.idToken,
+		},
+		map[string]int{
+			"no token": refused, "no JWT": refused, "forged token": refused, "another pool": refused,
+			"access token": refused, "ID token": ok, "Bearer ID token": ok,
+		},
+	)
+
+	_, authorized := authorizerContextOf(t, apiID, user.idToken)
+	if claims, _ := authorized["claims"].(map[string]any); claims["cognito:username"] != "executeapi-cognito" {
+		t.Errorf("requestContext.authorizer = %v, want the claims of the token", authorized)
+	}
+}
+
+// With authorization scopes a method takes an access token with one of them.
+func TestExecuteAPIAuthorizer_CognitoScopes(t *testing.T) {
+	user := signIn(t, "executeapi-cognito-scopes")
+	auth := map[string]string{"ID token": user.idToken, "access token": user.accessToken}
+
+	requireCognitoStatuses(t, cognitoAPI(t, user, "aws.cognito.signin.user.admin"), auth,
+		map[string]int{"ID token": http.StatusUnauthorized, "access token": http.StatusOK})
+	requireCognitoStatuses(t, cognitoAPI(t, user, "items/read"), auth,
+		map[string]int{"ID token": http.StatusUnauthorized, "access token": http.StatusUnauthorized})
 }
 
 // jwtProtectedAPI wires GET /me behind a JWT authorizer of the issuer and
