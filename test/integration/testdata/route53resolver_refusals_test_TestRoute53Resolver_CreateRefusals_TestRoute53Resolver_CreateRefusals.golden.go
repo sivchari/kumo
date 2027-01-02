@@ -11,6 +11,10 @@
     "Status": 400,
     "Code": "InvalidParameterException"
   },
+  "empty_tag_key": {
+    "Status": 400,
+    "Code": "InvalidParameterException"
+  },
   "endpoint_type": {
     "Status": 400,
     "Code": "InvalidParameterException"
@@ -36,6 +40,14 @@
     "Code": "InvalidParameterException"
   },
   "long_domain": {
+    "Status": 400,
+    "Code": "InvalidParameterException"
+  },
+  "long_tag_key": {
+    "Status": 400,
+    "Code": "InvalidParameterException"
+  },
+  "long_tag_value": {
     "Status": 400,
     "Code": "InvalidParameterException"
   },

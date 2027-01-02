@@ -16,6 +16,23 @@ const (
 	errInvalidTag = "InvalidTagException"
 )
 
+// checkTagCount checks the number of tags a request gives.
+func checkTagCount(tags []Tag) error {
+	if len(tags) > maxTags {
+		return invalidParameter("Tags must have at most %d items", maxTags)
+	}
+
+	return nil
+}
+
+// invalidTagIndex returns the index of the first tag whose key or value is
+// outside the limits, which count characters and not bytes, or -1.
+func invalidTagIndex(tags []Tag) int {
+	return slices.IndexFunc(tags, func(tag Tag) bool {
+		return tag.Key == "" || utf8.RuneCountInString(tag.Key) > maxTagKey || utf8.RuneCountInString(tag.Value) > maxTagValue
+	})
+}
+
 // checkTagRequest checks the values of a TagResource request.
 func checkTagRequest(req *TagResourceRequest) error {
 	if err := checkLength("ResourceArn", req.ResourceARN, 1, maxARNLength); err != nil {
@@ -26,15 +43,12 @@ func checkTagRequest(req *TagResourceRequest) error {
 		return invalidParameter("Tags is required")
 	}
 
-	if err := checkTags(req.Tags); err != nil {
+	if err := checkTagCount(req.Tags); err != nil {
 		return err
 	}
 
-	// The limits count characters, not bytes.
-	for _, tag := range req.Tags {
-		if tag.Key == "" || utf8.RuneCountInString(tag.Key) > maxTagKey || utf8.RuneCountInString(tag.Value) > maxTagValue {
-			return &ResolverError{Code: errInvalidTag, Message: fmt.Sprintf("Tag '%s' is not valid", tag.Key)}
-		}
+	if i := invalidTagIndex(req.Tags); i >= 0 {
+		return &ResolverError{Code: errInvalidTag, Message: fmt.Sprintf("Tag '%s' is not valid", req.Tags[i].Key)}
 	}
 
 	return nil
