@@ -2,7 +2,7 @@
   "ApiGatewayManaged": null,
   "ApiKeyRequired": null,
   "AuthorizationScopes": null,
-  "AuthorizationType": "",
+  "AuthorizationType": "NONE",
   "AuthorizerId": null,
   "ModelSelectionExpression": null,
   "OperationName": null,

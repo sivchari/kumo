@@ -1,6 +1,7 @@
 package apigatewayv2
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -391,7 +392,7 @@ func (s *MemoryStorage) CreateRoute(_ context.Context, apiID string, req *Create
 		RouteID:                          id,
 		RouteKey:                         req.RouteKey,
 		Target:                           req.Target,
-		AuthorizationType:                req.AuthorizationType,
+		AuthorizationType:                cmp.Or(req.AuthorizationType, authorizationTypeNone),
 		AuthorizerID:                     req.AuthorizerID,
 		AuthorizationScopes:              req.AuthorizationScopes,
 		APIKeyRequired:                   req.APIKeyRequired,
@@ -663,7 +664,7 @@ func (s *MemoryStorage) CreateIntegration(_ context.Context, apiID string, req *
 		IntegrationSubtype:          req.IntegrationSubtype,
 		IntegrationMethod:           req.IntegrationMethod,
 		IntegrationURI:              req.IntegrationURI,
-		ConnectionType:              req.ConnectionType,
+		ConnectionType:              cmp.Or(req.ConnectionType, connectionTypeInternet),
 		ConnectionID:                req.ConnectionID,
 		CredentialsArn:              req.CredentialsArn,
 		PayloadFormatVersion:        req.PayloadFormatVersion,

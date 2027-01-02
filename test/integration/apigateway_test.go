@@ -39,6 +39,41 @@ func createRestAPI(t *testing.T, client *apigateway.Client, name string) *apigat
 	return out
 }
 
+// What a request leaves out reads back with the value API Gateway gives it.
+func TestAPIGateway_Defaults(t *testing.T) {
+	client := executeAPIClient(t)
+	ctx := t.Context()
+	api := createRestAPI(t, client, "apigw-defaults")
+
+	got, err := client.GetRestApi(ctx, &apigateway.GetRestApiInput{RestApiId: api.Id})
+	if err != nil {
+		t.Fatalf("GetRestApi: %v", err)
+	}
+
+	if got.ApiKeySource != types.ApiKeySourceTypeHeader {
+		t.Errorf("apiKeySource = %q, want HEADER", got.ApiKeySource)
+	}
+
+	if got.EndpointConfiguration == nil ||
+		!slices.Equal(got.EndpointConfiguration.Types, []types.EndpointType{types.EndpointTypeEdge}) {
+		t.Errorf("endpointConfiguration = %+v, want EDGE", got.EndpointConfiguration)
+	}
+
+	items := childResource(t, client, api.Id, rootResourceID(t, client, api.Id), "items")
+	restRoute(t, client, api.Id, items, http.MethodGet, "apigw-defaults-fn")
+
+	integration, err := client.GetIntegration(ctx, &apigateway.GetIntegrationInput{
+		RestApiId: api.Id, ResourceId: items, HttpMethod: aws.String(http.MethodGet),
+	})
+	if err != nil {
+		t.Fatalf("GetIntegration: %v", err)
+	}
+
+	if integration.ConnectionType != types.ConnectionTypeInternet {
+		t.Errorf("connectionType = %q, want INTERNET", integration.ConnectionType)
+	}
+}
+
 // requireNotFound fails the test unless err is API Gateway's 404.
 func requireNotFound(t *testing.T, err error) {
 	t.Helper()

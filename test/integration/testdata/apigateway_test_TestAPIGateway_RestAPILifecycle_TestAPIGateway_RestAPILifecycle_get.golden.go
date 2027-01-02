@@ -1,5 +1,5 @@
 {
-  "ApiKeySource": "",
+  "ApiKeySource": "HEADER",
   "ApiStatus": "",
   "ApiStatusMessage": null,
   "BinaryMediaTypes": null,
@@ -7,7 +7,13 @@
   "Description": "REST API of apigw-lifecycle",
   "DisableExecuteApiEndpoint": false,
   "EndpointAccessMode": "",
-  "EndpointConfiguration": null,
+  "EndpointConfiguration": {
+    "IpAddressType": "",
+    "Types": [
+      "EDGE"
+    ],
+    "VpcEndpointIds": null
+  },
   "Id": "ac9db255-b",
   "MinimumCompressionSize": null,
   "Name": "apigw-lifecycle",
