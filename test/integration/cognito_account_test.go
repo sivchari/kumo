@@ -94,6 +94,40 @@ func TestCognito_GetUser(t *testing.T) {
 	assertAPIErrorCode(t, err, "NotAuthorizedException")
 }
 
+// TestCognito_ChangePassword checks that users change their password by knowing
+// the one they have, and sign in with the new one only.
+func TestCognito_ChangePassword(t *testing.T) {
+	t.Parallel()
+
+	client := newCognitoClient(t)
+	ctx := t.Context()
+	poolID := createCognitoPool(t, client, &cognitoidentityprovider.CreateUserPoolInput{})
+	clientID := createCognitoClientID(t, client, poolID)
+
+	createCognitoUser(t, client, poolID, "self")
+	confirmCognitoUser(t, client, poolID, "self")
+	tokens := cognitoTokens(t, client, clientID, "self", cognitoPassword)
+
+	change := func(previous, proposed string) error {
+		_, err := client.ChangePassword(ctx, &cognitoidentityprovider.ChangePasswordInput{
+			AccessToken: tokens.AccessToken, PreviousPassword: aws.String(previous), ProposedPassword: aws.String(proposed),
+		})
+
+		return err
+	}
+
+	assertAPIErrorCode(t, change("Wrong123!", "Changed123!"), "NotAuthorizedException")
+	assertAPIErrorCode(t, change(cognitoPassword, "weak"), "InvalidPasswordException")
+
+	if err := change(cognitoPassword, "Changed123!"); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := signInCognitoUser(ctx, client, clientID, "self", cognitoPassword)
+	assertAPIErrorCode(t, err, "NotAuthorizedException")
+	cognitoTokens(t, client, clientID, "self", "Changed123!")
+}
+
 // TestCognito_UpdateUserPoolClient checks that an update keeps the ID, secret
 // and name of a client and resets the settings that it leaves out.
 func TestCognito_UpdateUserPoolClient(t *testing.T) {

@@ -730,6 +730,13 @@ type GetUserResponse struct {
 	UserAttributes []UserAttributeOutput `json:"UserAttributes"`
 }
 
+// ChangePasswordRequest is the request for ChangePassword.
+type ChangePasswordRequest struct {
+	AccessToken      string `json:"AccessToken"`
+	PreviousPassword string `json:"PreviousPassword"`
+	ProposedPassword string `json:"ProposedPassword"`
+}
+
 // AdminDeleteUserRequest is the request for AdminDeleteUser.
 type AdminDeleteUserRequest struct {
 	UserPoolID string `json:"UserPoolId"`
