@@ -255,6 +255,7 @@ func (s *MemoryStorage) CreateUserPool(_ context.Context, req *CreateUserPoolReq
 		UsernameAttributes:    req.UsernameAttributes,
 		UsernameConfiguration: req.UsernameConfiguration,
 		Schema:                declaredAttributes(req.Schema),
+		AliasAttributes:       req.AliasAttributes,
 	}
 	pool.configure(&req.UserPoolSettings)
 

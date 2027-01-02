@@ -524,7 +524,7 @@ func userPoolToOutput(pool *UserPool) *UserPoolOutput {
 		LastModifiedDate:            float64(pool.LastModifiedDate.Unix()),
 		AutoVerifiedAttributes:      ifNilEmpty(pool.AutoVerifiedAttrs),
 		UsernameAttributes:          ifNilEmpty(pool.UsernameAttributes),
-		AliasAttributes:             []string{},
+		AliasAttributes:             ifNilEmpty(pool.AliasAttributes),
 		MfaConfiguration:            mfa,
 		LambdaConfig:                lambdaConfigToOutputOrEmpty(pool.LambdaConfig),
 		AdminCreateUserConfig:       adminCreateUserConfigToOutput(pool.AdminCreateUserConfig),

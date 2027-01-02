@@ -4,6 +4,7 @@ package integration
 
 import (
 	"maps"
+	"slices"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -32,10 +33,16 @@ func TestCognito_Schema(t *testing.T) {
 				StringAttributeConstraints: &types.StringAttributeConstraintsType{MaxLength: aws.String("10")},
 			},
 		},
+		AliasAttributes: []types.AliasAttributeType{types.AliasAttributeTypePreferredUsername},
 	})
+	pool := describeCognitoPool(t, client, poolID)
+
+	if want := []types.AliasAttributeType{types.AliasAttributeTypePreferredUsername}; !slices.Equal(pool.AliasAttributes, want) {
+		t.Errorf("AliasAttributes = %v, want %v", pool.AliasAttributes, want)
+	}
 
 	schema := map[string]types.SchemaAttributeType{}
-	for _, attribute := range describeCognitoPool(t, client, poolID).SchemaAttributes {
+	for _, attribute := range pool.SchemaAttributes {
 		schema[aws.ToString(attribute.Name)] = attribute
 	}
 
