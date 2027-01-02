@@ -15,12 +15,14 @@ const (
 	shardPageTokenLifetime = 300 * time.Second
 )
 
-// shardPageToken is what a ListShards NextToken carries: the stream being
-// listed, the shard the next page follows, and when the token was issued.
+// shardPageToken is what a NextToken carries: the stream being listed, the item
+// the next page follows, and when the token was issued. One of ListShards also
+// carries the filter of the first page.
 type shardPageToken struct {
-	Stream string    `json:"stream"`
-	After  string    `json:"after"`
-	Issued time.Time `json:"issued"`
+	Stream string       `json:"stream"`
+	After  string       `json:"after"`
+	Filter *ShardFilter `json:"filter,omitempty"`
+	Issued time.Time    `json:"issued"`
 }
 
 // requestedPageSize returns the page size a request names, or zero when it names

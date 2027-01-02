@@ -36,13 +36,16 @@ func newKinesisCmd() *cobra.Command {
 		newKinesisListStreamsCmd(),
 		newKinesisListTagsForResourceCmd(),
 		newKinesisListTagsForStreamCmd(),
+		newKinesisMergeShardsCmd(),
 		newKinesisPutRecordCmd(),
 		newKinesisPutRecordsCmd(),
 		newKinesisRemoveTagsFromStreamCmd(),
+		newKinesisSplitShardCmd(),
 		newKinesisStartStreamEncryptionCmd(),
 		newKinesisStopStreamEncryptionCmd(),
 		newKinesisTagResourceCmd(),
 		newKinesisUntagResourceCmd(),
+		newKinesisUpdateShardCountCmd(),
 	)
 
 	return cmd
@@ -895,6 +898,70 @@ func newKinesisListTagsForStreamCmd() *cobra.Command {
 	return cmd
 }
 
+func newKinesisMergeShardsCmd() *cobra.Command {
+	var adjacentShardToMerge string
+	var shardToMerge string
+	var streamARN string
+	var streamId string
+	var streamName string
+
+	cmd := &cobra.Command{
+		Use:   "merge-shards",
+		Short: "MergeShards",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := kinesis.NewFromConfig(cfg, func(o *kinesis.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &kinesis.MergeShardsInput{}
+
+			if cmd.Flags().Changed("adjacent-shard-to-merge") {
+				input.AdjacentShardToMerge = aws.String(adjacentShardToMerge)
+			}
+
+			if cmd.Flags().Changed("shard-to-merge") {
+				input.ShardToMerge = aws.String(shardToMerge)
+			}
+
+			if cmd.Flags().Changed("stream-arn") {
+				input.StreamARN = aws.String(streamARN)
+			}
+
+			if cmd.Flags().Changed("stream-id") {
+				input.StreamId = aws.String(streamId)
+			}
+
+			if cmd.Flags().Changed("stream-name") {
+				input.StreamName = aws.String(streamName)
+			}
+
+			_, err = client.MergeShards(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("merge-shards failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&adjacentShardToMerge, "adjacent-shard-to-merge", "", "Adjacent shard to merge")
+
+	cmd.Flags().StringVar(&shardToMerge, "shard-to-merge", "", "Shard to merge")
+
+	cmd.Flags().StringVar(&streamARN, "stream-arn", "", "Stream arn")
+
+	cmd.Flags().StringVar(&streamId, "stream-id", "", "Stream id")
+
+	cmd.Flags().StringVar(&streamName, "stream-name", "", "Stream name")
+
+	return cmd
+}
+
 func newKinesisPutRecordCmd() *cobra.Command {
 	var data string
 	var partitionKey string
@@ -1093,6 +1160,70 @@ func newKinesisRemoveTagsFromStreamCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringArrayVar(&tagKeys, "tag-keys", nil, "Tag keys")
+
+	cmd.Flags().StringVar(&streamARN, "stream-arn", "", "Stream arn")
+
+	cmd.Flags().StringVar(&streamId, "stream-id", "", "Stream id")
+
+	cmd.Flags().StringVar(&streamName, "stream-name", "", "Stream name")
+
+	return cmd
+}
+
+func newKinesisSplitShardCmd() *cobra.Command {
+	var newStartingHashKey string
+	var shardToSplit string
+	var streamARN string
+	var streamId string
+	var streamName string
+
+	cmd := &cobra.Command{
+		Use:   "split-shard",
+		Short: "SplitShard",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := kinesis.NewFromConfig(cfg, func(o *kinesis.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &kinesis.SplitShardInput{}
+
+			if cmd.Flags().Changed("new-starting-hash-key") {
+				input.NewStartingHashKey = aws.String(newStartingHashKey)
+			}
+
+			if cmd.Flags().Changed("shard-to-split") {
+				input.ShardToSplit = aws.String(shardToSplit)
+			}
+
+			if cmd.Flags().Changed("stream-arn") {
+				input.StreamARN = aws.String(streamARN)
+			}
+
+			if cmd.Flags().Changed("stream-id") {
+				input.StreamId = aws.String(streamId)
+			}
+
+			if cmd.Flags().Changed("stream-name") {
+				input.StreamName = aws.String(streamName)
+			}
+
+			_, err = client.SplitShard(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("split-shard failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&newStartingHashKey, "new-starting-hash-key", "", "New starting hash key")
+
+	cmd.Flags().StringVar(&shardToSplit, "shard-to-split", "", "Shard to split")
 
 	cmd.Flags().StringVar(&streamARN, "stream-arn", "", "Stream arn")
 
@@ -1329,6 +1460,74 @@ func newKinesisUntagResourceCmd() *cobra.Command {
 	cmd.Flags().StringArrayVar(&tagKeys, "tag-keys", nil, "Tag keys")
 
 	cmd.Flags().StringVar(&streamId, "stream-id", "", "Stream id")
+
+	return cmd
+}
+
+func newKinesisUpdateShardCountCmd() *cobra.Command {
+	var scalingType string
+	var targetShardCount int32
+	var streamARN string
+	var streamId string
+	var streamName string
+
+	cmd := &cobra.Command{
+		Use:   "update-shard-count",
+		Short: "UpdateShardCount",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := kinesis.NewFromConfig(cfg, func(o *kinesis.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &kinesis.UpdateShardCountInput{}
+
+			if cmd.Flags().Changed("scaling-type") {
+				input.ScalingType = types.ScalingType(scalingType)
+			}
+
+			if cmd.Flags().Changed("target-shard-count") {
+				input.TargetShardCount = aws.Int32(targetShardCount)
+			}
+
+			if cmd.Flags().Changed("stream-arn") {
+				input.StreamARN = aws.String(streamARN)
+			}
+
+			if cmd.Flags().Changed("stream-id") {
+				input.StreamId = aws.String(streamId)
+			}
+
+			if cmd.Flags().Changed("stream-name") {
+				input.StreamName = aws.String(streamName)
+			}
+
+			out, err := client.UpdateShardCount(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("update-shard-count failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&scalingType, "scaling-type", "", "Scaling type")
+
+	cmd.Flags().Int32Var(&targetShardCount, "target-shard-count", 0, "Target shard count")
+
+	cmd.Flags().StringVar(&streamARN, "stream-arn", "", "Stream arn")
+
+	cmd.Flags().StringVar(&streamId, "stream-id", "", "Stream id")
+
+	cmd.Flags().StringVar(&streamName, "stream-name", "", "Stream name")
 
 	return cmd
 }

@@ -3,9 +3,7 @@ package kinesis
 import (
 	"context"
 	"fmt"
-	"maps"
 	"math/big"
-	"slices"
 	"time"
 	"unicode/utf8"
 )
@@ -161,24 +159,21 @@ func (s *MemoryStorage) appendRecordLocked(sd *StreamData, entry PutRecordsReque
 	return shardID, seqNum
 }
 
-// placeRecordLocked returns the shard whose hash key range holds hashKey, or
-// each shard in turn when there is no hash key. The ranges of a stream cover
-// every hash key that checkRecord lets through.
+// placeRecordLocked returns the open shard whose hash key range holds hashKey,
+// or each open shard in turn when there is no hash key. The ranges of the open
+// shards of a stream cover every hash key that checkRecord lets through.
 func (s *MemoryStorage) placeRecordLocked(sd *StreamData, hashKey string) string {
+	open := sd.openShards()
 	if hashKey == "" {
-		ids := slices.Sorted(maps.Keys(sd.Shards))
-
-		return ids[s.SequenceCounter%uint64(len(ids))]
+		return open[s.SequenceCounter%uint64(len(open))].ShardID
 	}
 
 	want, _ := new(big.Int).SetString(hashKey, 10)
 
-	for shardID, shardData := range sd.Shards {
-		start, _ := new(big.Int).SetString(shardData.Shard.HashKeyRange.StartingHashKey, 10)
-		end, _ := new(big.Int).SetString(shardData.Shard.HashKeyRange.EndingHashKey, 10)
-
+	for _, shard := range open {
+		start, end := shard.hashKeys()
 		if want.Cmp(start) >= 0 && want.Cmp(end) <= 0 {
-			return shardID
+			return shard.ShardID
 		}
 	}
 

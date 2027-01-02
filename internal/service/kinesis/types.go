@@ -60,6 +60,11 @@ type Shard struct {
 	AdjacentParentShardID string
 	HashKeyRange          HashKeyRange
 	SequenceNumberRange   SequenceNumberRange
+	// OpenedAt and ClosedAt are when the shard took its first record and,
+	// for a shard that was split or merged, stopped taking them. A snapshot
+	// of an earlier version has neither.
+	OpenedAt time.Time
+	ClosedAt time.Time
 }
 
 // HashKeyRange represents the range of hash keys for a shard.
@@ -299,6 +304,7 @@ type GetRecordsResponse struct {
 	Records            []RecordOutput `json:"Records"`
 	NextShardIterator  string         `json:"NextShardIterator,omitempty"`
 	MillisBehindLatest int64          `json:"MillisBehindLatest"`
+	ChildShards        []ChildShard   `json:"ChildShards,omitempty"`
 }
 
 // RecordOutput is the output representation of a record.
@@ -308,6 +314,45 @@ type RecordOutput struct {
 	SequenceNumber              string    `json:"SequenceNumber"`
 	ApproximateArrivalTimestamp timestamp `json:"ApproximateArrivalTimestamp"`
 	EncryptionType              string    `json:"EncryptionType,omitempty"`
+}
+
+// SplitShardRequest is the request for SplitShard.
+type SplitShardRequest struct {
+	StreamName         string `json:"StreamName,omitempty"`
+	StreamARN          string `json:"StreamARN,omitempty"`
+	ShardToSplit       string `json:"ShardToSplit"`
+	NewStartingHashKey string `json:"NewStartingHashKey"`
+}
+
+// MergeShardsRequest is the request for MergeShards.
+type MergeShardsRequest struct {
+	StreamName           string `json:"StreamName,omitempty"`
+	StreamARN            string `json:"StreamARN,omitempty"`
+	ShardToMerge         string `json:"ShardToMerge"`
+	AdjacentShardToMerge string `json:"AdjacentShardToMerge"`
+}
+
+// UpdateShardCountRequest is the request for UpdateShardCount.
+type UpdateShardCountRequest struct {
+	StreamName       string `json:"StreamName,omitempty"`
+	StreamARN        string `json:"StreamARN,omitempty"`
+	TargetShardCount int32  `json:"TargetShardCount"`
+	ScalingType      string `json:"ScalingType"`
+}
+
+// UpdateShardCountResponse is the response for UpdateShardCount.
+type UpdateShardCountResponse struct {
+	StreamName        string `json:"StreamName"`
+	StreamARN         string `json:"StreamARN"`
+	CurrentShardCount int32  `json:"CurrentShardCount"`
+	TargetShardCount  int32  `json:"TargetShardCount"`
+}
+
+// ChildShard is a shard that a closed one was split or merged into.
+type ChildShard struct {
+	ShardID      string       `json:"ShardId"`
+	ParentShards []string     `json:"ParentShards"`
+	HashKeyRange HashKeyRange `json:"HashKeyRange"`
 }
 
 // StreamRetentionPeriodRequest is the request for
