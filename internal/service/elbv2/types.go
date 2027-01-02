@@ -3,6 +3,9 @@ package elbv2
 
 import (
 	"encoding/xml"
+	"fmt"
+	"maps"
+	"slices"
 	"time"
 )
 
@@ -85,13 +88,104 @@ type Listener struct {
 // ForwardConfig with multiple TargetGroupTuples) are both expressible:
 // AWS clients send one or the other, never both, and Describe responses
 // echo back whichever was supplied.
+//
+// The configurations below are also the wire shape of a response.
 type Action struct {
 	Type           string
 	TargetGroupArn string
 	Order          int
 	// ForwardConfig is set when the action uses weighted target groups
 	// (the canary / blue-green pattern). nil means "use TargetGroupArn".
-	ForwardConfig *ForwardActionConfig
+	ForwardConfig             *ForwardActionConfig
+	RedirectConfig            *RedirectActionConfig            `json:",omitempty"`
+	FixedResponseConfig       *FixedResponseActionConfig       `json:",omitempty"`
+	AuthenticateOidcConfig    *AuthenticateOidcActionConfig    `json:",omitempty"`
+	AuthenticateCognitoConfig *AuthenticateCognitoActionConfig `json:",omitempty"`
+	JwtValidationConfig       *JwtValidationActionConfig       `json:",omitempty"`
+}
+
+// RedirectActionConfig is where a redirect action sends a request. A part
+// written as "#{host}" and the like is taken from the request.
+type RedirectActionConfig struct {
+	Protocol   string `xml:"Protocol"`
+	Port       string `xml:"Port"`
+	Host       string `xml:"Host"`
+	Path       string `xml:"Path"`
+	Query      string `xml:"Query"`
+	StatusCode string `xml:"StatusCode"`
+}
+
+// FixedResponseActionConfig is the response of a fixed-response action.
+type FixedResponseActionConfig struct {
+	StatusCode  string `xml:"StatusCode"`
+	ContentType string `xml:"ContentType,omitempty"`
+	MessageBody string `xml:"MessageBody,omitempty"`
+}
+
+// AuthenticateOidcActionConfig configures authentication by an OIDC provider.
+// The client secret is not kept.
+type AuthenticateOidcActionConfig struct {
+	Issuer                           string      `xml:"Issuer"`
+	AuthorizationEndpoint            string      `xml:"AuthorizationEndpoint"`
+	TokenEndpoint                    string      `xml:"TokenEndpoint"`
+	UserInfoEndpoint                 string      `xml:"UserInfoEndpoint"`
+	ClientID                         string      `xml:"ClientId"`
+	AuthenticationRequestExtraParams ExtraParams `xml:"AuthenticationRequestExtraParams,omitempty"`
+	OnUnauthenticatedRequest         string      `xml:"OnUnauthenticatedRequest"`
+	Scope                            string      `xml:"Scope"`
+	SessionCookieName                string      `xml:"SessionCookieName"`
+	SessionTimeout                   int         `xml:"SessionTimeout"`
+}
+
+// AuthenticateCognitoActionConfig configures authentication by a Cognito user
+// pool.
+type AuthenticateCognitoActionConfig struct {
+	UserPoolArn                      string      `xml:"UserPoolArn"`
+	UserPoolClientID                 string      `xml:"UserPoolClientId"`
+	UserPoolDomain                   string      `xml:"UserPoolDomain"`
+	AuthenticationRequestExtraParams ExtraParams `xml:"AuthenticationRequestExtraParams,omitempty"`
+	OnUnauthenticatedRequest         string      `xml:"OnUnauthenticatedRequest"`
+	Scope                            string      `xml:"Scope"`
+	SessionCookieName                string      `xml:"SessionCookieName"`
+	SessionTimeout                   int         `xml:"SessionTimeout"`
+}
+
+// JwtValidationActionConfig configures the validation of a JSON web token.
+type JwtValidationActionConfig struct {
+	Issuer           string     `xml:"Issuer"`
+	JwksEndpoint     string     `xml:"JwksEndpoint"`
+	AdditionalClaims []JwtClaim `xml:"AdditionalClaims>member,omitempty"`
+}
+
+// JwtClaim is a claim that a JSON web token must carry.
+type JwtClaim struct {
+	Format string   `xml:"Format"`
+	Name   string   `xml:"Name"`
+	Values []string `xml:"Values>member"`
+}
+
+// ExtraParams is a string map, written to XML as entries in key order.
+type ExtraParams map[string]string
+
+// MarshalXML implements xml.Marshaler.
+func (p ExtraParams) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
+	type entry struct {
+		Key   string `xml:"key"`
+		Value string `xml:"value"`
+	}
+
+	out := struct {
+		Entries []entry `xml:"entry"`
+	}{}
+	for _, key := range slices.Sorted(maps.Keys(p)) {
+		out.Entries = append(out.Entries, entry{Key: key, Value: p[key]})
+	}
+
+	if err := e.EncodeElement(out, start); err != nil {
+		return fmt.Errorf("failed to encode a map: %w", err)
+	}
+
+	return nil
 }
 
 // ForwardActionConfig groups multiple target groups under one forward
@@ -135,8 +229,17 @@ type Rule struct {
 // modern SDKs may also send <Field>Config.Values.member.N. The handler
 // accepts both and stores them in Field/Values.
 type RuleCondition struct {
-	Field  string
-	Values []string
+	Field          string
+	Values         []string
+	RegexValues    []string          `json:",omitempty"`
+	HTTPHeaderName string            `json:",omitempty"` // http-header
+	QueryStrings   []QueryStringPair `json:",omitempty"` // query-string
+}
+
+// QueryStringPair is a key and value that a query-string condition matches.
+type QueryStringPair struct {
+	Key   string `xml:"Key,omitempty"`
+	Value string `xml:"Value"`
 }
 
 // Target represents a target in a target group.
@@ -430,10 +533,15 @@ type XMLActions struct {
 // was supplied; clients using the legacy single-target form (just
 // TargetGroupArn) get a response that matches what they sent.
 type XMLAction struct {
-	Type           string                  `xml:"Type"`
-	TargetGroupArn string                  `xml:"TargetGroupArn,omitempty"`
-	Order          int                     `xml:"Order,omitempty"`
-	ForwardConfig  *XMLForwardActionConfig `xml:"ForwardConfig,omitempty"`
+	Type                      string                           `xml:"Type"`
+	TargetGroupArn            string                           `xml:"TargetGroupArn,omitempty"`
+	Order                     int                              `xml:"Order,omitempty"`
+	ForwardConfig             *XMLForwardActionConfig          `xml:"ForwardConfig,omitempty"`
+	RedirectConfig            *RedirectActionConfig            `xml:"RedirectConfig,omitempty"`
+	FixedResponseConfig       *FixedResponseActionConfig       `xml:"FixedResponseConfig,omitempty"`
+	AuthenticateOidcConfig    *AuthenticateOidcActionConfig    `xml:"AuthenticateOidcConfig,omitempty"`
+	AuthenticateCognitoConfig *AuthenticateCognitoActionConfig `xml:"AuthenticateCognitoConfig,omitempty"`
+	JwtValidationConfig       *JwtValidationActionConfig       `xml:"JwtValidationConfig,omitempty"`
 }
 
 // XMLForwardActionConfig is the XML wire shape for a multi-target-group
@@ -571,13 +679,15 @@ type XMLRuleValues struct {
 // XMLRuleValuesConfig is the typed value-list wrapper used by the
 // host-header / path-pattern / http-request-method / source-ip configs.
 type XMLRuleValuesConfig struct {
-	Values XMLRuleValues `xml:"Values"`
+	Values      XMLRuleValues  `xml:"Values"`
+	RegexValues *XMLRuleValues `xml:"RegexValues,omitempty"`
 }
 
 // XMLHTTPHeaderConfig is the typed config for http-header conditions.
 type XMLHTTPHeaderConfig struct {
-	HTTPHeaderName string        `xml:"HttpHeaderName"`
-	Values         XMLRuleValues `xml:"Values"`
+	HTTPHeaderName string         `xml:"HttpHeaderName"`
+	Values         XMLRuleValues  `xml:"Values"`
+	RegexValues    *XMLRuleValues `xml:"RegexValues,omitempty"`
 }
 
 // XMLQueryStringConfig is the typed config for query-string conditions.
@@ -587,13 +697,7 @@ type XMLQueryStringConfig struct {
 
 // XMLQueryStringKVPairs holds the key/value pairs for a query-string match.
 type XMLQueryStringKVPairs struct {
-	Members []XMLQueryStringKV `xml:"member"`
-}
-
-// XMLQueryStringKV is one key=value pair in a query-string condition.
-type XMLQueryStringKV struct {
-	Key   string `xml:"Key"`
-	Value string `xml:"Value"`
+	Members []QueryStringPair `xml:"member"`
 }
 
 // XMLResponseMetadata contains response metadata.

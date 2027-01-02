@@ -3,13 +3,225 @@
 package integration
 
 import (
+	"encoding/json"
 	"fmt"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/elasticloadbalancingv2"
+	"github.com/aws/aws-sdk-go-v2/service/elasticloadbalancingv2/types"
 	"github.com/sivchari/golden"
 )
+
+// elbv2Reported returns v as JSON values without the members that are null.
+func elbv2Reported(t *testing.T, v any) any {
+	t.Helper()
+
+	raw, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var out any
+	if err := json.Unmarshal(raw, &out); err != nil {
+		t.Fatal(err)
+	}
+
+	return elbv2WithoutNulls(out)
+}
+
+func elbv2WithoutNulls(v any) any {
+	switch value := v.(type) {
+	case map[string]any:
+		for key, member := range value {
+			if member == nil {
+				delete(value, key)
+			} else {
+				value[key] = elbv2WithoutNulls(member)
+			}
+		}
+	case []any:
+		for i := range value {
+			value[i] = elbv2WithoutNulls(value[i])
+		}
+	}
+
+	return v
+}
+
+// elbv2Listener makes a listener on a new load balancer and target group, and
+// returns the input for more of them.
+func elbv2Listener(t *testing.T, client *elasticloadbalancingv2.Client, name string) (lb, group *string) {
+	t.Helper()
+
+	lb = createELBv2LoadBalancer(t, client, &elasticloadbalancingv2.CreateLoadBalancerInput{
+		Name: aws.String(name), Subnets: []string{"subnet-one", "subnet-two"},
+	})
+	group = createELBv2TargetGroup(t, client, elbv2HTTPGroup(name))
+
+	return lb, group
+}
+
+// Every action type reads back with what it was given, or the default of it.
+func TestELBv2_ActionTypes(t *testing.T) {
+	client := newELBv2Client(t)
+	ctx := t.Context()
+	lb, group := elbv2Listener(t, client, "actions")
+	forward := types.Action{Type: types.ActionTypeEnumForward, TargetGroupArn: group, Order: aws.Int32(2)}
+	certificates := []types.Certificate{{CertificateArn: aws.String("arn:aws:acm:us-east-1:000000000000:certificate/a")}}
+
+	inputs := []*elasticloadbalancingv2.CreateListenerInput{
+		{
+			Port: aws.Int32(80), Protocol: types.ProtocolEnumHttp,
+			DefaultActions: []types.Action{{
+				Type: types.ActionTypeEnumRedirect,
+				RedirectConfig: &types.RedirectActionConfig{
+					Protocol: aws.String("HTTPS"), Port: aws.String("443"),
+					StatusCode: types.RedirectActionStatusCodeEnumHttp301,
+				},
+			}},
+		},
+		{
+			Port: aws.Int32(81), Protocol: types.ProtocolEnumHttp,
+			DefaultActions: []types.Action{{
+				Type: types.ActionTypeEnumFixedResponse,
+				FixedResponseConfig: &types.FixedResponseActionConfig{
+					StatusCode: aws.String("503"), ContentType: aws.String("text/plain"), MessageBody: aws.String("down"),
+				},
+			}},
+		},
+		{
+			Port: aws.Int32(443), Protocol: types.ProtocolEnumHttps, Certificates: certificates,
+			DefaultActions: []types.Action{{
+				Type: types.ActionTypeEnumAuthenticateOidc, Order: aws.Int32(1),
+				AuthenticateOidcConfig: &types.AuthenticateOidcActionConfig{
+					Issuer:                           aws.String("https://idp.example.com"),
+					AuthorizationEndpoint:            aws.String("https://idp.example.com/authorize"),
+					TokenEndpoint:                    aws.String("https://idp.example.com/token"),
+					UserInfoEndpoint:                 aws.String("https://idp.example.com/userinfo"),
+					ClientId:                         aws.String("client"),
+					ClientSecret:                     aws.String("secret"),
+					AuthenticationRequestExtraParams: map[string]string{"prompt": "login", "display": "page"},
+					SessionTimeout:                   aws.Int64(3600),
+				},
+			}, forward},
+		},
+		{
+			Port: aws.Int32(444), Protocol: types.ProtocolEnumHttps, Certificates: certificates,
+			DefaultActions: []types.Action{{
+				Type: types.ActionTypeEnumAuthenticateCognito, Order: aws.Int32(1),
+				AuthenticateCognitoConfig: &types.AuthenticateCognitoActionConfig{
+					UserPoolArn:              aws.String("arn:aws:cognito-idp:us-east-1:000000000000:userpool/pool"),
+					UserPoolClientId:         aws.String("client"),
+					UserPoolDomain:           aws.String("sign-in"),
+					OnUnauthenticatedRequest: types.AuthenticateCognitoActionConditionalBehaviorEnumDeny,
+					Scope:                    aws.String("openid email"),
+					SessionCookieName:        aws.String("session"),
+				},
+			}, forward},
+		},
+		{
+			Port: aws.Int32(445), Protocol: types.ProtocolEnumHttps, Certificates: certificates,
+			DefaultActions: []types.Action{{
+				Type: types.ActionTypeEnumJwtValidation, Order: aws.Int32(1),
+				JwtValidationConfig: &types.JwtValidationActionConfig{
+					Issuer:       aws.String("https://idp.example.com"),
+					JwksEndpoint: aws.String("https://idp.example.com/keys"),
+					AdditionalClaims: []types.JwtValidationActionAdditionalClaim{{
+						Format: types.JwtValidationActionAdditionalClaimFormatEnumStringArray,
+						Name:   aws.String("aud"), Values: []string{"one", "two"},
+					}},
+				},
+			}, forward},
+		},
+	}
+
+	for _, input := range inputs {
+		input.LoadBalancerArn = lb
+		if _, err := client.CreateListener(ctx, input); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	out, err := client.DescribeListeners(ctx, &elasticloadbalancingv2.DescribeListenersInput{LoadBalancerArn: lb})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	actions := map[string]any{}
+	for _, listener := range out.Listeners {
+		actions[fmt.Sprint(aws.ToInt32(listener.Port))] = elbv2Reported(t, listener.DefaultActions)
+	}
+
+	golden.New(t, golden.WithIgnoreFields("TargetGroupArn"), golden.WithIgnoreOrder(false)).Assert(t.Name(), actions)
+}
+
+// Every condition of a rule reads back whole.
+func TestELBv2_ConditionTypes(t *testing.T) {
+	client := newELBv2Client(t)
+	ctx := t.Context()
+	lb, group := elbv2Listener(t, client, "conditions")
+	forward := []types.Action{{Type: types.ActionTypeEnumForward, TargetGroupArn: group}}
+
+	listener, err := client.CreateListener(ctx, &elasticloadbalancingv2.CreateListenerInput{
+		LoadBalancerArn: lb, Port: aws.Int32(80), Protocol: types.ProtocolEnumHttp, DefaultActions: forward,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	rules := [][]types.RuleCondition{
+		{
+			{Field: aws.String("http-header"), HttpHeaderConfig: &types.HttpHeaderConditionConfig{
+				HttpHeaderName: aws.String("X-Environment"), Values: []string{"blue", "123"},
+			}},
+			{Field: aws.String("query-string"), QueryStringConfig: &types.QueryStringConditionConfig{
+				Values: []types.QueryStringKeyValuePair{
+					{Key: aws.String("version"), Value: aws.String("2")},
+					{Value: aws.String("true")},
+				},
+			}},
+		},
+		{
+			{Field: aws.String("host-header"), HostHeaderConfig: &types.HostHeaderConditionConfig{
+				RegexValues: []string{"^api[0-9]+\\.example\\.com$"},
+			}},
+			{Field: aws.String("path-pattern"), Values: []string{"/legacy"}},
+		},
+		{
+			{Field: aws.String("http-request-method"), HttpRequestMethodConfig: &types.HttpRequestMethodConditionConfig{
+				Values: []string{"PUT"},
+			}},
+			{Field: aws.String("source-ip"), SourceIpConfig: &types.SourceIpConditionConfig{
+				Values: []string{"10.0.0.0/8"},
+			}},
+		},
+	}
+
+	for i, conditions := range rules {
+		_, err := client.CreateRule(ctx, &elasticloadbalancingv2.CreateRuleInput{
+			ListenerArn: listener.Listeners[0].ListenerArn, Priority: aws.Int32(int32(i + 1)),
+			Conditions: conditions, Actions: forward,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	out, err := client.DescribeRules(ctx, &elasticloadbalancingv2.DescribeRulesInput{
+		ListenerArn: listener.Listeners[0].ListenerArn,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	conditions := map[string]any{}
+	for _, rule := range out.Rules {
+		conditions[aws.ToString(rule.Priority)] = elbv2Reported(t, rule.Conditions)
+	}
+
+	golden.New(t, golden.WithIgnoreOrder(false)).Assert(t.Name(), conditions)
+}
 
 // String members that look like numbers or booleans stay strings.
 func TestELBv2_StringsThatLookLikeNumbers(t *testing.T) {

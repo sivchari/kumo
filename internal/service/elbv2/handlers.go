@@ -415,13 +415,13 @@ func (s *Service) SetRulePriorities(w http.ResponseWriter, r *http.Request) {
 // convertRuleToXML converts a Rule to its XML form.
 func convertRuleToXML(rule *Rule) XMLRule {
 	conds := make([]XMLRuleCondition, 0, len(rule.Conditions))
-	for _, c := range rule.Conditions {
-		conds = append(conds, conditionToXML(c))
+	for i := range rule.Conditions {
+		conds = append(conds, conditionToXML(&rule.Conditions[i]))
 	}
 
 	actions := make([]XMLAction, 0, len(rule.Actions))
-	for _, a := range rule.Actions {
-		actions = append(actions, convertActionToXML(a))
+	for i := range rule.Actions {
+		actions = append(actions, convertActionToXML(&rule.Actions[i]))
 	}
 
 	return XMLRule{
@@ -435,9 +435,15 @@ func convertRuleToXML(rule *Rule) XMLRule {
 
 // conditionToXML serializes one condition with both the legacy Values field
 // and the typed config child the AWS provider expects to be non-nil.
-func conditionToXML(c RuleCondition) XMLRuleCondition {
+func conditionToXML(c *RuleCondition) XMLRuleCondition {
 	values := XMLRuleValues{Members: append([]string(nil), c.Values...)}
-	cfg := &XMLRuleValuesConfig{Values: values}
+
+	var regex *XMLRuleValues
+	if len(c.RegexValues) > 0 {
+		regex = &XMLRuleValues{Members: append([]string(nil), c.RegexValues...)}
+	}
+
+	cfg := &XMLRuleValuesConfig{Values: values, RegexValues: regex}
 	out := XMLRuleCondition{Field: c.Field, Values: values}
 
 	switch c.Field {
@@ -450,13 +456,11 @@ func conditionToXML(c RuleCondition) XMLRuleCondition {
 	case "source-ip":
 		out.SourceIPConfig = cfg
 	case "http-header":
-		out.HTTPHeaderConfig = &XMLHTTPHeaderConfig{Values: values}
+		out.HTTPHeaderConfig = &XMLHTTPHeaderConfig{HTTPHeaderName: c.HTTPHeaderName, Values: values, RegexValues: regex}
 	case "query-string":
-		// Query-string values are key/value pairs; we don't model the
-		// per-pair structure yet, so emit an empty members list rather
-		// than passing the raw strings through (which would mislead the
-		// SDK into expecting Key/Value children).
-		out.QueryStringConfig = &XMLQueryStringConfig{}
+		out.QueryStringConfig = &XMLQueryStringConfig{
+			Values: XMLQueryStringKVPairs{Members: append([]QueryStringPair(nil), c.QueryStrings...)},
+		}
 	}
 
 	return out
@@ -698,11 +702,16 @@ func xmlMatcher(httpCode string) *XMLMatcher {
 // (ForwardConfig with TargetGroupTuples) are both honoured; whichever
 // the caller supplied gets echoed back. Order is included only when
 // non-zero so single-action listeners don't emit a redundant <Order>0.
-func convertActionToXML(a Action) XMLAction {
+func convertActionToXML(a *Action) XMLAction {
 	out := XMLAction{
-		Type:           a.Type,
-		TargetGroupArn: a.TargetGroupArn,
-		Order:          a.Order,
+		Type:                      a.Type,
+		TargetGroupArn:            a.TargetGroupArn,
+		Order:                     a.Order,
+		RedirectConfig:            a.RedirectConfig,
+		FixedResponseConfig:       a.FixedResponseConfig,
+		AuthenticateOidcConfig:    a.AuthenticateOidcConfig,
+		AuthenticateCognitoConfig: a.AuthenticateCognitoConfig,
+		JwtValidationConfig:       a.JwtValidationConfig,
 	}
 
 	if a.ForwardConfig == nil {
@@ -733,8 +742,8 @@ func convertActionToXML(a Action) XMLAction {
 // convertToXMLListener converts a Listener to XMLListener.
 func convertToXMLListener(l *Listener) XMLListener {
 	actions := make([]XMLAction, 0, len(l.DefaultActions))
-	for _, a := range l.DefaultActions {
-		actions = append(actions, convertActionToXML(a))
+	for i := range l.DefaultActions {
+		actions = append(actions, convertActionToXML(&l.DefaultActions[i]))
 	}
 
 	return XMLListener{

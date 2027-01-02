@@ -82,6 +82,21 @@ func stringList(form url.Values, name string) []string {
 	return out
 }
 
+// stringMap returns the entries of the map name, and nil when it has none.
+func stringMap(form url.Values, name string) map[string]string {
+	var out map[string]string
+
+	for _, entry := range listEntries(form, name, "entry") {
+		if out == nil {
+			out = map[string]string{}
+		}
+
+		out[entry.Get("key")] = entry.Get("value")
+	}
+
+	return out
+}
+
 // intMember returns the integer at key, and zero when the form has none.
 func intMember(form url.Values, key string) (int, error) {
 	raw := form.Get(key)
