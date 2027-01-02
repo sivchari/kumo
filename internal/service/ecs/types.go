@@ -144,6 +144,56 @@ type ServiceResource struct {
 	Status         string       `json:"status"`
 	Deployments    []Deployment `json:"deployments,omitempty"`
 	Tags           []Tag        `json:"tags,omitempty"`
+	// LoadBalancers is reported when it is empty too, as Terraform keeps what it
+	// knows of a member that is absent.
+	LoadBalancers        []LoadBalancer        `json:"loadBalancers"`
+	NetworkConfiguration *NetworkConfiguration `json:"networkConfiguration,omitempty"`
+	SchedulingStrategy   string                `json:"schedulingStrategy,omitempty"`
+	// DeploymentController is reported only when the request named one: with
+	// it, Terraform follows deployments through actions kumo does not have.
+	DeploymentController *DeploymentController `json:"deploymentController,omitempty"`
+	RoleArn              string                `json:"roleArn,omitempty"`
+	ServiceSettings
+}
+
+// ServiceSettings are the members of a service that kumo keeps and reports as
+// they were given, since Terraform reads them back.
+type ServiceSettings struct {
+	DeploymentConfiguration       map[string]any  `json:"deploymentConfiguration,omitempty"`
+	HealthCheckGracePeriodSeconds *int            `json:"healthCheckGracePeriodSeconds,omitempty"`
+	PlatformVersion               string          `json:"platformVersion,omitempty"`
+	PropagateTags                 string          `json:"propagateTags,omitempty"`
+	EnableExecuteCommand          *bool           `json:"enableExecuteCommand,omitempty"`
+	AvailabilityZoneRebalancing   string          `json:"availabilityZoneRebalancing,omitempty"`
+	CapacityProviderStrategy      json.RawMessage `json:"capacityProviderStrategy,omitempty"`
+	PlacementConstraints          json.RawMessage `json:"placementConstraints,omitempty"`
+	PlacementStrategy             json.RawMessage `json:"placementStrategy,omitempty"`
+	ServiceRegistries             json.RawMessage `json:"serviceRegistries,omitempty"`
+}
+
+// LoadBalancer is the container of a service that a load balancer sends to.
+type LoadBalancer struct {
+	TargetGroupArn   string `json:"targetGroupArn,omitempty"`
+	LoadBalancerName string `json:"loadBalancerName,omitempty"`
+	ContainerName    string `json:"containerName,omitempty"`
+	ContainerPort    int    `json:"containerPort,omitempty"`
+}
+
+// NetworkConfiguration is the network of the tasks of the awsvpc mode.
+type NetworkConfiguration struct {
+	AwsvpcConfiguration *AwsvpcConfiguration `json:"awsvpcConfiguration,omitempty"`
+}
+
+// AwsvpcConfiguration names the subnets and security groups of the tasks.
+type AwsvpcConfiguration struct {
+	Subnets        []string `json:"subnets"`
+	SecurityGroups []string `json:"securityGroups,omitempty"`
+	AssignPublicIP string   `json:"assignPublicIp,omitempty"`
+}
+
+// DeploymentController names what deploys a service.
+type DeploymentController struct {
+	Type string `json:"type"`
 }
 
 // Deployment represents a service deployment.
@@ -231,12 +281,58 @@ type DescribeTasksRequest struct {
 
 // CreateServiceRequest represents a CreateService request.
 type CreateServiceRequest struct {
-	Cluster        string `json:"cluster,omitempty"`
-	ServiceName    string `json:"serviceName"`
-	TaskDefinition string `json:"taskDefinition"`
-	DesiredCount   int    `json:"desiredCount"`
-	LaunchType     string `json:"launchType,omitempty"`
-	Tags           []Tag  `json:"tags,omitempty"`
+	Cluster              string                `json:"cluster,omitempty"`
+	ServiceName          string                `json:"serviceName"`
+	TaskDefinition       string                `json:"taskDefinition"`
+	DesiredCount         int                   `json:"desiredCount"`
+	LaunchType           string                `json:"launchType,omitempty"`
+	Tags                 []Tag                 `json:"tags,omitempty"`
+	LoadBalancers        []LoadBalancer        `json:"loadBalancers,omitempty"`
+	NetworkConfiguration *NetworkConfiguration `json:"networkConfiguration,omitempty"`
+	SchedulingStrategy   string                `json:"schedulingStrategy,omitempty"`
+	DeploymentController *DeploymentController `json:"deploymentController,omitempty"`
+	Role                 string                `json:"role,omitempty"`
+	ServiceSettings
+}
+
+// DescribeServicesRequest represents a DescribeServices request.
+type DescribeServicesRequest struct {
+	Cluster  string   `json:"cluster,omitempty"`
+	Services []string `json:"services"`
+	Include  []string `json:"include,omitempty"`
+}
+
+// DescribeServicesResponse represents a DescribeServices response.
+type DescribeServicesResponse struct {
+	Services []ServiceResource `json:"services"`
+	Failures []Failure         `json:"failures"`
+}
+
+// ListServicesRequest represents a ListServices request.
+type ListServicesRequest struct {
+	Cluster            string `json:"cluster,omitempty"`
+	LaunchType         string `json:"launchType,omitempty"`
+	SchedulingStrategy string `json:"schedulingStrategy,omitempty"`
+	MaxResults         int    `json:"maxResults,omitempty"`
+	NextToken          string `json:"nextToken,omitempty"`
+}
+
+// ListServicesResponse represents a ListServices response.
+type ListServicesResponse struct {
+	ServiceArns []string `json:"serviceArns"`
+	NextToken   string   `json:"nextToken,omitempty"`
+}
+
+// DescribeTaskDefinitionRequest represents a DescribeTaskDefinition request.
+type DescribeTaskDefinitionRequest struct {
+	TaskDefinition string   `json:"taskDefinition"`
+	Include        []string `json:"include,omitempty"`
+}
+
+// DescribeTaskDefinitionResponse represents a DescribeTaskDefinition response.
+type DescribeTaskDefinitionResponse struct {
+	TaskDefinition *TaskDefinition `json:"taskDefinition"`
+	Tags           []Tag           `json:"tags,omitempty"`
 }
 
 // DeleteServiceRequest represents a DeleteService request.
@@ -252,6 +348,12 @@ type UpdateServiceRequest struct {
 	Service        string `json:"service"`
 	TaskDefinition string `json:"taskDefinition,omitempty"`
 	DesiredCount   *int   `json:"desiredCount,omitempty"`
+	// LoadBalancers is absent when the request leaves them, and empty when it
+	// removes them.
+	LoadBalancers        []LoadBalancer        `json:"loadBalancers,omitempty"`
+	NetworkConfiguration *NetworkConfiguration `json:"networkConfiguration,omitempty"`
+	ForceNewDeployment   bool                  `json:"forceNewDeployment,omitempty"`
+	ServiceSettings
 }
 
 // Response types.

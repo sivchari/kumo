@@ -28,8 +28,11 @@ func newECSCmd() *cobra.Command {
 		newECSDeleteServiceCmd(),
 		newECSDeregisterTaskDefinitionCmd(),
 		newECSDescribeClustersCmd(),
+		newECSDescribeServicesCmd(),
+		newECSDescribeTaskDefinitionCmd(),
 		newECSDescribeTasksCmd(),
 		newECSListClustersCmd(),
+		newECSListServicesCmd(),
 		newECSRegisterTaskDefinitionCmd(),
 		newECSRunTaskCmd(),
 		newECSStopTaskCmd(),
@@ -607,6 +610,107 @@ func newECSDescribeClustersCmd() *cobra.Command {
 	return cmd
 }
 
+func newECSDescribeServicesCmd() *cobra.Command {
+	var services []string
+	var cluster string
+	var include []string
+
+	cmd := &cobra.Command{
+		Use:   "describe-services",
+		Short: "DescribeServices",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ecs.NewFromConfig(cfg, func(o *ecs.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ecs.DescribeServicesInput{}
+
+			if len(services) > 0 {
+				input.Services = services
+			}
+
+			if cmd.Flags().Changed("cluster") {
+				input.Cluster = aws.String(cluster)
+			}
+
+			for _, s := range include {
+				input.Include = append(input.Include, types.ServiceField(s))
+			}
+
+			out, err := client.DescribeServices(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("describe-services failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringArrayVar(&services, "services", nil, "Services")
+
+	cmd.Flags().StringVar(&cluster, "cluster", "", "Cluster")
+
+	cmd.Flags().StringArrayVar(&include, "include", nil, "Include")
+
+	return cmd
+}
+
+func newECSDescribeTaskDefinitionCmd() *cobra.Command {
+	var taskDefinition string
+	var include []string
+
+	cmd := &cobra.Command{
+		Use:   "describe-task-definition",
+		Short: "DescribeTaskDefinition",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ecs.NewFromConfig(cfg, func(o *ecs.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ecs.DescribeTaskDefinitionInput{}
+
+			if cmd.Flags().Changed("task-definition") {
+				input.TaskDefinition = aws.String(taskDefinition)
+			}
+
+			for _, s := range include {
+				input.Include = append(input.Include, types.TaskDefinitionField(s))
+			}
+
+			out, err := client.DescribeTaskDefinition(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("describe-task-definition failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&taskDefinition, "task-definition", "", "Task definition")
+
+	cmd.Flags().StringArrayVar(&include, "include", nil, "Include")
+
+	return cmd
+}
+
 func newECSDescribeTasksCmd() *cobra.Command {
 	var tasks []string
 	var cluster string
@@ -704,6 +808,81 @@ func newECSListClustersCmd() *cobra.Command {
 	cmd.Flags().Int32Var(&maxResults, "max-results", 0, "Max results")
 
 	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
+
+	return cmd
+}
+
+func newECSListServicesCmd() *cobra.Command {
+	var cluster string
+	var launchType string
+	var maxResults int32
+	var nextToken string
+	var resourceManagementType string
+	var schedulingStrategy string
+
+	cmd := &cobra.Command{
+		Use:   "list-services",
+		Short: "ListServices",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ecs.NewFromConfig(cfg, func(o *ecs.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ecs.ListServicesInput{}
+
+			if cmd.Flags().Changed("cluster") {
+				input.Cluster = aws.String(cluster)
+			}
+
+			if cmd.Flags().Changed("launch-type") {
+				input.LaunchType = types.LaunchType(launchType)
+			}
+
+			if cmd.Flags().Changed("max-results") {
+				input.MaxResults = aws.Int32(maxResults)
+			}
+
+			if cmd.Flags().Changed("next-token") {
+				input.NextToken = aws.String(nextToken)
+			}
+
+			if cmd.Flags().Changed("resource-management-type") {
+				input.ResourceManagementType = types.ResourceManagementType(resourceManagementType)
+			}
+
+			if cmd.Flags().Changed("scheduling-strategy") {
+				input.SchedulingStrategy = types.SchedulingStrategy(schedulingStrategy)
+			}
+
+			out, err := client.ListServices(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("list-services failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&cluster, "cluster", "", "Cluster")
+
+	cmd.Flags().StringVar(&launchType, "launch-type", "", "Launch type")
+
+	cmd.Flags().Int32Var(&maxResults, "max-results", 0, "Max results")
+
+	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
+
+	cmd.Flags().StringVar(&resourceManagementType, "resource-management-type", "", "Resource management type")
+
+	cmd.Flags().StringVar(&schedulingStrategy, "scheduling-strategy", "", "Scheduling strategy")
 
 	return cmd
 }
