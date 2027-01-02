@@ -39,13 +39,16 @@ type Resource struct {
 
 // Method represents an API Gateway method.
 type Method struct {
-	HTTPMethod          string       `json:"httpMethod"`
-	AuthorizationType   string       `json:"authorizationType,omitempty"`
-	AuthorizerID        string       `json:"authorizerId,omitempty"`
-	AuthorizationScopes []string     `json:"authorizationScopes,omitempty"`
-	APIKeyRequired      bool         `json:"apiKeyRequired,omitempty"`
-	OperationName       string       `json:"operationName,omitempty"`
-	MethodIntegration   *Integration `json:"methodIntegration,omitempty"`
+	HTTPMethod          string            `json:"httpMethod"`
+	AuthorizationType   string            `json:"authorizationType,omitempty"`
+	AuthorizerID        string            `json:"authorizerId,omitempty"`
+	AuthorizationScopes []string          `json:"authorizationScopes,omitempty"`
+	APIKeyRequired      bool              `json:"apiKeyRequired,omitempty"`
+	OperationName       string            `json:"operationName,omitempty"`
+	RequestParameters   map[string]bool   `json:"requestParameters,omitempty"`
+	RequestModels       map[string]string `json:"requestModels,omitempty"`
+	RequestValidatorID  string            `json:"requestValidatorId,omitempty"`
+	MethodIntegration   *Integration      `json:"methodIntegration,omitempty"`
 }
 
 // Authorizer represents an API Gateway authorizer. Only the fields kumo needs
@@ -62,6 +65,7 @@ type Authorizer struct {
 	IdentitySource               string   `json:"identitySource,omitempty"`
 	IdentityValidationExpression string   `json:"identityValidationExpression,omitempty"`
 	AuthorizerResultTTLInSeconds int32    `json:"authorizerResultTtlInSeconds,omitempty"`
+	AuthorizerCredentials        string   `json:"authorizerCredentials,omitempty"`
 }
 
 // Integration represents an API Gateway integration.
@@ -78,6 +82,7 @@ type Integration struct {
 	CacheKeyParameters  []string          `json:"cacheKeyParameters,omitempty"`
 	RequestParameters   map[string]string `json:"requestParameters,omitempty"`
 	RequestTemplates    map[string]string `json:"requestTemplates,omitempty"`
+	Credentials         string            `json:"credentials,omitempty"`
 }
 
 // Deployment represents an API Gateway deployment.
@@ -102,6 +107,31 @@ type Stage struct {
 	LastUpdatedDate     time.Time         `json:"lastUpdatedDate"`
 	Tags                map[string]string `json:"tags,omitempty"`
 	Variables           map[string]string `json:"variables,omitempty"`
+	// Tracing, access logs and method settings are kept and reported; they
+	// have no effect on kumo.
+	TracingEnabled    bool                      `json:"tracingEnabled,omitempty"`
+	AccessLogSettings *AccessLogSettings        `json:"accessLogSettings,omitempty"`
+	MethodSettings    map[string]*MethodSetting `json:"methodSettings,omitempty"` // keyed by {resource_path}/{http_method}
+}
+
+// AccessLogSettings are where and how a stage would log its requests.
+type AccessLogSettings struct {
+	DestinationArn string `json:"destinationArn,omitempty"`
+	Format         string `json:"format,omitempty"`
+}
+
+// MethodSetting are the settings a stage has for a method.
+type MethodSetting struct {
+	MetricsEnabled                         bool    `json:"metricsEnabled"`
+	LoggingLevel                           string  `json:"loggingLevel"`
+	DataTraceEnabled                       bool    `json:"dataTraceEnabled"`
+	ThrottlingBurstLimit                   int32   `json:"throttlingBurstLimit"`
+	ThrottlingRateLimit                    float64 `json:"throttlingRateLimit"`
+	CachingEnabled                         bool    `json:"cachingEnabled"`
+	CacheTTLInSeconds                      int32   `json:"cacheTtlInSeconds"`
+	CacheDataEncrypted                     bool    `json:"cacheDataEncrypted"`
+	RequireAuthorizationForCacheControl    bool    `json:"requireAuthorizationForCacheControl"`
+	UnauthorizedCacheControlHeaderStrategy string  `json:"unauthorizedCacheControlHeaderStrategy"`
 }
 
 // CreateRestAPIRequest represents a CreateRestApi request.
@@ -157,6 +187,9 @@ type MethodOutput struct {
 	AuthorizationScopes []string           `json:"authorizationScopes,omitempty"`
 	APIKeyRequired      bool               `json:"apiKeyRequired,omitempty"`
 	OperationName       string             `json:"operationName,omitempty"`
+	RequestParameters   map[string]bool    `json:"requestParameters,omitempty"`
+	RequestModels       map[string]string  `json:"requestModels,omitempty"`
+	RequestValidatorID  string             `json:"requestValidatorId,omitempty"`
 	MethodIntegration   *IntegrationOutput `json:"methodIntegration,omitempty"`
 }
 
@@ -174,6 +207,7 @@ type IntegrationOutput struct {
 	CacheKeyParameters  []string          `json:"cacheKeyParameters,omitempty"`
 	RequestParameters   map[string]string `json:"requestParameters,omitempty"`
 	RequestTemplates    map[string]string `json:"requestTemplates,omitempty"`
+	Credentials         string            `json:"credentials,omitempty"`
 }
 
 // GetResourcesResponse represents a GetResources response.
@@ -184,11 +218,14 @@ type GetResourcesResponse struct {
 
 // PutMethodRequest represents a PutMethod request.
 type PutMethodRequest struct {
-	AuthorizationType   string   `json:"authorizationType"`
-	AuthorizerID        string   `json:"authorizerId,omitempty"`
-	AuthorizationScopes []string `json:"authorizationScopes,omitempty"`
-	APIKeyRequired      bool     `json:"apiKeyRequired,omitempty"`
-	OperationName       string   `json:"operationName,omitempty"`
+	AuthorizationType   string            `json:"authorizationType"`
+	AuthorizerID        string            `json:"authorizerId,omitempty"`
+	AuthorizationScopes []string          `json:"authorizationScopes,omitempty"`
+	APIKeyRequired      bool              `json:"apiKeyRequired,omitempty"`
+	OperationName       string            `json:"operationName,omitempty"`
+	RequestParameters   map[string]bool   `json:"requestParameters,omitempty"`
+	RequestModels       map[string]string `json:"requestModels,omitempty"`
+	RequestValidatorID  string            `json:"requestValidatorId,omitempty"`
 }
 
 // CreateAuthorizerRequest represents a CreateAuthorizer request.
@@ -203,6 +240,7 @@ type CreateAuthorizerRequest struct {
 	IdentitySource               string   `json:"identitySource,omitempty"`
 	IdentityValidationExpression string   `json:"identityValidationExpression,omitempty"`
 	AuthorizerResultTTLInSeconds *int32   `json:"authorizerResultTtlInSeconds,omitempty"`
+	AuthorizerCredentials        string   `json:"authorizerCredentials,omitempty"`
 }
 
 // resolvedTTL returns the requested result TTL, applying the AWS default of 300
@@ -226,6 +264,7 @@ type AuthorizerResponse struct {
 	IdentitySource               string   `json:"identitySource,omitempty"`
 	IdentityValidationExpression string   `json:"identityValidationExpression,omitempty"`
 	AuthorizerResultTTLInSeconds int32    `json:"authorizerResultTtlInSeconds"`
+	AuthorizerCredentials        string   `json:"authorizerCredentials,omitempty"`
 }
 
 // GetAuthorizersResponse represents a GetAuthorizers response.
@@ -299,6 +338,7 @@ type PolicyStatement = execapi.PolicyStatement
 
 // PutIntegrationRequest represents a PutIntegration request.
 type PutIntegrationRequest struct {
+	Credentials         string            `json:"credentials,omitempty"`
 	Type                string            `json:"type"`
 	HTTPMethod          string            `json:"httpMethod,omitempty"`
 	URI                 string            `json:"uri,omitempty"`
@@ -323,6 +363,7 @@ type CreateDeploymentRequest struct {
 	CacheClusterEnabled bool              `json:"cacheClusterEnabled,omitempty"`
 	CacheClusterSize    string            `json:"cacheClusterSize,omitempty"`
 	Variables           map[string]string `json:"variables,omitempty"`
+	TracingEnabled      bool              `json:"tracingEnabled,omitempty"`
 }
 
 // DeploymentResponse represents a Deployment response.
@@ -347,19 +388,23 @@ type CreateStageRequest struct {
 	CacheClusterSize    string            `json:"cacheClusterSize,omitempty"`
 	Tags                map[string]string `json:"tags,omitempty"`
 	Variables           map[string]string `json:"variables,omitempty"`
+	TracingEnabled      bool              `json:"tracingEnabled,omitempty"`
 }
 
 // StageResponse represents a Stage response.
 type StageResponse struct {
-	StageName           string            `json:"stageName"`
-	DeploymentID        string            `json:"deploymentId"`
-	Description         string            `json:"description,omitempty"`
-	CacheClusterEnabled bool              `json:"cacheClusterEnabled,omitempty"`
-	CacheClusterSize    string            `json:"cacheClusterSize,omitempty"`
-	CreatedDate         float64           `json:"createdDate"`
-	LastUpdatedDate     float64           `json:"lastUpdatedDate"`
-	Tags                map[string]string `json:"tags,omitempty"`
-	Variables           map[string]string `json:"variables,omitempty"`
+	StageName           string                    `json:"stageName"`
+	DeploymentID        string                    `json:"deploymentId"`
+	Description         string                    `json:"description,omitempty"`
+	CacheClusterEnabled bool                      `json:"cacheClusterEnabled,omitempty"`
+	CacheClusterSize    string                    `json:"cacheClusterSize,omitempty"`
+	CreatedDate         float64                   `json:"createdDate"`
+	LastUpdatedDate     float64                   `json:"lastUpdatedDate"`
+	Tags                map[string]string         `json:"tags,omitempty"`
+	Variables           map[string]string         `json:"variables,omitempty"`
+	TracingEnabled      bool                      `json:"tracingEnabled"`
+	AccessLogSettings   *AccessLogSettings        `json:"accessLogSettings,omitempty"`
+	MethodSettings      map[string]*MethodSetting `json:"methodSettings,omitempty"`
 }
 
 // GetStagesResponse represents a GetStages response.

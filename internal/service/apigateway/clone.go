@@ -46,6 +46,8 @@ func (m *Method) clone() Method {
 	out := *m
 	out.MethodIntegration = m.MethodIntegration.clone()
 	out.AuthorizationScopes = slices.Clone(m.AuthorizationScopes)
+	out.RequestParameters = maps.Clone(m.RequestParameters)
+	out.RequestModels = maps.Clone(m.RequestModels)
 
 	return out
 }
@@ -101,7 +103,33 @@ func (s *Stage) clone() *Stage {
 	out.Tags = maps.Clone(s.Tags)
 	out.Variables = maps.Clone(s.Variables)
 
+	if s.AccessLogSettings != nil {
+		settings := *s.AccessLogSettings
+		out.AccessLogSettings = &settings
+	}
+
+	out.MethodSettings = cloneMethodSettings(s.MethodSettings)
+
 	return &out
+}
+
+// cloneMethodSettings copies method settings, leaving out the null entries a
+// snapshot may hold.
+func cloneMethodSettings(settings map[string]*MethodSetting) map[string]*MethodSetting {
+	if settings == nil {
+		return nil
+	}
+
+	out := make(map[string]*MethodSetting, len(settings))
+
+	for key, setting := range settings {
+		if setting != nil {
+			copied := *setting
+			out[key] = &copied
+		}
+	}
+
+	return out
 }
 
 func (a *Authorizer) clone() *Authorizer {

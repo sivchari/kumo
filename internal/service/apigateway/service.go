@@ -56,6 +56,8 @@ func (s *Service) SigningName() string {
 
 // registerAPIRoutes registers the API Gateway routes.
 func (s *Service) registerAPIRoutes(r service.Router) {
+	s.registerUpdateRoutes(r)
+
 	// REST API routes.
 	r.HandleFunc("POST", "/restapis", s.CreateRestAPI)
 	r.HandleFunc("GET", "/restapis", s.GetRestAPIs)
@@ -94,6 +96,28 @@ func (s *Service) registerAPIRoutes(r service.Router) {
 	r.HandleFunc("GET", "/restapis/{restApiId}/authorizers", s.GetAuthorizers)
 	r.HandleFunc("GET", "/restapis/{restApiId}/authorizers/{authorizerId}", s.GetAuthorizer)
 	r.HandleFunc("DELETE", "/restapis/{restApiId}/authorizers/{authorizerId}", s.DeleteAuthorizer)
+}
+
+// registerUpdateRoutes registers the routes that change what exists, and those
+// of tags.
+func (s *Service) registerUpdateRoutes(r service.Router) {
+	const (
+		api    = "/restapis/{restApiId}"
+		method = api + "/resources/{resourceId}/methods/{httpMethod}"
+	)
+
+	r.HandleFunc("PATCH", api, s.UpdateRestAPI)
+	r.HandleFunc("PATCH", api+"/resources/{resourceId}", s.UpdateResource)
+	r.HandleFunc("PATCH", method, s.UpdateMethod)
+	r.HandleFunc("PATCH", method+"/integration", s.UpdateIntegration)
+	r.HandleFunc("DELETE", method+"/integration", s.DeleteIntegration)
+	r.HandleFunc("PATCH", api+"/stages/{stageName}", s.UpdateStage)
+	r.HandleFunc("PATCH", api+"/deployments/{deploymentId}", s.UpdateDeployment)
+	r.HandleFunc("PATCH", api+"/authorizers/{authorizerId}", s.UpdateAuthorizer)
+
+	r.HandleFunc("GET", "/tags/{arn...}", s.GetTags)
+	r.HandleFunc("PUT", "/tags/{arn...}", s.TagResource)
+	r.HandleFunc("DELETE", "/tags/{arn...}", s.UntagResource)
 }
 
 // Close saves the storage state if persistence is enabled.

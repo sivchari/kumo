@@ -67,11 +67,17 @@ func (d *RestAPIData) checkMethod(resource *Resource, httpMethod string, req *Pu
 		return &ServiceError{Code: errConflict, Message: "Method already exists for this resource"}
 	}
 
-	if req.AuthorizationType != authTypeCustom && req.AuthorizationType != authorizerTypeCognito {
+	return d.checkMethodAuthorizer(req.AuthorizationType, req.AuthorizerID)
+}
+
+// checkMethodAuthorizer refuses an authorization type that needs an authorizer
+// the API does not have.
+func (d *RestAPIData) checkMethodAuthorizer(authorizationType, authorizerID string) error {
+	if authorizationType != authTypeCustom && authorizationType != authorizerTypeCognito {
 		return nil
 	}
 
-	if _, exists := d.Authorizers[req.AuthorizerID]; !exists {
+	if _, exists := d.Authorizers[authorizerID]; !exists {
 		return badRequest("Invalid authorizer ID specified. Setting the authorization type to CUSTOM or " +
 			"COGNITO_USER_POOLS requires a valid authorizer.")
 	}
@@ -113,6 +119,63 @@ func (d *RestAPIData) checkDeployable() error {
 	}
 
 	return nil
+}
+
+// moveResource puts resource, called part, under parentID.
+func (d *RestAPIData) moveResource(resource *Resource, parentID, part string) error {
+	if resource.ParentID == "" {
+		return badRequest("Cannot update the root resource")
+	}
+
+	parent, exists := d.Resources[parentID]
+	if !exists {
+		return &ServiceError{Code: errResourceNotFound, Message: msgInvalidResourceID}
+	}
+
+	if d.isWithin(parentID, resource.ID) {
+		return badRequest("A resource cannot be moved under itself")
+	}
+
+	// The resource is not its own sibling.
+	delete(d.Resources, resource.ID)
+	err := d.checkPathPart(parentID, part)
+	d.Resources[resource.ID] = resource
+
+	if err != nil {
+		return err
+	}
+
+	resource.ParentID, resource.PathPart = parentID, part
+	d.rebuildPath(resource, parent.Path)
+
+	return nil
+}
+
+// isWithin reports whether the resource id is ancestorID or below it.
+func (d *RestAPIData) isWithin(id, ancestorID string) bool {
+	seen := map[string]bool{}
+
+	for resource := d.Resources[id]; resource != nil && !seen[resource.ID]; resource = d.Resources[resource.ParentID] {
+		if resource.ID == ancestorID {
+			return true
+		}
+
+		seen[resource.ID] = true
+	}
+
+	return false
+}
+
+// rebuildPath sets the path of resource and of everything below it, the parent
+// of resource being at parentPath.
+func (d *RestAPIData) rebuildPath(resource *Resource, parentPath string) {
+	resource.Path = buildPath(parentPath, resource.PathPart)
+
+	for _, child := range d.Resources {
+		if child.ParentID == resource.ID {
+			d.rebuildPath(child, resource.Path)
+		}
+	}
 }
 
 // removeResource removes the resource id and everything below it.

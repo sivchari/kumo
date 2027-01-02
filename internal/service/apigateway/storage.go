@@ -32,6 +32,9 @@ const (
 	msgInvalidDeploymentID = "Invalid deployment identifier specified"
 	msgInvalidAuthorizerID = "Invalid authorizer identifier specified"
 	msgInvalidLimit        = "Invalid limit"
+
+	msgInvalidStageID       = "Invalid stage identifier specified"
+	msgInvalidIntegrationID = "Invalid integration identifier specified"
 )
 
 // Storage defines the API Gateway storage interface.
@@ -67,6 +70,21 @@ type Storage interface {
 	GetAuthorizer(ctx context.Context, restAPIID, authorizerID string) (*Authorizer, error)
 	GetAuthorizers(ctx context.Context, restAPIID string) ([]*Authorizer, error)
 	DeleteAuthorizer(ctx context.Context, restAPIID, authorizerID string) error
+
+	UpdateRestAPI(ctx context.Context, restAPIID string, ops []PatchOperation) (*RestAPI, error)
+	UpdateResource(ctx context.Context, restAPIID, resourceID string, ops []PatchOperation) (*Resource, error)
+	UpdateMethod(ctx context.Context, restAPIID, resourceID, httpMethod string, ops []PatchOperation) (*Method, error)
+	UpdateIntegration(
+		ctx context.Context, restAPIID, resourceID, httpMethod string, ops []PatchOperation,
+	) (*Integration, error)
+	DeleteIntegration(ctx context.Context, restAPIID, resourceID, httpMethod string) error
+	UpdateStage(ctx context.Context, restAPIID, stageName string, ops []PatchOperation) (*Stage, error)
+	UpdateDeployment(ctx context.Context, restAPIID, deploymentID string, ops []PatchOperation) (*Deployment, error)
+	UpdateAuthorizer(ctx context.Context, restAPIID, authorizerID string, ops []PatchOperation) (*Authorizer, error)
+
+	GetTags(ctx context.Context, arn string) (map[string]string, error)
+	TagResource(ctx context.Context, arn string, tags map[string]string) error
+	UntagResource(ctx context.Context, arn string, keys []string) error
 }
 
 // Option is a configuration option for MemoryStorage.
@@ -433,6 +451,9 @@ func (s *MemoryStorage) PutMethod(_ context.Context, restAPIID, resourceID, http
 		AuthorizationScopes: req.AuthorizationScopes,
 		APIKeyRequired:      req.APIKeyRequired,
 		OperationName:       req.OperationName,
+		RequestParameters:   req.RequestParameters,
+		RequestModels:       req.RequestModels,
+		RequestValidatorID:  req.RequestValidatorID,
 	}
 
 	resource.ResourceMethods[httpMethod] = method
@@ -530,6 +551,7 @@ func (s *MemoryStorage) PutIntegration(_ context.Context, restAPIID, resourceID,
 		CacheKeyParameters:  req.CacheKeyParameters,
 		RequestParameters:   req.RequestParameters,
 		RequestTemplates:    req.RequestTemplates,
+		Credentials:         req.Credentials,
 	}
 
 	method.MethodIntegration = integration
@@ -620,6 +642,7 @@ func (d *RestAPIData) deployToStage(req *CreateDeploymentRequest, deploymentID s
 			CacheClusterEnabled: req.CacheClusterEnabled,
 			CacheClusterSize:    req.CacheClusterSize,
 			CreatedDate:         now,
+			TracingEnabled:      req.TracingEnabled,
 		}
 		d.Stages[req.StageName] = stage
 	}
@@ -732,6 +755,7 @@ func (s *MemoryStorage) CreateStage(_ context.Context, restAPIID string, req *Cr
 		LastUpdatedDate:     now,
 		Tags:                req.Tags,
 		Variables:           req.Variables,
+		TracingEnabled:      req.TracingEnabled,
 	}
 
 	data.Stages[req.StageName] = stage
@@ -753,7 +777,7 @@ func (s *MemoryStorage) GetStage(_ context.Context, restAPIID, stageName string)
 
 	stage, exists := data.Stages[stageName]
 	if !exists {
-		return nil, &ServiceError{Code: errStageNotFound, Message: "Invalid stage identifier specified"}
+		return nil, &ServiceError{Code: errStageNotFound, Message: msgInvalidStageID}
 	}
 
 	return stage.clone(), nil
@@ -789,7 +813,7 @@ func (s *MemoryStorage) DeleteStage(_ context.Context, restAPIID, stageName stri
 	}
 
 	if _, exists := data.Stages[stageName]; !exists {
-		return &ServiceError{Code: errStageNotFound, Message: "Invalid stage identifier specified"}
+		return &ServiceError{Code: errStageNotFound, Message: msgInvalidStageID}
 	}
 
 	delete(data.Stages, stageName)
@@ -819,6 +843,7 @@ func (s *MemoryStorage) CreateAuthorizer(_ context.Context, restAPIID string, re
 		IdentitySource:               req.IdentitySource,
 		IdentityValidationExpression: req.IdentityValidationExpression,
 		AuthorizerResultTTLInSeconds: req.resolvedTTL(),
+		AuthorizerCredentials:        req.AuthorizerCredentials,
 	}
 
 	if data.Authorizers == nil {
