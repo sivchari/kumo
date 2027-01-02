@@ -9,11 +9,11 @@
   },
   "sign_ecc_with_rsa": {
     "Code": "InvalidKeyUsageException",
-    "Message": "Signing algorithm is incompatible with the ECC key."
+    "Message": "Algorithm RSASSA_PSS_SHA_256 is incompatible with key spec ECC_NIST_P256."
   },
   "sign_rsa_with_ecdsa": {
     "Code": "InvalidKeyUsageException",
-    "Message": "Signing algorithm is incompatible with the RSA key."
+    "Message": "Algorithm ECDSA_SHA_256 is incompatible with key spec RSA_2048."
   },
   "sign_with_encryption_key": {
     "Code": "InvalidKeyUsageException",
@@ -21,7 +21,7 @@
   },
   "verify_rsa_with_ecdsa": {
     "Code": "InvalidKeyUsageException",
-    "Message": "Signing algorithm is incompatible with the RSA key."
+    "Message": "Algorithm ECDSA_SHA_256 is incompatible with key spec RSA_2048."
   },
   "verify_with_encryption_key": {
     "Code": "InvalidKeyUsageException",

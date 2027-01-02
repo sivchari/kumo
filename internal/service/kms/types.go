@@ -79,8 +79,10 @@ type MessageType string
 
 // Message types.
 const (
-	MessageTypeRaw    MessageType = "RAW"
-	MessageTypeDigest MessageType = "DIGEST"
+	MessageTypeRaw        MessageType = "RAW"
+	MessageTypeDigest     MessageType = "DIGEST"
+	MessageTypeExternalMu MessageType = "EXTERNAL_MU"
+	MessageTypePreHash    MessageType = "PRE_HASH"
 )
 
 // KeyManager represents who manages the key material.

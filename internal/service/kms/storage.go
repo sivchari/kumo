@@ -929,6 +929,10 @@ func (s *MemoryStorage) Sign(_ context.Context, keyID string, message []byte, al
 		return nil, nil, err
 	}
 
+	if err := checkSigning(key, signRequest{algorithm: algorithm, messageType: messageType, message: message}); err != nil {
+		return nil, nil, err
+	}
+
 	signature, err := signDigest(key.AsymmetricKey, message, algorithm, messageType)
 	if err != nil {
 		return nil, nil, wrapSigningError(err)
@@ -948,6 +952,10 @@ func (s *MemoryStorage) Verify(_ context.Context, keyID string, message, signatu
 	}
 
 	if err := requireSigningKey(key, "Verify"); err != nil {
+		return false, nil, err
+	}
+
+	if err := checkSigning(key, signRequest{algorithm: algorithm, messageType: messageType, message: message}); err != nil {
 		return false, nil, err
 	}
 

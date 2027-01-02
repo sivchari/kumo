@@ -172,6 +172,49 @@ func TestKMS_EncryptionRequestErrors(t *testing.T) {
 	})
 }
 
+// A signature that kumo produces and KMS would refuse to produce leads a
+// program to believe its signing works.
+func TestKMS_SigningRequestErrors(t *testing.T) {
+	client := newKMSClient(t)
+	ctx := t.Context()
+
+	ecc := createKMSTestKey(t, client, &kms.CreateKeyInput{
+		Description: aws.String("Signing request errors ECC"),
+		KeySpec:     types.KeySpecEccNistP256,
+		KeyUsage:    types.KeyUsageTypeSignVerify,
+	})
+	rsaKey := createKMSTestKey(t, client, &kms.CreateKeyInput{
+		Description: aws.String("Signing request errors RSA"),
+		KeySpec:     types.KeySpecRsa2048,
+		KeyUsage:    types.KeyUsageTypeSignVerify,
+	})
+
+	sign := func(keyID string, size int, messageType types.MessageType, algorithm types.SigningAlgorithmSpec) *kmsErrorOutcome {
+		_, err := client.Sign(ctx, &kms.SignInput{KeyId: aws.String(keyID), Message: make([]byte, size), MessageType: messageType, SigningAlgorithm: algorithm})
+
+		return kmsErrorOf(t, err)
+	}
+
+	_, err := client.Verify(ctx, &kms.VerifyInput{KeyId: aws.String(ecc), Message: []byte("m"), Signature: []byte("s"), SigningAlgorithm: types.SigningAlgorithmSpecEcdsaSha512})
+	verifyOtherCurve := kmsErrorOf(t, err)
+
+	_, err = client.Verify(ctx, &kms.VerifyInput{KeyId: aws.String(ecc), Message: []byte("m"), Signature: make([]byte, 6145), SigningAlgorithm: types.SigningAlgorithmSpecEcdsaSha256})
+	verifyLongSignature := kmsErrorOf(t, err)
+
+	golden.New(t).Assert(t.Name(), map[string]*kmsErrorOutcome{
+		"message_empty":             sign(ecc, 0, "", types.SigningAlgorithmSpecEcdsaSha256),
+		"message_too_long":          sign(ecc, 4097, "", types.SigningAlgorithmSpecEcdsaSha256),
+		"algorithm_unknown":         sign(ecc, 1, "", "ECDSA_SHA_1"),
+		"algorithm_of_other_curve":  sign(ecc, 1, "", types.SigningAlgorithmSpecEcdsaSha384),
+		"algorithm_of_other_family": sign(rsaKey, 1, "", types.SigningAlgorithmSpecEcdsaSha256),
+		"digest_of_other_length":    sign(ecc, 48, types.MessageTypeDigest, types.SigningAlgorithmSpecEcdsaSha256),
+		"message_type_unknown":      sign(ecc, 32, "HASHED", types.SigningAlgorithmSpecEcdsaSha256),
+		"message_type_external_mu":  sign(ecc, 32, types.MessageTypeExternalMu, types.SigningAlgorithmSpecEcdsaSha256),
+		"verify_other_curve":        verifyOtherCurve,
+		"verify_signature_too_long": verifyLongSignature,
+	})
+}
+
 // A key pending deletion refuses what would use or change it, so that a program
 // still depending on it finds out, and allows what KMS documents it allows.
 func TestKMS_PendingDeletionKey(t *testing.T) {

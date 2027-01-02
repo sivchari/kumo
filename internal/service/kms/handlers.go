@@ -364,12 +364,12 @@ func (s *Service) Sign(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	messageType := MessageType(req.MessageType)
-	if messageType == "" {
-		messageType = MessageTypeRaw
+	request, ok := newSignRequest(w, req.SigningAlgorithm, req.MessageType, req.Message)
+	if !ok {
+		return
 	}
 
-	signature, key, err := s.storage.Sign(r.Context(), req.KeyID, req.Message, SigningAlgorithm(req.SigningAlgorithm), messageType)
+	signature, key, err := s.storage.Sign(r.Context(), req.KeyID, request.message, request.algorithm, request.messageType)
 	if err != nil {
 		handleKMSError(w, err)
 
@@ -390,12 +390,12 @@ func (s *Service) Verify(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	messageType := MessageType(req.MessageType)
-	if messageType == "" {
-		messageType = MessageTypeRaw
+	request, ok := newSignRequest(w, req.SigningAlgorithm, req.MessageType, req.Message)
+	if !ok || !validateData(w, "signature", req.Signature, maxSignatureBytes) {
+		return
 	}
 
-	valid, key, err := s.storage.Verify(r.Context(), req.KeyID, req.Message, req.Signature, SigningAlgorithm(req.SigningAlgorithm), messageType)
+	valid, key, err := s.storage.Verify(r.Context(), req.KeyID, request.message, req.Signature, request.algorithm, request.messageType)
 	if err != nil {
 		handleKMSError(w, err)
 
