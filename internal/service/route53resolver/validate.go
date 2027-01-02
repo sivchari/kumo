@@ -18,6 +18,9 @@ const (
 	maxProtocols        = 2
 	maxTags             = 200
 
+	// defaultTargetPort is the port of a target that names none.
+	defaultTargetPort = 53
+
 	errInvalidRequest = "InvalidRequestException"
 
 	directionInbound           = "INBOUND"
