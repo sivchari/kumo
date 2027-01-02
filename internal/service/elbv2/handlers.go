@@ -514,6 +514,7 @@ func (s *Service) getActionHandler(action string) func(http.ResponseWriter, *htt
 		"DeleteLoadBalancer":             s.DeleteLoadBalancer,
 		"DescribeLoadBalancers":          s.DescribeLoadBalancers,
 		"CreateTargetGroup":              s.CreateTargetGroup,
+		"ModifyTargetGroup":              s.ModifyTargetGroup,
 		"DeleteTargetGroup":              s.DeleteTargetGroup,
 		"DescribeTargetGroups":           s.DescribeTargetGroups,
 		"RegisterTargets":                s.RegisterTargets,

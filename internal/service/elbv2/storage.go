@@ -61,6 +61,7 @@ type Storage interface {
 	DescribeLoadBalancers(ctx context.Context, arns, names []string) ([]*LoadBalancer, error)
 
 	CreateTargetGroup(ctx context.Context, req *CreateTargetGroupRequest) (*TargetGroup, error)
+	ModifyTargetGroup(ctx context.Context, req *ModifyTargetGroupRequest) (*TargetGroup, error)
 	DeleteTargetGroup(ctx context.Context, targetGroupArn string) error
 	DescribeTargetGroups(ctx context.Context, arns, names []string, lbArn string) ([]*TargetGroup, error)
 

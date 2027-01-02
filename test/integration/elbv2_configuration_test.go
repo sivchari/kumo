@@ -862,6 +862,48 @@ func TestELBv2_GatewayARNs(t *testing.T) {
 	})
 }
 
+// ModifyTargetGroup changes the settings it is given and keeps the rest, and
+// the path and success codes go with the health check protocol.
+func TestELBv2_ModifyTargetGroup(t *testing.T) {
+	client := newELBv2Client(t)
+	ctx := t.Context()
+	arn := createELBv2TargetGroup(t, client, elbv2HTTPGroup("changed"))
+	got := []any{}
+
+	for _, input := range []*elasticloadbalancingv2.ModifyTargetGroupInput{
+		{HealthCheckPath: aws.String("/ready"), Matcher: &types.Matcher{HttpCode: aws.String("200-204")}},
+		{HealthCheckIntervalSeconds: aws.Int32(17), HealthCheckTimeoutSeconds: aws.Int32(7), HealthyThresholdCount: aws.Int32(3)},
+		{HealthCheckProtocol: types.ProtocolEnumTcp, HealthCheckPort: aws.String("81")},
+		{HealthCheckProtocol: types.ProtocolEnumHttps, UnhealthyThresholdCount: aws.Int32(4)},
+	} {
+		input.TargetGroupArn = arn
+
+		if _, err := client.ModifyTargetGroup(ctx, input); err != nil {
+			t.Fatal(err)
+		}
+
+		out, err := client.DescribeTargetGroups(ctx, &elasticloadbalancingv2.DescribeTargetGroupsInput{
+			TargetGroupArns: []string{aws.ToString(arn)},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		group := out.TargetGroups[0]
+		got = append(got, elbv2Reported(t, []any{
+			group.HealthCheckProtocol, group.HealthCheckPort, group.HealthCheckPath,
+			group.HealthCheckIntervalSeconds, group.HealthCheckTimeoutSeconds,
+			group.HealthyThresholdCount, group.UnhealthyThresholdCount, group.Matcher,
+		}))
+	}
+
+	_, err := client.ModifyTargetGroup(ctx, &elasticloadbalancingv2.ModifyTargetGroupInput{
+		TargetGroupArn: aws.String(aws.ToString(arn) + "0"),
+	})
+
+	golden.New(t, golden.WithIgnoreOrder(false)).Assert(t.Name(), append(got, elbv2CodeOf(t, err)))
+}
+
 // String members that look like numbers or booleans stay strings.
 func TestELBv2_StringsThatLookLikeNumbers(t *testing.T) {
 	client := newELBv2Client(t)
