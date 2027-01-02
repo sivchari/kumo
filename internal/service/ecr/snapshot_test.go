@@ -20,32 +20,56 @@ const singleTagSnapshot = `{"repositories":{"repo":{"repository":{"RepositoryNam
 	"sha256:bare":{"ImageDigest":"sha256:bare","ImageID":{"imageDigest":"sha256:bare"},
 		"PushedAt":"2026-01-04T00:00:00Z"}}}}}`
 
-func TestMemoryStorage_LoadsSingleTagSnapshot(t *testing.T) {
+// A restart from the data directory keeps everything the API reads back.
+func TestMemoryStorage_Restart(t *testing.T) {
 	t.Parallel()
 
-	want := []string{"sha256:bare ", "sha256:one v1", "sha256:new latest", "sha256:old "}
+	dir := t.TempDir()
+	before := New(NewMemoryStorage(WithDataDir(dir)))
 
-	loaded := loadSnapshot(t, []byte(singleTagSnapshot))
-	if got := listedImages(t, loaded); !slices.Equal(got, want) {
-		t.Fatalf("images = %q, want %q", got, want)
+	call(t, before.CreateRepository, `{"repositoryName":"repo","imageTagMutability":"IMMUTABLE_WITH_EXCLUSION",`+
+		`"imageTagMutabilityExclusionFilters":[{"filter":"dev-*","filterType":"WILDCARD"}],`+
+		`"imageScanningConfiguration":{"scanOnPush":true},`+
+		`"encryptionConfiguration":{"encryptionType":"KMS","kmsKey":"key"}}`)
+
+	for _, tag := range []string{"v1", "v2"} {
+		call(t, before.PutImage,
+			`{"repositoryName":"repo","imageManifest":"{}","imageManifestMediaType":"given","imageTag":"`+tag+`"}`)
 	}
 
-	saved, err := loaded.MarshalJSON()
-	if err != nil {
+	call(t, before.PutLifecyclePolicy, `{"repositoryName":"repo","lifecyclePolicyText":"policy"}`)
+
+	read := func(svc *Service) []string {
+		return []string{
+			call(t, svc.DescribeRepositories, `{}`),
+			call(t, svc.DescribeImages, repoRequest),
+			call(t, svc.BatchGetImage, `{"repositoryName":"repo","imageIds":[{"imageTag":"v2"}]}`),
+			call(t, svc.GetLifecyclePolicy, repoRequest),
+		}
+	}
+	want := read(before)
+
+	if err := before.Close(); err != nil {
 		t.Fatal(err)
 	}
 
-	if got := listedImages(t, loadSnapshot(t, saved)); !slices.Equal(got, want) {
-		t.Errorf("images after saving and loading = %q, want %q", got, want)
+	if got := read(New(NewMemoryStorage(WithDataDir(dir)))); !slices.Equal(got, want) {
+		t.Errorf("after a restart = %q, want %q", got, want)
 	}
 }
 
-// Versions that kept one tag an image dereference ImageID of every image they
-// load, so a snapshot keeps writing the first tag of an image there.
-func TestMemoryStorage_SnapshotKeepsImageID(t *testing.T) {
+// A snapshot of one tag an image is still listed by its tags, and versions
+// that kept one tag an image dereference ImageID of every image they load, so a
+// snapshot keeps writing the first tag of an image there.
+func TestMemoryStorage_SingleTagSnapshot(t *testing.T) {
 	t.Parallel()
 
 	s := loadSnapshot(t, []byte(singleTagSnapshot))
+
+	listed := []string{"sha256:bare ", "sha256:one v1", "sha256:new latest", "sha256:old "}
+	if got := listedImages(t, s); !slices.Equal(got, listed) {
+		t.Fatalf("images = %q, want %q", got, listed)
+	}
 
 	const moved = "moved"
 
