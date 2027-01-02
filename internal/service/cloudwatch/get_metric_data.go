@@ -3,6 +3,7 @@ package cloudwatch
 import (
 	"context"
 	"fmt"
+	"math"
 	"regexp"
 	"slices"
 	"strconv"
@@ -31,11 +32,13 @@ type point struct {
 // series is the datapoints of one GetMetricData result, oldest first.
 type series struct {
 	label  string
+	period int64 // seconds, 0 when no metric determines it
 	points []point
 }
 
-// GetMetricData returns the series of the queries that ask for data, a page of
-// at most MaxDatapoints at a time.
+// GetMetricData returns the series of the queries that ask for data. Without
+// math expressions, it returns a page of at most MaxDatapoints at a time; with
+// them, as in AWS, there is no NextToken and every datapoint is returned.
 func (s *MemoryStorage) GetMetricData(_ context.Context, req *GetMetricDataRequest) (*GetMetricDataResult, error) {
 	if err := validateMetricDataRequest(req); err != nil {
 		return nil, err
@@ -46,58 +49,99 @@ func (s *MemoryStorage) GetMetricData(_ context.Context, req *GetMetricDataReque
 		return nil, err
 	}
 
-	metrics := s.metricSeries(req)
-	ascending := req.ScanBy == scanByTimestampAscending
-	budget := maxMetricDataDatapoints
+	now := time.Now()
+	evaluator := newEvaluator(req, s.metricSeries(req, now), now)
+	page := newMetricDataPage(req, cursor)
 
-	if req.MaxDatapoints != nil {
-		budget = int(*req.MaxDatapoints)
-	}
+	for i := range req.MetricDataQueries {
+		query := &req.MetricDataQueries[i]
 
-	result := &GetMetricDataResult{MetricDataResults: []MetricDataResult{}}
-	index, truncated := 0, false
+		// Evaluated even when not returned, so that every error is reported.
+		reported, err := evaluator.results(query)
+		if err != nil {
+			return nil, err
+		}
 
-	for _, query := range req.MetricDataQueries {
 		if query.ReturnData != nil && !*query.ReturnData {
 			continue
 		}
 
-		points := slices.Clone(metrics[query.ID].points)
-		if !ascending {
-			slices.Reverse(points)
+		for _, found := range reported {
+			page.add(query.ID, found)
 		}
-
-		points = cursor.remaining(index, points, ascending)
-		status := statusComplete
-
-		if len(points) > budget {
-			points, status, truncated = points[:budget], statusPartialData, true
-		}
-
-		budget -= len(points)
-
-		if len(points) > 0 {
-			result.NextToken = metricDataToken{index: index, at: points[len(points)-1].at}.String()
-		}
-
-		result.MetricDataResults = append(result.MetricDataResults,
-			newMetricDataResult(query.ID, metrics[query.ID].label, points, status))
-		index++
 	}
 
-	if !truncated {
-		result.NextToken = ""
+	return page.result(), nil
+}
+
+// metricDataPage collects the datapoints of one page of GetMetricData.
+type metricDataPage struct {
+	cursor    metricDataToken
+	ascending bool
+	budget    int
+	results   []MetricDataResult
+	last      metricDataToken
+	truncated bool
+}
+
+func newMetricDataPage(req *GetMetricDataRequest, cursor metricDataToken) *metricDataPage {
+	page := &metricDataPage{
+		cursor:    cursor,
+		ascending: req.ScanBy == scanByTimestampAscending,
+		budget:    maxMetricDataDatapoints,
+		results:   []MetricDataResult{},
 	}
 
-	return result, nil
+	switch {
+	case slices.ContainsFunc(req.MetricDataQueries, func(q MetricDataQuery) bool { return q.Expression != "" }):
+		page.budget = math.MaxInt
+	case req.MaxDatapoints != nil:
+		page.budget = int(*req.MaxDatapoints)
+	}
+
+	return page
+}
+
+// add appends the result of the series s of the query id, with the datapoints
+// that are neither on an earlier page nor beyond this one.
+func (p *metricDataPage) add(id string, s series) {
+	index := len(p.results)
+	points := slices.Clone(s.points)
+
+	if !p.ascending {
+		slices.Reverse(points)
+	}
+
+	points = p.cursor.remaining(index, points, p.ascending)
+	status := statusComplete
+
+	if len(points) > p.budget {
+		points, status, p.truncated = points[:p.budget], statusPartialData, true
+	}
+
+	p.budget -= len(points)
+
+	if len(points) > 0 {
+		p.last = metricDataToken{index: index, at: points[len(points)-1].at}
+	}
+
+	p.results = append(p.results, newMetricDataResult(id, s.label, points, status))
+}
+
+func (p *metricDataPage) result() *GetMetricDataResult {
+	result := &GetMetricDataResult{MetricDataResults: p.results}
+	if p.truncated {
+		result.NextToken = p.last.String()
+	}
+
+	return result
 }
 
 // metricSeries returns the series of each MetricStat query by its Id.
-func (s *MemoryStorage) metricSeries(req *GetMetricDataRequest) map[string]series {
+func (s *MemoryStorage) metricSeries(req *GetMetricDataRequest, now time.Time) map[string]series {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	now := time.Now()
 	result := make(map[string]series, len(req.MetricDataQueries))
 
 	for _, query := range req.MetricDataQueries {
@@ -106,7 +150,7 @@ func (s *MemoryStorage) metricSeries(req *GetMetricDataRequest) map[string]serie
 			continue
 		}
 
-		found := series{label: query.Label}
+		found := series{label: query.Label, period: int64(stat.Period)}
 		if found.label == "" {
 			found.label = stat.Metric.MetricName
 		}
@@ -240,7 +284,11 @@ func validateMetricDataQuery(path string, query *MetricDataQuery) error {
 	case (query.MetricStat == nil) == (query.Expression == ""):
 		return &Error{Code: errInvalidParameter, Message: path + " must have either MetricStat or Expression"}
 	case query.Expression != "":
-		return &Error{Code: errValidation, Message: fmt.Sprintf("Error in expression %q: metric math is not supported", query.ID)}
+		if query.Period != nil {
+			return validatePeriod(path+".Period", *query.Period)
+		}
+
+		return nil
 	}
 
 	stat := query.MetricStat
