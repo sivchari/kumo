@@ -30,7 +30,6 @@ type Secret struct {
 	NextRotationDate      *time.Time
 	LastRotationDate      *time.Time
 	LastFailedRotation    *time.Time // last failure of a scheduled rotation
-	RecoveryWindowInDays  int64
 	ScheduledDeletionDate *time.Time
 }
 
