@@ -143,6 +143,10 @@ type Storage interface {
 	EncryptWithKeyPair(ctx context.Context, keyID string, plaintext []byte, algorithm string) ([]byte, *Key, error)
 	DecryptWithKeyPair(ctx context.Context, keyID string, ciphertext []byte, algorithm string) ([]byte, *Key, error)
 
+	// GenerateDataKeyPair returns a key pair whose private key is also sealed
+	// under the key keyID names.
+	GenerateDataKeyPair(ctx context.Context, keyID string, spec KeySpec, encryptionContext map[string]string, operation string) (*DataKeyPair, *Key, error)
+
 	// HMAC operations.
 	GenerateMac(ctx context.Context, keyID, algorithm string, message []byte) ([]byte, *Key, error)
 	VerifyMac(ctx context.Context, keyID, algorithm string, message, mac []byte) (*Key, error)
@@ -776,14 +780,23 @@ func (s *MemoryStorage) dataKey(keyID string, keySize int32, encryptionContext m
 	return plaintext, encryptedKey, key.snapshot(), nil
 }
 
-// generateDataKeyLocked returns a random data key of keySize bytes together
-// with its encryption under key, bound to encryptionContext.
-func generateDataKeyLocked(key *Key, keySize int32, encryptionContext map[string]string) (plaintext, encryptedKey []byte, err error) {
+// requireDataKeyWrapper rejects a key that cannot seal data keys.
+func requireDataKeyWrapper(key *Key) error {
 	if !key.usesMaterials() {
-		return nil, nil, &ServiceError{
+		return &ServiceError{
 			Code:    errUnsupported,
 			Message: key.Arn + " is an asymmetric KMS key; data keys can only be generated under symmetric encryption KMS keys.",
 		}
+	}
+
+	return nil
+}
+
+// generateDataKeyLocked returns a random data key of keySize bytes together
+// with its encryption under key, bound to encryptionContext.
+func generateDataKeyLocked(key *Key, keySize int32, encryptionContext map[string]string) (plaintext, encryptedKey []byte, err error) {
+	if err := requireDataKeyWrapper(key); err != nil {
+		return nil, nil, err
 	}
 
 	plaintext = make([]byte, keySize)

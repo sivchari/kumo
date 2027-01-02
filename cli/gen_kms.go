@@ -37,6 +37,8 @@ func newKMSCmd() *cobra.Command {
 		newKMSEnableKeyRotationCmd(),
 		newKMSEncryptCmd(),
 		newKMSGenerateDataKeyCmd(),
+		newKMSGenerateDataKeyPairCmd(),
+		newKMSGenerateDataKeyPairWithoutPlaintextCmd(),
 		newKMSGenerateDataKeyWithoutPlaintextCmd(),
 		newKMSGenerateMacCmd(),
 		newKMSGenerateRandomCmd(),
@@ -945,6 +947,171 @@ func newKMSGenerateDataKeyCmd() *cobra.Command {
 	cmd.Flags().Int32Var(&numberOfBytes, "number-of-bytes", 0, "Number of bytes")
 
 	cmd.Flags().StringVar(&recipient, "recipient", "", "Recipient (key=value,key2=value2)")
+
+	return cmd
+}
+
+func newKMSGenerateDataKeyPairCmd() *cobra.Command {
+	var keyId string
+	var keyPairSpec string
+	var dryRun bool
+	var noDryRun bool
+	var encryptionContext string
+	var grantTokens []string
+	var recipient string
+
+	cmd := &cobra.Command{
+		Use:   "generate-data-key-pair",
+		Short: "GenerateDataKeyPair",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := kms.NewFromConfig(cfg, func(o *kms.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &kms.GenerateDataKeyPairInput{}
+
+			if cmd.Flags().Changed("key-id") {
+				input.KeyId = aws.String(keyId)
+			}
+
+			if cmd.Flags().Changed("key-pair-spec") {
+				input.KeyPairSpec = types.DataKeyPairSpec(keyPairSpec)
+			}
+
+			if cmd.Flags().Changed("dry-run") {
+				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
+			}
+
+			if encryptionContext != "" {
+				if err := json.Unmarshal([]byte(encryptionContext), &input.EncryptionContext); err != nil {
+					return fmt.Errorf("generate-data-key-pair: parse --encryption-context: %w", err)
+				}
+			}
+
+			if len(grantTokens) > 0 {
+				input.GrantTokens = grantTokens
+			}
+
+			if recipient != "" {
+				var val types.RecipientInfo
+				if err := cligen.SetFieldsFromKVWithBlobs(reflect.ValueOf(&val).Elem(), recipient, decodeBlob); err != nil {
+					return fmt.Errorf("generate-data-key-pair: parse --recipient: %w", err)
+				}
+				input.Recipient = &val
+			}
+
+			out, err := client.GenerateDataKeyPair(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("generate-data-key-pair failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&keyId, "key-id", "", "Key id")
+
+	cmd.Flags().StringVar(&keyPairSpec, "key-pair-spec", "", "Key pair spec")
+
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
+
+	cmd.Flags().StringVar(&encryptionContext, "encryption-context", "", "Encryption context (JSON)")
+
+	cmd.Flags().StringArrayVar(&grantTokens, "grant-tokens", nil, "Grant tokens")
+
+	cmd.Flags().StringVar(&recipient, "recipient", "", "Recipient (key=value,key2=value2)")
+
+	return cmd
+}
+
+func newKMSGenerateDataKeyPairWithoutPlaintextCmd() *cobra.Command {
+	var keyId string
+	var keyPairSpec string
+	var dryRun bool
+	var noDryRun bool
+	var encryptionContext string
+	var grantTokens []string
+
+	cmd := &cobra.Command{
+		Use:   "generate-data-key-pair-without-plaintext",
+		Short: "GenerateDataKeyPairWithoutPlaintext",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := kms.NewFromConfig(cfg, func(o *kms.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &kms.GenerateDataKeyPairWithoutPlaintextInput{}
+
+			if cmd.Flags().Changed("key-id") {
+				input.KeyId = aws.String(keyId)
+			}
+
+			if cmd.Flags().Changed("key-pair-spec") {
+				input.KeyPairSpec = types.DataKeyPairSpec(keyPairSpec)
+			}
+
+			if cmd.Flags().Changed("dry-run") {
+				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
+			}
+
+			if encryptionContext != "" {
+				if err := json.Unmarshal([]byte(encryptionContext), &input.EncryptionContext); err != nil {
+					return fmt.Errorf("generate-data-key-pair-without-plaintext: parse --encryption-context: %w", err)
+				}
+			}
+
+			if len(grantTokens) > 0 {
+				input.GrantTokens = grantTokens
+			}
+
+			out, err := client.GenerateDataKeyPairWithoutPlaintext(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("generate-data-key-pair-without-plaintext failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&keyId, "key-id", "", "Key id")
+
+	cmd.Flags().StringVar(&keyPairSpec, "key-pair-spec", "", "Key pair spec")
+
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
+
+	cmd.Flags().StringVar(&encryptionContext, "encryption-context", "", "Encryption context (JSON)")
+
+	cmd.Flags().StringArrayVar(&grantTokens, "grant-tokens", nil, "Grant tokens")
 
 	return cmd
 }
