@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"sort"
@@ -19,23 +20,13 @@ import (
 // Default values.
 const defaultRegion = "us-east-1"
 
-// Error codes.
-const (
-	errRepositoryNotFound      = "RepositoryNotFoundException"
-	errRepositoryAlreadyExists = "RepositoryAlreadyExistsException"
-	errRepositoryNotEmpty      = "RepositoryNotEmptyException"
-	errImageAlreadyExists      = "ImageAlreadyExistsException"
-	errImageTagAlreadyExists   = "ImageTagAlreadyExistsException"
-	errImageDigestDoesNotMatch = "ImageDigestDoesNotMatchException"
-	errImageNotFound           = "ImageNotFoundException"
-	errInvalidParameter        = "InvalidParameterException"
-
-	msgRepositoryNotExist = "Repository does not exist"
-)
-
 // Storage defines the ECR storage interface.
 type Storage interface {
 	CreateRepository(ctx context.Context, req *CreateRepositoryRequest) (*Repository, error)
+	Repository(ctx context.Context, repositoryName string) (*Repository, error)
+	ListTagsForResource(ctx context.Context, arn string) ([]Tag, error)
+	TagResource(ctx context.Context, arn string, tags []Tag) error
+	UntagResource(ctx context.Context, arn string, keys []string) error
 	DeleteRepository(ctx context.Context, repositoryName string, force bool) (*Repository, error)
 	PutImageTagMutability(ctx context.Context, repositoryName, mutability string, filters []ImageTagMutabilityExclusionFilter) (*Repository, error)
 	DescribeRepositories(ctx context.Context, names []string, maxResults int32, nextToken string) ([]*Repository, string, error)
@@ -45,7 +36,6 @@ type Storage interface {
 	BatchGetImage(ctx context.Context, repositoryName string, imageIDs []ImageIdentifier) ([]*Image, []ImageFailure, error)
 	BatchDeleteImage(ctx context.Context, repositoryName string, imageIDs []ImageIdentifier) ([]ImageIdentifier, []ImageFailure, error)
 	GetAuthorizationToken(ctx context.Context) ([]AuthorizationData, error)
-	DispatchAction(action string) bool
 
 	PutLifecyclePolicy(ctx context.Context, repositoryName, policyText string) (string, error)
 	GetLifecyclePolicy(ctx context.Context, repositoryName string) (string, time.Time, error)
@@ -150,6 +140,10 @@ func (s *MemoryStorage) UnmarshalJSON(data []byte) error {
 		}
 
 		repository.adoptSingleTags()
+
+		if repository.Repository != nil {
+			repository.Repository.fillDefaults()
+		}
 	}
 
 	return nil
@@ -177,18 +171,54 @@ func (s *MemoryStorage) Close() error {
 	return nil
 }
 
+// repositoryLocked returns the named repository. The caller holds the lock.
+func (s *MemoryStorage) repositoryLocked(name string) (*repositoryData, error) {
+	rd, exists := s.Repositories[name]
+	if !exists {
+		return nil, repositoryNotFound(name, s.accountID)
+	}
+
+	return rd, nil
+}
+
+// Repository returns the settings of the named repository.
+func (s *MemoryStorage) Repository(_ context.Context, repositoryName string) (*Repository, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	rd, err := s.repositoryLocked(repositoryName)
+	if err != nil {
+		return nil, err
+	}
+
+	return rd.Repository, nil
+}
+
 // CreateRepository creates a new repository.
 func (s *MemoryStorage) CreateRepository(_ context.Context, req *CreateRepositoryRequest) (*Repository, error) {
+	tagMutability := cmp.Or(req.ImageTagMutability, mutabilityMutable)
+	if err := errors.Join(
+		checkRepositoryName(req.RepositoryName),
+		checkTagMutability(tagMutability, req.ImageTagMutabilityExclusionFilters),
+		checkEncryption(req.EncryptionConfiguration),
+	); err != nil {
+		return nil, err
+	}
+
+	tags, err := mergeTags(nil, req.Tags)
+	if err != nil {
+		return nil, err
+	}
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	if _, exists := s.Repositories[req.RepositoryName]; exists {
-		return nil, &ServiceError{Code: errRepositoryAlreadyExists, Message: "Repository already exists"}
-	}
-
-	tagMutability := cmp.Or(req.ImageTagMutability, mutabilityMutable)
-	if err := checkTagMutability(tagMutability, req.ImageTagMutabilityExclusionFilters); err != nil {
-		return nil, err
+		return nil, &ServiceError{
+			Code: errRepositoryAlreadyExists,
+			Message: fmt.Sprintf("The repository with name '%s' already exists in the registry with id '%s'",
+				req.RepositoryName, s.accountID),
+		}
 	}
 
 	now := time.Now()
@@ -203,7 +233,9 @@ func (s *MemoryStorage) CreateRepository(_ context.Context, req *CreateRepositor
 		EncryptionConfiguration:    req.EncryptionConfiguration,
 
 		ImageTagMutabilityExclusionFilters: req.ImageTagMutabilityExclusionFilters,
+		Tags:                               tags,
 	}
+	repo.fillDefaults()
 
 	s.Repositories[req.RepositoryName] = &repositoryData{
 		Repository: repo,
@@ -220,13 +252,17 @@ func (s *MemoryStorage) DeleteRepository(_ context.Context, repositoryName strin
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	rd, exists := s.Repositories[repositoryName]
-	if !exists {
-		return nil, &ServiceError{Code: errRepositoryNotFound, Message: msgRepositoryNotExist}
+	rd, err := s.repositoryLocked(repositoryName)
+	if err != nil {
+		return nil, err
 	}
 
 	if !force && len(rd.Images) > 0 {
-		return nil, &ServiceError{Code: errRepositoryNotEmpty, Message: "Repository contains images"}
+		return nil, &ServiceError{
+			Code: errRepositoryNotEmpty,
+			Message: fmt.Sprintf("The repository with name '%s' in registry with id '%s' cannot be deleted "+
+				"because it still contains images", repositoryName, rd.Repository.RegistryID),
+		}
 	}
 
 	delete(s.Repositories, repositoryName)
@@ -246,9 +282,9 @@ func (s *MemoryStorage) PutImageTagMutability(_ context.Context, repositoryName,
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	rd, exists := s.Repositories[repositoryName]
-	if !exists {
-		return nil, &ServiceError{Code: errRepositoryNotFound, Message: msgRepositoryNotExist}
+	rd, err := s.repositoryLocked(repositoryName)
+	if err != nil {
+		return nil, err
 	}
 
 	// Readers hold the repository outside the lock, so it is replaced rather
@@ -276,9 +312,9 @@ func (s *MemoryStorage) DescribeRepositories(_ context.Context, names []string, 
 
 	if len(names) > 0 {
 		for _, name := range names {
-			rd, exists := s.Repositories[name]
-			if !exists {
-				return nil, "", &ServiceError{Code: errRepositoryNotFound, Message: msgRepositoryNotExist}
+			rd, err := s.repositoryLocked(name)
+			if err != nil {
+				return nil, "", err
 			}
 
 			repos = append(repos, rd.Repository)
@@ -321,9 +357,9 @@ func (s *MemoryStorage) ListImages(_ context.Context, repositoryName string, max
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	rd, exists := s.Repositories[repositoryName]
-	if !exists {
-		return nil, "", &ServiceError{Code: errRepositoryNotFound, Message: msgRepositoryNotExist}
+	rd, err := s.repositoryLocked(repositoryName)
+	if err != nil {
+		return nil, "", err
 	}
 
 	if maxResults <= 0 {
@@ -386,9 +422,13 @@ func (s *MemoryStorage) PutImage(_ context.Context, repositoryName, imageManifes
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	rd, exists := s.Repositories[repositoryName]
-	if !exists {
-		return nil, &ServiceError{Code: errRepositoryNotFound, Message: msgRepositoryNotExist}
+	rd, err := s.repositoryLocked(repositoryName)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := rd.checkReferences(imageManifest); err != nil {
+		return nil, err
 	}
 
 	digest := calculateDigest(imageManifest)
@@ -401,14 +441,12 @@ func (s *MemoryStorage) PutImage(_ context.Context, repositoryName, imageManifes
 
 	switch {
 	case img != nil && (imageTag == "" || tagged == img):
-		return nil, &ServiceError{
-			Code:    errImageAlreadyExists,
-			Message: fmt.Sprintf("Image with digest '%s' and tag '%s' already exists in the repository", digest, imageTag),
-		}
+		return nil, rd.imageAlreadyExists(digest, imageTag)
 	case tagged != nil && rd.Repository.tagIsImmutable(imageTag):
 		return nil, &ServiceError{
-			Code:    errImageTagAlreadyExists,
-			Message: fmt.Sprintf("The image tag '%s' already exists and cannot be overwritten because the tag is immutable", imageTag),
+			Code: errImageTagAlreadyExists,
+			Message: fmt.Sprintf("The image tag '%s' already exists in the '%s' repository and cannot be "+
+				"overwritten because the tag is immutable.", imageTag, repositoryName),
 		}
 	}
 
@@ -444,14 +482,28 @@ func (s *MemoryStorage) PutImage(_ context.Context, repositoryName, imageManifes
 	return img.addressedBy(imageTag), nil
 }
 
+// imageAlreadyExists is the error of a push that changes nothing.
+func (rd *repositoryData) imageAlreadyExists(digest, tag string) error {
+	image := "'" + digest + "'"
+	if tag != "" {
+		image += " and tag '" + tag + "'"
+	}
+
+	return &ServiceError{
+		Code: errImageAlreadyExists,
+		Message: fmt.Sprintf("Image with digest %s already exists in the repository with name '%s' "+
+			"in registry with id '%s'", image, rd.Repository.RepositoryName, rd.Repository.RegistryID),
+	}
+}
+
 // BatchGetImage gets multiple images.
 func (s *MemoryStorage) BatchGetImage(_ context.Context, repositoryName string, imageIDs []ImageIdentifier) ([]*Image, []ImageFailure, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	rd, exists := s.Repositories[repositoryName]
-	if !exists {
-		return nil, nil, &ServiceError{Code: errRepositoryNotFound, Message: msgRepositoryNotExist}
+	rd, err := s.repositoryLocked(repositoryName)
+	if err != nil {
+		return nil, nil, err
 	}
 
 	var images []*Image
@@ -474,21 +526,32 @@ func (s *MemoryStorage) BatchGetImage(_ context.Context, repositoryName string, 
 
 // BatchDeleteImage deletes images and tags. A tag alone removes the tag, and
 // the image with its last one; a digest removes the image with all its tags.
+// An image that an index names is deleted only along with the index.
 func (s *MemoryStorage) BatchDeleteImage(_ context.Context, repositoryName string, imageIDs []ImageIdentifier) ([]ImageIdentifier, []ImageFailure, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	rd, exists := s.Repositories[repositoryName]
-	if !exists {
-		return nil, nil, &ServiceError{Code: errRepositoryNotFound, Message: msgRepositoryNotExist}
+	rd, err := s.repositoryLocked(repositoryName)
+	if err != nil {
+		return nil, nil, err
 	}
 
 	var deleted []ImageIdentifier
 
 	var failures []ImageFailure
 
+	kept := rd.keptByIndex(imageIDs)
+
 	for _, id := range imageIDs {
 		img, failure := rd.lookupImage(id)
+		if failure == nil && kept[img.ImageDigest] {
+			failure = &ImageFailure{
+				ImageID:       &id,
+				FailureCode:   failureImageReferenced,
+				FailureReason: "Requested image referenced by a manifest list in the repository",
+			}
+		}
+
 		if failure != nil {
 			failures = append(failures, *failure)
 
@@ -531,11 +594,6 @@ func (s *MemoryStorage) GetAuthorizationToken(_ context.Context) ([]Authorizatio
 	}, nil
 }
 
-// DispatchAction checks if the action is valid.
-func (s *MemoryStorage) DispatchAction(_ string) bool {
-	return true
-}
-
 // calculateDigest calculates SHA256 digest of the manifest.
 func calculateDigest(manifest string) string {
 	hash := sha256.Sum256([]byte(manifest))
@@ -543,19 +601,15 @@ func calculateDigest(manifest string) string {
 	return fmt.Sprintf("sha256:%x", hash)
 }
 
-// PutLifecyclePolicy stores the lifecycle policy text on the named repository.
-// AWS validates the policy JSON shape; kumo stores whatever the caller sent so
-// tests can verify policy round-trips without modeling the lifecycle engine.
+// PutLifecyclePolicy stores the lifecycle policy text, which the caller has
+// checked, on the named repository.
 func (s *MemoryStorage) PutLifecyclePolicy(_ context.Context, repositoryName, policyText string) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	repo, ok := s.Repositories[repositoryName]
-	if !ok {
-		return "", &ServiceError{
-			Code:    errRepositoryNotFound,
-			Message: fmt.Sprintf("The repository with name '%s' does not exist in the registry with id '%s'", repositoryName, s.accountID),
-		}
+	repo, err := s.repositoryLocked(repositoryName)
+	if err != nil {
+		return "", err
 	}
 
 	repo.LifecyclePolicyText = policyText
@@ -573,22 +627,31 @@ func (s *MemoryStorage) GetLifecyclePolicy(_ context.Context, repositoryName str
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	repo, ok := s.Repositories[repositoryName]
-	if !ok {
-		return "", time.Time{}, &ServiceError{
-			Code:    errRepositoryNotFound,
-			Message: fmt.Sprintf("The repository with name '%s' does not exist in the registry with id '%s'", repositoryName, s.accountID),
-		}
-	}
-
-	if repo.LifecyclePolicyText == "" {
-		return "", time.Time{}, &ServiceError{
-			Code:    "LifecyclePolicyNotFoundException",
-			Message: fmt.Sprintf("Lifecycle policy does not exist for the repository with name '%s' in the registry with id '%s'", repositoryName, s.accountID),
-		}
+	repo, err := s.repositoryWithPolicyLocked(repositoryName)
+	if err != nil {
+		return "", time.Time{}, err
 	}
 
 	return repo.LifecyclePolicyText, repo.LifecyclePolicyAt, nil
+}
+
+// repositoryWithPolicyLocked returns the named repository if it has a lifecycle
+// policy. The caller holds the lock.
+func (s *MemoryStorage) repositoryWithPolicyLocked(name string) (*repositoryData, error) {
+	repo, err := s.repositoryLocked(name)
+	if err != nil {
+		return nil, err
+	}
+
+	if repo.LifecyclePolicyText == "" {
+		return nil, &ServiceError{
+			Code: errLifecyclePolicyNotFound,
+			Message: fmt.Sprintf("Lifecycle policy does not exist for the repository with name '%s' "+
+				"in the registry with id '%s'", name, repo.Repository.RegistryID),
+		}
+	}
+
+	return repo, nil
 }
 
 // DeleteLifecyclePolicy clears the policy text and returns what was removed.
@@ -596,19 +659,9 @@ func (s *MemoryStorage) DeleteLifecyclePolicy(_ context.Context, repositoryName 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	repo, ok := s.Repositories[repositoryName]
-	if !ok {
-		return "", time.Time{}, &ServiceError{
-			Code:    errRepositoryNotFound,
-			Message: fmt.Sprintf("The repository with name '%s' does not exist in the registry with id '%s'", repositoryName, s.accountID),
-		}
-	}
-
-	if repo.LifecyclePolicyText == "" {
-		return "", time.Time{}, &ServiceError{
-			Code:    "LifecyclePolicyNotFoundException",
-			Message: fmt.Sprintf("Lifecycle policy does not exist for the repository with name '%s' in the registry with id '%s'", repositoryName, s.accountID),
-		}
+	repo, err := s.repositoryWithPolicyLocked(repositoryName)
+	if err != nil {
+		return "", time.Time{}, err
 	}
 
 	prev := repo.LifecyclePolicyText

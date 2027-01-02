@@ -1,10 +1,13 @@
 package ecr
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -16,13 +19,19 @@ import (
 // maxAcceptedMediaTypes is the most acceptedMediaTypes that BatchGetImage takes.
 const maxAcceptedMediaTypes = 100
 
+// maxRepositoryNames is the most repositoryNames that DescribeRepositories takes.
+const maxRepositoryNames = 100
+
+// actionCreateRepository is the one action whose repository is yet to exist.
+const actionCreateRepository = "CreateRepository"
+
 // handlerFunc is a type alias for handler functions.
 type handlerFunc func(http.ResponseWriter, *http.Request)
 
 // getActionHandlers returns a map of action names to handler functions.
 func (s *Service) getActionHandlers() map[string]handlerFunc {
 	return map[string]handlerFunc{
-		"CreateRepository":      s.CreateRepository,
+		actionCreateRepository:  s.CreateRepository,
 		"DeleteRepository":      s.DeleteRepository,
 		"DescribeRepositories":  s.DescribeRepositories,
 		"PutImageTagMutability": s.PutImageTagMutability,
@@ -35,34 +44,40 @@ func (s *Service) getActionHandlers() map[string]handlerFunc {
 		"PutLifecyclePolicy":    s.PutLifecyclePolicy,
 		"GetLifecyclePolicy":    s.GetLifecyclePolicy,
 		"DeleteLifecyclePolicy": s.DeleteLifecyclePolicy,
-		"ListTagsForResource":   s.tagsNoOp,
-		"TagResource":           s.tagsNoOp,
-		"UntagResource":         s.tagsNoOp,
+		"ListTagsForResource":   s.ListTagsForResource,
+		"TagResource":           s.TagResource,
+		"UntagResource":         s.UntagResource,
 	}
-}
-
-// tagsNoOp returns an empty success response. ECR tags are not modeled but
-// AWS SDK clients call ListTagsForResource on every read; returning empty
-// keeps the read path from hitting InvalidAction.
-func (s *Service) tagsNoOp(w http.ResponseWriter, _ *http.Request) {
-	writeResponse(w, struct {
-		Tags []any `json:"tags"`
-	}{Tags: []any{}})
 }
 
 // DispatchAction dispatches the request to the appropriate handler.
 func (s *Service) DispatchAction(w http.ResponseWriter, r *http.Request) {
 	target := r.Header.Get("X-Amz-Target")
-	action := strings.TrimPrefix(target, "AmazonEC2ContainerRegistry_V20150921.")
+	action := strings.TrimPrefix(target, s.TargetPrefix()+".")
 
-	handlers := s.getActionHandlers()
-	if handler, ok := handlers[action]; ok {
-		handler(w, r)
+	handler, ok := s.getActionHandlers()[action]
+	if !ok {
+		writeError(w, "UnknownOperationException",
+			"The action "+action+" is not valid for this endpoint.", http.StatusNotFound)
 
 		return
 	}
 
-	writeError(w, "InvalidAction", "The action "+action+" is not valid for this endpoint.", http.StatusBadRequest)
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		writeError(w, "ValidationException", "Invalid request body", http.StatusBadRequest)
+
+		return
+	}
+
+	if err := s.checkRegistryID(r.Context(), action, body); err != nil {
+		handleError(w, err)
+
+		return
+	}
+
+	r.Body = io.NopCloser(bytes.NewReader(body))
+	handler(w, r)
 }
 
 // CreateRepository handles the CreateRepository API.
@@ -150,6 +165,14 @@ func (s *Service) DescribeRepositories(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if req.RepositoryNames != nil &&
+		(len(req.RepositoryNames) == 0 || len(req.RepositoryNames) > maxRepositoryNames) {
+		writeError(w, errInvalidParameter,
+			fmt.Sprintf("repositoryNames must hold between 1 and %d names", maxRepositoryNames), http.StatusBadRequest)
+
+		return
+	}
+
 	if len(req.RepositoryNames) > 0 && (req.MaxResults != nil || req.NextToken != "") {
 		writeError(w, errInvalidParameter,
 			"maxResults and nextToken cannot be used with repositoryNames", http.StatusBadRequest)
@@ -163,6 +186,11 @@ func (s *Service) DescribeRepositories(w http.ResponseWriter, r *http.Request) {
 
 		return
 	}
+
+	// Another registry holds none of these repositories.
+	repos = slices.DeleteFunc(repos, func(repo *Repository) bool {
+		return req.RegistryID != "" && repo.RegistryID != req.RegistryID
+	})
 
 	outputs := make([]RepositoryOutput, len(repos))
 
@@ -227,6 +255,12 @@ func (s *Service) PutImage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if err := errors.Join(checkManifest(req.ImageManifest), checkImageTag(req.ImageTag)); err != nil {
+		handleError(w, err)
+
+		return
+	}
+
 	if req.ImageDigest != "" && req.ImageDigest != calculateDigest(req.ImageManifest) {
 		writeError(w, errImageDigestDoesNotMatch,
 			fmt.Sprintf("The image digest '%s' does not match the digest of the manifest", req.ImageDigest),
@@ -259,9 +293,7 @@ func (s *Service) BatchGetImage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if len(req.ImageIDs) == 0 || len(req.ImageIDs) > maxImageIDs {
-		writeError(w, errInvalidParameter, fmt.Sprintf(msgImageIDCount, maxImageIDs), http.StatusBadRequest)
-
+	if !checkImageIDCount(w, req.ImageIDs) {
 		return
 	}
 
@@ -306,9 +338,7 @@ func (s *Service) BatchDeleteImage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if len(req.ImageIDs) == 0 || len(req.ImageIDs) > maxImageIDs {
-		writeError(w, errInvalidParameter, fmt.Sprintf(msgImageIDCount, maxImageIDs), http.StatusBadRequest)
-
+	if !checkImageIDCount(w, req.ImageIDs) {
 		return
 	}
 
@@ -325,6 +355,18 @@ func (s *Service) BatchDeleteImage(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeResponse(w, resp)
+}
+
+// checkImageIDCount writes the error of a count of imageIds out of range and
+// reports whether the count is in it.
+func checkImageIDCount(w http.ResponseWriter, ids []ImageIdentifier) bool {
+	if len(ids) == 0 || len(ids) > maxImageIDs {
+		writeError(w, errInvalidParameter, fmt.Sprintf(msgImageIDCount, maxImageIDs), http.StatusBadRequest)
+
+		return false
+	}
+
+	return true
 }
 
 // GetAuthorizationToken handles the GetAuthorizationToken API.
@@ -394,6 +436,20 @@ func (s *Service) PutLifecyclePolicy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// ECR validates a request before it looks up what the request names.
+	if _, err := parseLifecyclePolicy(req.LifecyclePolicyText); err != nil {
+		handleError(w, err)
+
+		return
+	}
+
+	repo, err := s.storage.Repository(r.Context(), req.RepositoryName)
+	if err != nil {
+		handleError(w, err)
+
+		return
+	}
+
 	stored, err := s.storage.PutLifecyclePolicy(r.Context(), req.RepositoryName, req.LifecyclePolicyText)
 	if err != nil {
 		handleError(w, err)
@@ -402,7 +458,7 @@ func (s *Service) PutLifecyclePolicy(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeResponse(w, &PutLifecyclePolicyResponse{
-		RegistryID:          req.RegistryID,
+		RegistryID:          repo.RegistryID,
 		RepositoryName:      req.RepositoryName,
 		LifecyclePolicyText: stored,
 	})
@@ -423,6 +479,13 @@ func (s *Service) GetLifecyclePolicy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	repo, err := s.storage.Repository(r.Context(), req.RepositoryName)
+	if err != nil {
+		handleError(w, err)
+
+		return
+	}
+
 	policy, at, err := s.storage.GetLifecyclePolicy(r.Context(), req.RepositoryName)
 	if err != nil {
 		handleError(w, err)
@@ -431,7 +494,7 @@ func (s *Service) GetLifecyclePolicy(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeResponse(w, &GetLifecyclePolicyResponse{
-		RegistryID:          req.RegistryID,
+		RegistryID:          repo.RegistryID,
 		RepositoryName:      req.RepositoryName,
 		LifecyclePolicyText: policy,
 		LastEvaluatedAt:     epochSeconds(at),
@@ -453,6 +516,13 @@ func (s *Service) DeleteLifecyclePolicy(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
+	repo, err := s.storage.Repository(r.Context(), req.RepositoryName)
+	if err != nil {
+		handleError(w, err)
+
+		return
+	}
+
 	policy, at, err := s.storage.DeleteLifecyclePolicy(r.Context(), req.RepositoryName)
 	if err != nil {
 		handleError(w, err)
@@ -461,7 +531,7 @@ func (s *Service) DeleteLifecyclePolicy(w http.ResponseWriter, r *http.Request) 
 	}
 
 	writeResponse(w, &DeleteLifecyclePolicyResponse{
-		RegistryID:          req.RegistryID,
+		RegistryID:          repo.RegistryID,
 		RepositoryName:      req.RepositoryName,
 		LifecyclePolicyText: policy,
 		LastEvaluatedAt:     epochSeconds(at),

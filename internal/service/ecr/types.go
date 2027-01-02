@@ -18,6 +18,8 @@ type Repository struct {
 	EncryptionConfiguration    *EncryptionConfiguration
 
 	ImageTagMutabilityExclusionFilters []ImageTagMutabilityExclusionFilter `json:",omitempty"`
+	// Tags are the resource tags by key.
+	Tags map[string]string `json:",omitempty"`
 }
 
 // ImageTagMutabilityExclusionFilter names tags that the repository treats the
@@ -29,7 +31,7 @@ type ImageTagMutabilityExclusionFilter struct {
 
 // ImageScanningConfiguration represents image scanning configuration.
 type ImageScanningConfiguration struct {
-	ScanOnPush bool `json:"scanOnPush,omitempty"`
+	ScanOnPush bool `json:"scanOnPush"`
 }
 
 // EncryptionConfiguration represents encryption configuration.
@@ -172,6 +174,28 @@ type Tag struct {
 	Value string `json:"Value"`
 }
 
+// ListTagsForResourceRequest is the request for ListTagsForResource.
+type ListTagsForResourceRequest struct {
+	ResourceArn string `json:"resourceArn"`
+}
+
+// ListTagsForResourceResponse is the response for ListTagsForResource.
+type ListTagsForResourceResponse struct {
+	Tags []Tag `json:"tags"`
+}
+
+// TagResourceRequest is the request for TagResource.
+type TagResourceRequest struct {
+	ResourceArn string `json:"resourceArn"`
+	Tags        []Tag  `json:"tags"`
+}
+
+// UntagResourceRequest is the request for UntagResource.
+type UntagResourceRequest struct {
+	ResourceArn string   `json:"resourceArn"`
+	TagKeys     []string `json:"tagKeys"`
+}
+
 // CreateRepositoryResponse is the response for CreateRepository.
 type CreateRepositoryResponse struct {
 	Repository *RepositoryOutput `json:"repository"`
@@ -311,12 +335,6 @@ type AuthorizationData struct {
 	AuthorizationToken string  `json:"authorizationToken"`
 	ExpiresAt          float64 `json:"expiresAt"`
 	ProxyEndpoint      string  `json:"proxyEndpoint"`
-}
-
-// ErrorResponse represents an error response.
-type ErrorResponse struct {
-	Type    string `json:"__type"`
-	Message string `json:"message"`
 }
 
 // ServiceError represents a service-level error.
