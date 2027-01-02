@@ -261,7 +261,7 @@ func (s *MemoryStorage) CreateAPI(_ context.Context, req *CreateAPIRequest) (*AP
 
 	s.saveLocked()
 
-	return api, nil
+	return api.clone(), nil
 }
 
 // GetAPI returns an API by ID.
@@ -274,7 +274,7 @@ func (s *MemoryStorage) GetAPI(_ context.Context, apiID string) (*API, error) {
 		return nil, &ServiceError{Code: errNotFound, Message: msgInvalidAPIID}
 	}
 
-	return data.API, nil
+	return data.API.clone(), nil
 }
 
 // GetAPIs returns all APIs.
@@ -284,7 +284,7 @@ func (s *MemoryStorage) GetAPIs(_ context.Context) ([]*API, error) {
 
 	apis := make([]*API, 0, len(s.APIs))
 	for _, data := range s.APIs {
-		apis = append(apis, data.API)
+		apis = append(apis, data.API.clone())
 	}
 
 	return apis, nil
@@ -340,7 +340,7 @@ func (s *MemoryStorage) UpdateAPI(_ context.Context, apiID string, req *UpdateAP
 
 	s.saveLocked()
 
-	return api, nil
+	return api.clone(), nil
 }
 
 // DeleteAPI deletes an API.
@@ -390,7 +390,7 @@ func (s *MemoryStorage) CreateRoute(_ context.Context, apiID string, req *Create
 
 	s.saveLocked()
 
-	return route, nil
+	return route.clone(), nil
 }
 
 // GetRoute returns a route by ID.
@@ -408,7 +408,7 @@ func (s *MemoryStorage) GetRoute(_ context.Context, apiID, routeID string) (*Rou
 		return nil, &ServiceError{Code: errNotFound, Message: msgInvalidRouteID}
 	}
 
-	return route, nil
+	return route.clone(), nil
 }
 
 // GetRoutes returns all routes for an API.
@@ -423,7 +423,7 @@ func (s *MemoryStorage) GetRoutes(_ context.Context, apiID string) ([]*Route, er
 
 	routes := make([]*Route, 0, len(data.Routes))
 	for _, r := range data.Routes {
-		routes = append(routes, r)
+		routes = append(routes, r.clone())
 	}
 
 	return routes, nil
@@ -480,7 +480,7 @@ func (s *MemoryStorage) UpdateRoute(_ context.Context, apiID, routeID string, re
 
 	s.saveLocked()
 
-	return route, nil
+	return route.clone(), nil
 }
 
 // DeleteRoute deletes a route.
@@ -539,7 +539,7 @@ func (s *MemoryStorage) CreateAuthorizer(_ context.Context, apiID string, req *C
 
 	s.saveLocked()
 
-	return authorizer, nil
+	return authorizer.clone(), nil
 }
 
 // GetAuthorizer returns an authorizer by ID.
@@ -557,7 +557,7 @@ func (s *MemoryStorage) GetAuthorizer(_ context.Context, apiID, authorizerID str
 		return nil, &ServiceError{Code: errNotFound, Message: msgInvalidAuthorizerID}
 	}
 
-	return authorizer, nil
+	return authorizer.clone(), nil
 }
 
 // GetAuthorizers returns all authorizers for an API.
@@ -572,7 +572,7 @@ func (s *MemoryStorage) GetAuthorizers(_ context.Context, apiID string) ([]*Auth
 
 	authorizers := make([]*Authorizer, 0, len(data.Authorizers))
 	for _, a := range data.Authorizers {
-		authorizers = append(authorizers, a)
+		authorizers = append(authorizers, a.clone())
 	}
 
 	return authorizers, nil
@@ -616,7 +616,7 @@ func (s *MemoryStorage) UpdateAuthorizer(_ context.Context, apiID, authorizerID 
 
 	s.saveLocked()
 
-	return authorizer, nil
+	return authorizer.clone(), nil
 }
 
 // DeleteAuthorizer deletes an authorizer.
@@ -677,7 +677,7 @@ func (s *MemoryStorage) CreateIntegration(_ context.Context, apiID string, req *
 
 	s.saveLocked()
 
-	return integration, nil
+	return integration.clone(), nil
 }
 
 // GetIntegration returns an integration by ID.
@@ -695,7 +695,7 @@ func (s *MemoryStorage) GetIntegration(_ context.Context, apiID, integrationID s
 		return nil, &ServiceError{Code: errNotFound, Message: msgInvalidIntegrationID}
 	}
 
-	return integration, nil
+	return integration.clone(), nil
 }
 
 // GetIntegrations returns all integrations for an API.
@@ -710,7 +710,7 @@ func (s *MemoryStorage) GetIntegrations(_ context.Context, apiID string) ([]*Int
 
 	integrations := make([]*Integration, 0, len(data.Integrations))
 	for _, i := range data.Integrations {
-		integrations = append(integrations, i)
+		integrations = append(integrations, i.clone())
 	}
 
 	return integrations, nil
@@ -762,7 +762,7 @@ func (s *MemoryStorage) UpdateIntegration(_ context.Context, apiID, integrationI
 
 	s.saveLocked()
 
-	return integration, nil
+	return integration.clone(), nil
 }
 
 // mergeStr assigns v to *dst only when v is non-empty, leaving the existing
@@ -829,7 +829,7 @@ func (s *MemoryStorage) CreateStage(_ context.Context, apiID string, req *Create
 
 	s.saveLocked()
 
-	return stage, nil
+	return stage.clone(), nil
 }
 
 // GetStage returns a stage by name.
@@ -847,7 +847,7 @@ func (s *MemoryStorage) GetStage(_ context.Context, apiID, stageName string) (*S
 		return nil, &ServiceError{Code: errNotFound, Message: msgInvalidStageID}
 	}
 
-	return stage, nil
+	return stage.clone(), nil
 }
 
 // GetStages returns all stages for an API.
@@ -862,7 +862,7 @@ func (s *MemoryStorage) GetStages(_ context.Context, apiID string) ([]*Stage, er
 
 	stages := make([]*Stage, 0, len(data.Stages))
 	for _, stage := range data.Stages {
-		stages = append(stages, stage)
+		stages = append(stages, stage.clone())
 	}
 
 	return stages, nil
@@ -912,7 +912,7 @@ func (s *MemoryStorage) UpdateStage(_ context.Context, apiID, stageName string, 
 
 	s.saveLocked()
 
-	return stage, nil
+	return stage.clone(), nil
 }
 
 // DeleteStage deletes a stage.
@@ -967,7 +967,7 @@ func (s *MemoryStorage) CreateDeployment(_ context.Context, apiID string, req *C
 
 	s.saveLocked()
 
-	return deployment, nil
+	return deployment.clone(), nil
 }
 
 // GetDeployment returns a deployment by ID.
@@ -985,7 +985,7 @@ func (s *MemoryStorage) GetDeployment(_ context.Context, apiID, deploymentID str
 		return nil, &ServiceError{Code: errNotFound, Message: "Invalid deployment identifier specified"}
 	}
 
-	return deployment, nil
+	return deployment.clone(), nil
 }
 
 // GetDeployments returns all deployments for an API.
@@ -1000,7 +1000,7 @@ func (s *MemoryStorage) GetDeployments(_ context.Context, apiID string) ([]*Depl
 
 	deployments := make([]*Deployment, 0, len(data.Deployments))
 	for _, d := range data.Deployments {
-		deployments = append(deployments, d)
+		deployments = append(deployments, d.clone())
 	}
 
 	return deployments, nil
