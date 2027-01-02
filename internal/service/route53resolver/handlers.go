@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 
@@ -480,6 +481,18 @@ func (s *Service) UntagResource(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// UpdateResolverRule handles the UpdateResolverRule action.
+func (s *Service) UpdateResolverRule(w http.ResponseWriter, r *http.Request) {
+	serveAction(w, r, checkRuleUpdate, func(ctx context.Context, req *UpdateResolverRuleRequest) (any, error) {
+		rule, err := s.storage.UpdateResolverRule(ctx, req)
+		if err != nil {
+			return nil, fmt.Errorf("update-resolver-rule failed: %w", err)
+		}
+
+		return UpdateResolverRuleResponse{ResolverRule: toResolverRuleOutput(rule)}, nil
+	})
+}
+
 // serveAction reads the request of an action, checks it and writes what do
 // answers.
 func serveAction[Req any](
@@ -526,6 +539,7 @@ var actionHandlers = map[string]func(*Service, http.ResponseWriter, *http.Reques
 	"ListTagsForResource":             (*Service).ListTagsForResource,
 	"TagResource":                     (*Service).TagResource,
 	"UntagResource":                   (*Service).UntagResource,
+	"UpdateResolverRule":              (*Service).UpdateResolverRule,
 }
 
 // DispatchAction routes the request to the appropriate handler based on X-Amz-Target header.

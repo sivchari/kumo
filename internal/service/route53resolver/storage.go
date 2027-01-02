@@ -38,6 +38,7 @@ type Storage interface {
 	CreateResolverRule(ctx context.Context, req *CreateResolverRuleRequest) (*ResolverRule, error)
 	GetResolverRule(ctx context.Context, id string) (*ResolverRule, error)
 	DeleteResolverRule(ctx context.Context, id string) (*ResolverRule, error)
+	UpdateResolverRule(ctx context.Context, req *UpdateResolverRuleRequest) (*ResolverRule, error)
 	ListResolverRules(ctx context.Context, maxResults int, nextToken string, filters ...Filter) ([]*ResolverRule, string, error)
 
 	// Resolver Rule Associations
@@ -322,15 +323,21 @@ func (s *MemoryStorage) checkRuleLocked(req *CreateResolverRuleRequest) error {
 		}
 	}
 
-	if req.ResolverEndpointID == "" {
+	return s.checkOutboundLocked(req.ResolverEndpointID)
+}
+
+// checkOutboundLocked checks that the endpoint a rule names, if it names one,
+// is an outbound one.
+func (s *MemoryStorage) checkOutboundLocked(id string) error {
+	if id == "" {
 		return nil
 	}
 
-	endpoint, exists := s.Endpoints[req.ResolverEndpointID]
+	endpoint, exists := s.Endpoints[id]
 	if !exists {
 		return &ResolverError{
 			Code:    errResourceNotFound,
-			Message: fmt.Sprintf("Resolver endpoint with ID '%s' does not exist", req.ResolverEndpointID),
+			Message: fmt.Sprintf("Resolver endpoint with ID '%s' does not exist", id),
 		}
 	}
 
@@ -339,6 +346,57 @@ func (s *MemoryStorage) checkRuleLocked(req *CreateResolverRuleRequest) error {
 	}
 
 	return nil
+}
+
+// storedTargets returns the target addresses of a request as a rule keeps them.
+func storedTargets(requested []TargetAddress) []*TargetAddress {
+	targets := make([]*TargetAddress, 0, len(requested))
+	for _, target := range requested {
+		targets = append(targets, &target)
+	}
+
+	return targets
+}
+
+// UpdateResolverRule changes the settings of a rule that the request names.
+func (s *MemoryStorage) UpdateResolverRule(_ context.Context, req *UpdateResolverRuleRequest) (*ResolverRule, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	rule, exists := s.Rules[req.ResolverRuleID]
+	if !exists {
+		return nil, &ResolverError{
+			Code:    errResourceNotFound,
+			Message: fmt.Sprintf("Resolver rule with ID '%s' does not exist", req.ResolverRuleID),
+		}
+	}
+
+	config := req.Config
+	if config.TargetIPs != nil && rule.RuleType != ruleTypeForward {
+		return nil, &ResolverError{Code: errInvalidRequest, Message: "TargetIps is for rules of type FORWARD only"}
+	}
+
+	if err := s.checkOutboundLocked(config.ResolverEndpointID); err != nil {
+		return nil, err
+	}
+
+	if config.Name != nil {
+		rule.Name = *config.Name
+	}
+
+	if config.ResolverEndpointID != "" {
+		rule.ResolverEndpointID = config.ResolverEndpointID
+	}
+
+	if config.TargetIPs != nil {
+		rule.TargetIPs = storedTargets(config.TargetIPs)
+	}
+
+	rule.ModificationTime = time.Now().UTC().Format(time.RFC3339)
+
+	s.saveLocked()
+
+	return rule.clone(), nil
 }
 
 // CreateResolverRule creates a new resolver rule.
@@ -353,16 +411,6 @@ func (s *MemoryStorage) CreateResolverRule(_ context.Context, req *CreateResolve
 	id := "rslvr-rr-" + uuid.New().String()[:8]
 	now := time.Now().UTC().Format(time.RFC3339)
 
-	targetIPs := make([]*TargetAddress, 0, len(req.TargetIPs))
-	for _, t := range req.TargetIPs {
-		targetIPs = append(targetIPs, &TargetAddress{
-			IP:       t.IP,
-			Port:     t.Port,
-			IPv6:     t.IPv6,
-			Protocol: t.Protocol,
-		})
-	}
-
 	rule := &ResolverRule{
 		ID:                 id,
 		CreatorRequestID:   req.CreatorRequestID,
@@ -372,7 +420,7 @@ func (s *MemoryStorage) CreateResolverRule(_ context.Context, req *CreateResolve
 		Status:             "COMPLETE",
 		RuleType:           req.RuleType,
 		Name:               req.Name,
-		TargetIPs:          targetIPs,
+		TargetIPs:          storedTargets(req.TargetIPs),
 		ResolverEndpointID: req.ResolverEndpointID,
 		OwnerID:            s.accountID,
 		ShareStatus:        "NOT_SHARED",
