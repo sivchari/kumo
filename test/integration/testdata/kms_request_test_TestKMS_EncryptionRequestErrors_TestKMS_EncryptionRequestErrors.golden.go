@@ -1,7 +1,7 @@
 {
-  "decrypt_pair_unsupported": {
-    "Code": "UnsupportedOperationException",
-    "Message": "kumo does not support encryption with asymmetric KMS keys."
+  "decrypt_pair_symmetric_blob": {
+    "Code": "InvalidCiphertextException",
+    "Message": "Invalid ciphertext"
   },
   "decrypt_rsa_algorithm_symmetric": {
     "Code": "InvalidKeyUsageException",
@@ -18,10 +18,6 @@
   "encrypt_pair_default_algorithm": {
     "Code": "InvalidKeyUsageException",
     "Message": "Algorithm SYMMETRIC_DEFAULT is incompatible with key spec RSA_2048."
-  },
-  "encrypt_pair_unsupported": {
-    "Code": "UnsupportedOperationException",
-    "Message": "kumo does not support encryption with asymmetric KMS keys."
   },
   "encrypt_rsa_algorithm_symmetric": {
     "Code": "InvalidKeyUsageException",
