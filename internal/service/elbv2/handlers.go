@@ -520,6 +520,7 @@ func (s *Service) getActionHandler(action string) func(http.ResponseWriter, *htt
 		"RemoveListenerCertificates":     s.RemoveListenerCertificates,
 		"DescribeListenerCertificates":   s.DescribeListenerCertificates,
 		"DescribeSSLPolicies":            s.DescribeSSLPolicies,
+		"DescribeAccountLimits":          s.DescribeAccountLimits,
 		"CreateTargetGroup":              s.CreateTargetGroup,
 		"ModifyTargetGroup":              s.ModifyTargetGroup,
 		"DeleteTargetGroup":              s.DeleteTargetGroup,

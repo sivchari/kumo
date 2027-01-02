@@ -175,6 +175,33 @@ func TestELBv2_DescribeSSLPolicies(t *testing.T) {
 	golden.New(t, golden.WithIgnoreOrder(false)).Assert(t.Name(), got)
 }
 
+// The quotas come page by page, as every list of the service does.
+func TestELBv2_DescribeAccountLimits(t *testing.T) {
+	client := newELBv2Client(t)
+	limits := map[string]string{}
+
+	var marker *string
+
+	for {
+		out, err := client.DescribeAccountLimits(t.Context(), &elasticloadbalancingv2.DescribeAccountLimitsInput{
+			PageSize: aws.Int32(4), Marker: marker,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		for _, limit := range out.Limits {
+			limits[aws.ToString(limit.Name)] = aws.ToString(limit.Max)
+		}
+
+		if marker = out.NextMarker; marker == nil {
+			break
+		}
+	}
+
+	golden.New(t).Assert(t.Name(), limits)
+}
+
 // elbv2Described returns what DescribeLoadBalancers reports of the load
 // balancer that an operation changes.
 func elbv2Described(t *testing.T, client *elasticloadbalancingv2.Client, arn *string) types.LoadBalancer {
