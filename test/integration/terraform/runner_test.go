@@ -162,8 +162,8 @@ func skipUnsupportedProvider(t *testing.T, srcDir string) {
 var distributionApplyMu sync.Mutex
 
 // TestTerraformFixtures discovers every directory under fixtures/ and runs
-// it through init -> apply -> plan (idempotency check) -> destroy, applying
-// each step in turn for fixtures with a stepsFile.
+// it through init -> apply -> plan (idempotency check) -> destroy, applying and
+// planning each step in turn for fixtures with a stepsFile.
 func TestTerraformFixtures(t *testing.T) {
 	bin := resolveTFBinary(t)
 	if bin == "" {
@@ -177,20 +177,22 @@ func TestTerraformFixtures(t *testing.T) {
 		t.Fatalf("read fixtures dir: %v", err)
 	}
 
-	for _, entry := range entries {
-		if !entry.IsDir() {
-			continue
-		}
+	fixtures := make([]string, 0, len(entries))
 
-		name := entry.Name()
+	for _, entry := range entries {
+		if entry.IsDir() {
+			fixtures = append(fixtures, entry.Name())
+		}
+	}
+
+	runScheduled(t, fixtures, readWaiting(t, fixtures), parallelSlots(t), func(t *testing.T, name string) {
+		t.Helper()
+
 		srcDir := filepath.Join(fixturesDir, name)
 
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			skipUnsupportedProvider(t, srcDir)
-			runFixture(t, bin, srcDir, lockFile, cliConfig)
-		})
-	}
+		skipUnsupportedProvider(t, srcDir)
+		runFixture(t, bin, srcDir, lockFile, cliConfig)
+	})
 }
 
 // resolveTFBinary returns the terraform-compatible binary to drive the
@@ -306,9 +308,9 @@ func mirrorEnv(t *testing.T, cliConfig string) map[string]string {
 }
 
 // runFixture writes provider.tf and the warmed dependency lock file into a
-// scratch dir, then drives the fixture (or each of its steps) through
-// init -> apply -> plan (idempotency check), and destroys what is left in
-// the state on cleanup.
+// scratch dir, initializes it once, drives the fixture (or each of its steps)
+// through apply -> plan (idempotency check), and destroys what is left in the
+// state on cleanup.
 func runFixture(t *testing.T, bin, srcDir string, lockFile []byte, cliConfig string) {
 	t.Helper()
 
@@ -352,12 +354,16 @@ func runFixture(t *testing.T, bin, srcDir string, lockFile []byte, cliConfig str
 		removeFiles(t, workDir, copied)
 		copied = copyFixtureFiles(t, configDir, workDir)
 
-		// Not retried: this init installs from the mirror and asks no registry.
-		if err := tf.Init(t.Context()); err != nil {
-			t.Fatalf("terraform init: %v", err)
-		}
+		// Once is enough: provider.tf names every provider a step can use, and a
+		// step has no modules. Not retried: this init installs from the mirror
+		// and asks no registry.
+		if !initialized {
+			if err := tf.Init(t.Context()); err != nil {
+				t.Fatalf("terraform init: %v", err)
+			}
 
-		initialized = true
+			initialized = true
+		}
 
 		applyStep(t, tf, workDir, configDir, step)
 	}

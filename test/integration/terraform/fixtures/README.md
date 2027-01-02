@@ -8,10 +8,11 @@ the runner.
 ## Adding a fixture
 
 1. Create a directory named after the resource under test, e.g.
-   `fixtures/sqs_queue/`.
+   `fixtures/sqs_queue_sse/`.
 2. Add a `main.tf`. Name every resource `tf-<dirname>-...` so two fixtures
    running in parallel can never collide on a bucket/queue/table/etc. name,
-   e.g. the `sqs_queue` fixture's queue is named `tf-sqs-queue-demo`.
+   e.g. a queue of the `sqs_queue_sse` fixture is named
+   `tf-sqs-queue-sse-default`.
 3. Do not add a `provider` or `terraform { required_providers { ... } }`
    block — the runner generates and injects `provider.tf` for you. Fixtures
    can use only the providers listed there (`aws` and `archive`): the runner
@@ -28,7 +29,7 @@ the runner.
 If `main.tf` declares `output` blocks and the fixture directory has an
 `expected_outputs.json` mapping output name to expected string value, the
 runner compares them via `terraform output` after apply. See
-`s3_bucket/expected_outputs.json` for an example.
+`ec2_eip/expected_outputs.json` for an example.
 
 ### Optional: multi-step fixtures
 
@@ -62,6 +63,17 @@ A fixture stops at its first failing step. `destroy` runs once at the end
 and must succeed, for multi-step and single-config fixtures alike. See
 `cloudfront_oac_lifecycle/` for an example.
 
+### Optional: fixtures that wait
+
+The provider's waiters sleep for fixed times, so some fixtures spend minutes
+doing nothing. List such a fixture in `waiting.json` with about how many seconds
+it takes in CI; 30 or more, most of it waiting, is worth listing. A fixture that
+is slow because it has many steps is not waiting.
+
+Listed fixtures start longest first and leave the `-parallel` slots to the
+others: for each of those slots, two more run listed fixtures only. With the
+`-parallel 4` of `make test-terraform`, up to twelve fixtures run at once.
+
 ### Optional: HCL-level assertions
 
 Terraform `check` blocks only ever emit warnings on `plan`/`apply`, so they
@@ -82,7 +94,7 @@ make test-terraform
 
 # or target a specific fixture
 KUMO_TF_BIN=terraform go test -C test -v -race -tags=integration \
-  -run 'TestTerraformFixtures/sqs_queue' ./integration/terraform/...
+  -run 'TestTerraformFixtures/sqs_queue_sse' ./integration/terraform/...
 ```
 
 `KUMO_TF_BIN` overrides binary selection: set it to `tofu` or `terraform`

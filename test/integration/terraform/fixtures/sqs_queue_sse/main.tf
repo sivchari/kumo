@@ -1,7 +1,12 @@
 # A queue that names no encryption attribute is on SSE-SQS, and a plan after
 # apply stays empty only when the read-back matches what the provider stored.
 resource "aws_sqs_queue" "default" {
-  name = "tf-sqs-queue-sse-default"
+  name                       = "tf-sqs-queue-sse-default"
+  visibility_timeout_seconds = 45
+
+  tags = {
+    env = "terraform"
+  }
 
   lifecycle {
     postcondition {
