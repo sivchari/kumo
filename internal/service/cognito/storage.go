@@ -32,6 +32,7 @@ const (
 	msgUserPoolClientNotFound = "User pool client not found"
 	msgUserNotFound           = "User not found"
 	msgInvalidClientID        = "Invalid client ID"
+	msgWrongPassword          = "Incorrect username or password"
 )
 
 // Default values.
@@ -72,6 +73,12 @@ type Storage interface {
 	// RefreshAuth is Authenticate with a refresh token in place of the
 	// username and password.
 	RefreshAuth(ctx context.Context, clientID, token string) (*AuthContext, error)
+	// StartSRP is the first step of Authenticate without the password being
+	// sent: it returns a challenge, and RespondToChallenge takes the answer.
+	StartSRP(ctx context.Context, clientID, username, clientValue string) (*AuthContext, error)
+	RespondToChallenge(
+		ctx context.Context, clientID string, name ChallengeNameType, session string, responses map[string]string,
+	) (*AuthContext, error)
 
 	// SigningPublicKey returns the pool's RSA public key and key id for JWKS
 	// publication, lazily generating the signing key on first use.
@@ -111,6 +118,7 @@ type MemoryStorage struct {
 	ConfirmationCodes map[string]string           `json:"confirmationCodes"` // username -> code
 	MfaConfigs        map[string]*MfaConfig       `json:"mfaConfigs"`        // userPoolID -> MfaConfig
 	RefreshTokens     map[string]refreshGrant     `json:"refreshTokens"`     // token -> refreshGrant
+	challenges        map[string]*pendingChallenge
 	dataDir           string
 }
 
@@ -123,6 +131,7 @@ func NewMemoryStorage(opts ...Option) *MemoryStorage {
 		ConfirmationCodes: make(map[string]string),
 		MfaConfigs:        make(map[string]*MfaConfig),
 		RefreshTokens:     make(map[string]refreshGrant),
+		challenges:        make(map[string]*pendingChallenge),
 	}
 	for _, o := range opts {
 		o(s)
@@ -765,36 +774,54 @@ type AuthContext struct {
 	AuthTime time.Time
 	// RefreshToken is the one to give out, or "" when the request had one.
 	RefreshToken string
+	// Challenge is set when the user is not signed in yet.
+	Challenge *Challenge
 }
 
 // Authenticate verifies the username/password for the client and returns the
-// resolved user, pool, and client, ensuring the pool has a signing key and the
-// user has a stable sub. It takes the write lock because it may lazily mint the
-// signing key or backfill the sub for state created before this feature.
+// resolved user, pool, and client.
 func (s *MemoryStorage) Authenticate(_ context.Context, clientID, username, password string) (*AuthContext, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	client, ok := s.UserPoolClients[clientID]
-	if !ok {
-		return nil, &ServiceError{Code: errInvalidParameter, Message: msgInvalidClientID}
-	}
-
-	pool, ok := s.UserPools[client.UserPoolID]
-	if !ok {
-		return nil, &ServiceError{Code: errUserPoolNotFound, Message: msgUserPoolNotFound}
-	}
-
-	user := s.signInUserLocked(client.UserPoolID, username)
-	if user == nil {
-		return nil, &ServiceError{Code: errUserNotFound, Message: msgUserNotFound}
+	client, pool, user, err := s.signingInLocked(clientID, username)
+	if err != nil {
+		return nil, err
 	}
 
 	// Earlier versions saved users without a password, whom none signs in as.
 	if password == "" || user.Password != password {
-		return nil, &ServiceError{Code: errNotAuthorized, Message: "Incorrect username or password"}
+		return nil, &ServiceError{Code: errNotAuthorized, Message: msgWrongPassword}
 	}
 
+	return s.signInLocked(client, pool, user)
+}
+
+// signingInLocked returns the client, its pool and the user who signs in with it
+// as username. The caller must hold s.mu.
+func (s *MemoryStorage) signingInLocked(clientID, username string) (*UserPoolClient, *UserPool, *User, error) {
+	client, ok := s.UserPoolClients[clientID]
+	if !ok {
+		return nil, nil, nil, &ServiceError{Code: errInvalidParameter, Message: msgInvalidClientID}
+	}
+
+	pool, ok := s.UserPools[client.UserPoolID]
+	if !ok {
+		return nil, nil, nil, &ServiceError{Code: errUserPoolNotFound, Message: msgUserPoolNotFound}
+	}
+
+	user := s.signInUserLocked(client.UserPoolID, username)
+	if user == nil {
+		return nil, nil, nil, &ServiceError{Code: errUserNotFound, Message: msgUserNotFound}
+	}
+
+	return client, pool, user, nil
+}
+
+// signInLocked signs in a user who has shown that they know their password,
+// ensuring the pool has a signing key and the user has a stable sub, which state
+// that earlier versions saved may not have. The caller must hold s.mu.
+func (s *MemoryStorage) signInLocked(client *UserPoolClient, pool *UserPool, user *User) (*AuthContext, error) {
 	if user.UserStatus == UserStatusUnconfirmed {
 		return nil, &ServiceError{Code: errNotAuthorized, Message: "User is not confirmed"}
 	}
