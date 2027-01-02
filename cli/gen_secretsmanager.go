@@ -3,7 +3,6 @@
 package cli
 
 import (
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"reflect"
@@ -214,7 +213,7 @@ func newSecretsManagerCreateSecretCmd() *cobra.Command {
 			}
 
 			if cmd.Flags().Changed("secret-binary") {
-				decoded, err := base64.StdEncoding.DecodeString(secretBinary)
+				decoded, err := decodeBlob(secretBinary)
 				if err != nil {
 					return fmt.Errorf("create-secret: decode --secret-binary: %w", err)
 				}
@@ -264,7 +263,7 @@ func newSecretsManagerCreateSecretCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&kmsKeyId, "kms-key-id", "", "Kms key id")
 
-	cmd.Flags().StringVar(&secretBinary, "secret-binary", "", "Secret binary (base64-encoded)")
+	cmd.Flags().StringVar(&secretBinary, "secret-binary", "", "Secret binary (binary, see --cli-binary-format)")
 
 	cmd.Flags().StringVar(&secretString, "secret-string", "", "Secret string")
 
@@ -890,7 +889,7 @@ func newSecretsManagerPutSecretValueCmd() *cobra.Command {
 			}
 
 			if cmd.Flags().Changed("secret-binary") {
-				decoded, err := base64.StdEncoding.DecodeString(secretBinary)
+				decoded, err := decodeBlob(secretBinary)
 				if err != nil {
 					return fmt.Errorf("put-secret-value: decode --secret-binary: %w", err)
 				}
@@ -924,7 +923,7 @@ func newSecretsManagerPutSecretValueCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&rotationToken, "rotation-token", "", "Rotation token")
 
-	cmd.Flags().StringVar(&secretBinary, "secret-binary", "", "Secret binary (base64-encoded)")
+	cmd.Flags().StringVar(&secretBinary, "secret-binary", "", "Secret binary (binary, see --cli-binary-format)")
 
 	cmd.Flags().StringVar(&secretString, "secret-string", "", "Secret string")
 
@@ -1313,7 +1312,7 @@ func newSecretsManagerUpdateSecretCmd() *cobra.Command {
 			}
 
 			if cmd.Flags().Changed("secret-binary") {
-				decoded, err := base64.StdEncoding.DecodeString(secretBinary)
+				decoded, err := decodeBlob(secretBinary)
 				if err != nil {
 					return fmt.Errorf("update-secret: decode --secret-binary: %w", err)
 				}
@@ -1349,7 +1348,7 @@ func newSecretsManagerUpdateSecretCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&kmsKeyId, "kms-key-id", "", "Kms key id")
 
-	cmd.Flags().StringVar(&secretBinary, "secret-binary", "", "Secret binary (base64-encoded)")
+	cmd.Flags().StringVar(&secretBinary, "secret-binary", "", "Secret binary (binary, see --cli-binary-format)")
 
 	cmd.Flags().StringVar(&secretString, "secret-string", "", "Secret string")
 

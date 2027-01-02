@@ -3,7 +3,6 @@
 package cli
 
 import (
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"reflect"
@@ -671,7 +670,7 @@ func newACMPCAImportCertificateAuthorityCertificateCmd() *cobra.Command {
 			input := &acmpca.ImportCertificateAuthorityCertificateInput{}
 
 			if cmd.Flags().Changed("certificate") {
-				decoded, err := base64.StdEncoding.DecodeString(certificate)
+				decoded, err := decodeBlob(certificate)
 				if err != nil {
 					return fmt.Errorf("import-certificate-authority-certificate: decode --certificate: %w", err)
 				}
@@ -683,7 +682,7 @@ func newACMPCAImportCertificateAuthorityCertificateCmd() *cobra.Command {
 			}
 
 			if cmd.Flags().Changed("certificate-chain") {
-				decoded, err := base64.StdEncoding.DecodeString(certificateChain)
+				decoded, err := decodeBlob(certificateChain)
 				if err != nil {
 					return fmt.Errorf("import-certificate-authority-certificate: decode --certificate-chain: %w", err)
 				}
@@ -699,11 +698,11 @@ func newACMPCAImportCertificateAuthorityCertificateCmd() *cobra.Command {
 		},
 	}
 
-	cmd.Flags().StringVar(&certificate, "certificate", "", "Certificate (base64-encoded)")
+	cmd.Flags().StringVar(&certificate, "certificate", "", "Certificate (binary, see --cli-binary-format)")
 
 	cmd.Flags().StringVar(&certificateAuthorityArn, "certificate-authority-arn", "", "Certificate authority arn")
 
-	cmd.Flags().StringVar(&certificateChain, "certificate-chain", "", "Certificate chain (base64-encoded)")
+	cmd.Flags().StringVar(&certificateChain, "certificate-chain", "", "Certificate chain (binary, see --cli-binary-format)")
 
 	return cmd
 }
@@ -739,7 +738,7 @@ func newACMPCAIssueCertificateCmd() *cobra.Command {
 			}
 
 			if cmd.Flags().Changed("csr") {
-				decoded, err := base64.StdEncoding.DecodeString(csr)
+				decoded, err := decodeBlob(csr)
 				if err != nil {
 					return fmt.Errorf("issue-certificate: decode --csr: %w", err)
 				}
@@ -799,7 +798,7 @@ func newACMPCAIssueCertificateCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&certificateAuthorityArn, "certificate-authority-arn", "", "Certificate authority arn")
 
-	cmd.Flags().StringVar(&csr, "csr", "", "Csr (base64-encoded)")
+	cmd.Flags().StringVar(&csr, "csr", "", "Csr (binary, see --cli-binary-format)")
 
 	cmd.Flags().StringVar(&signingAlgorithm, "signing-algorithm", "", "Signing algorithm")
 

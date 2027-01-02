@@ -9,6 +9,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/sesv2"
 	sesv2Types "github.com/aws/aws-sdk-go-v2/service/sesv2/types"
 	"github.com/spf13/cobra"
+
+	"github.com/sivchari/kumo/internal/cligen"
 )
 
 func newSESv2Cmd() *cobra.Command {
@@ -58,7 +60,7 @@ func newSESv2SendEmailCmd() *cobra.Command {
 			}
 
 			var content sesv2Types.EmailContent
-			if err := json.Unmarshal([]byte(contentJSON), &content); err != nil {
+			if err := cligen.UnmarshalJSONWithBlobs([]byte(contentJSON), &content, decodeBlob); err != nil {
 				return fmt.Errorf("failed to parse content: %w", err)
 			}
 

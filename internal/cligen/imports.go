@@ -34,12 +34,16 @@ func newImportSet(sdkImportPath string) *importSet {
 	return s
 }
 
-func (s *importSet) needJSON() {
-	s.std["encoding/json"] = true
-}
+// needJSONParser imports what parses a JSON flag: this package for a value
+// holding blobs, encoding/json otherwise.
+func (s *importSet) needJSONParser(blobs bool) {
+	if blobs {
+		s.needRuntime()
 
-func (s *importSet) needBase64() {
-	s.std["encoding/base64"] = true
+		return
+	}
+
+	s.std["encoding/json"] = true
 }
 
 func (s *importSet) needTime() {

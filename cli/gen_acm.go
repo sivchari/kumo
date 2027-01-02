@@ -3,7 +3,6 @@
 package cli
 
 import (
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"reflect"
@@ -186,7 +185,7 @@ func newACMExportCertificateCmd() *cobra.Command {
 			}
 
 			if cmd.Flags().Changed("passphrase") {
-				decoded, err := base64.StdEncoding.DecodeString(passphrase)
+				decoded, err := decodeBlob(passphrase)
 				if err != nil {
 					return fmt.Errorf("export-certificate: decode --passphrase: %w", err)
 				}
@@ -208,7 +207,7 @@ func newACMExportCertificateCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&certificateArn, "certificate-arn", "", "Certificate arn")
 
-	cmd.Flags().StringVar(&passphrase, "passphrase", "", "Passphrase (base64-encoded)")
+	cmd.Flags().StringVar(&passphrase, "passphrase", "", "Passphrase (binary, see --cli-binary-format)")
 
 	return cmd
 }
@@ -276,7 +275,7 @@ func newACMImportCertificateCmd() *cobra.Command {
 			input := &acm.ImportCertificateInput{}
 
 			if cmd.Flags().Changed("certificate") {
-				decoded, err := base64.StdEncoding.DecodeString(certificate)
+				decoded, err := decodeBlob(certificate)
 				if err != nil {
 					return fmt.Errorf("import-certificate: decode --certificate: %w", err)
 				}
@@ -284,7 +283,7 @@ func newACMImportCertificateCmd() *cobra.Command {
 			}
 
 			if cmd.Flags().Changed("private-key") {
-				decoded, err := base64.StdEncoding.DecodeString(privateKey)
+				decoded, err := decodeBlob(privateKey)
 				if err != nil {
 					return fmt.Errorf("import-certificate: decode --private-key: %w", err)
 				}
@@ -296,7 +295,7 @@ func newACMImportCertificateCmd() *cobra.Command {
 			}
 
 			if cmd.Flags().Changed("certificate-chain") {
-				decoded, err := base64.StdEncoding.DecodeString(certificateChain)
+				decoded, err := decodeBlob(certificateChain)
 				if err != nil {
 					return fmt.Errorf("import-certificate: decode --certificate-chain: %w", err)
 				}
@@ -324,13 +323,13 @@ func newACMImportCertificateCmd() *cobra.Command {
 		},
 	}
 
-	cmd.Flags().StringVar(&certificate, "certificate", "", "Certificate (base64-encoded)")
+	cmd.Flags().StringVar(&certificate, "certificate", "", "Certificate (binary, see --cli-binary-format)")
 
-	cmd.Flags().StringVar(&privateKey, "private-key", "", "Private key (base64-encoded)")
+	cmd.Flags().StringVar(&privateKey, "private-key", "", "Private key (binary, see --cli-binary-format)")
 
 	cmd.Flags().StringVar(&certificateArn, "certificate-arn", "", "Certificate arn")
 
-	cmd.Flags().StringVar(&certificateChain, "certificate-chain", "", "Certificate chain (base64-encoded)")
+	cmd.Flags().StringVar(&certificateChain, "certificate-chain", "", "Certificate chain (binary, see --cli-binary-format)")
 
 	cmd.Flags().StringArrayVar(&tags, "tags", nil, "Tags (key=value,key2=value2, repeatable)")
 

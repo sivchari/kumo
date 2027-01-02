@@ -42,8 +42,6 @@ func buildFlagView(f *FieldFlag, actionUse string, imports *importSet) (flagView
 
 		return stringEnumFlag(f, v, desc), nil
 	case FlagBytesBase64:
-		imports.needBase64()
-
 		return bytesBase64Flag(f, v, desc, actionUse), nil
 	case FlagTime:
 		imports.needTime()
@@ -56,7 +54,7 @@ func buildFlagView(f *FieldFlag, actionUse string, imports *importSet) (flagView
 
 		return stringEnumArrayFlag(f, v, desc), nil
 	case FlagStringMap, FlagJSONBlob:
-		imports.needJSON()
+		imports.needJSONParser(f.Blobs)
 
 		return jsonBlobFlag(f, v, desc, actionUse), nil
 	case FlagKV:
@@ -164,14 +162,14 @@ func stringEnumFlag(f *FieldFlag, v, desc string) flagView {
 
 func bytesBase64Flag(f *FieldFlag, v, desc, actionUse string) flagView {
 	assign := whenSet(f.FlagName, fmt.Sprintf(
-		"decoded, err := base64.StdEncoding.DecodeString(%s)\n\tif err != nil {\n\t\treturn fmt.Errorf(\"%s: decode --%s: %%w\", err)\n\t}\n\tinput.%s = decoded",
+		"decoded, err := decodeBlob(%s)\n\tif err != nil {\n\t\treturn fmt.Errorf(\"%s: decode --%s: %%w\", err)\n\t}\n\tinput.%s = decoded",
 		v, actionUse, f.FlagName, f.FieldName,
 	))
 
 	return flagView{
 		VarName:  v,
 		VarDecl:  fmt.Sprintf("var %s string", v),
-		Register: fmt.Sprintf("cmd.Flags().StringVar(&%s, %q, \"\", %q)", v, f.FlagName, desc+" (base64-encoded)"),
+		Register: fmt.Sprintf("cmd.Flags().StringVar(&%s, %q, \"\", %q)", v, f.FlagName, desc+" (binary, see --cli-binary-format)"),
 		Assign:   assign,
 	}
 }
@@ -223,9 +221,14 @@ func stringEnumArrayFlag(f *FieldFlag, v, desc string) flagView {
 }
 
 func jsonBlobFlag(f *FieldFlag, v, desc, actionUse string) flagView {
+	parse := fmt.Sprintf("json.Unmarshal([]byte(%s), &input.%s)", v, f.FieldName)
+	if f.Blobs {
+		parse = fmt.Sprintf("cligen.UnmarshalJSONWithBlobs([]byte(%s), &input.%s, decodeBlob)", v, f.FieldName)
+	}
+
 	assign := fmt.Sprintf(
-		"if %s != \"\" {\n\tif err := json.Unmarshal([]byte(%s), &input.%s); err != nil {\n\t\treturn fmt.Errorf(\"%s: parse --%s: %%w\", err)\n\t}\n}",
-		v, v, f.FieldName, actionUse, f.FlagName,
+		"if %s != \"\" {\n\tif err := %s; err != nil {\n\t\treturn fmt.Errorf(\"%s: parse --%s: %%w\", err)\n\t}\n}",
+		v, parse, actionUse, f.FlagName,
 	)
 
 	return flagView{
@@ -245,8 +248,8 @@ func kvFlag(f *FieldFlag, v, desc, actionUse string) flagView {
 	}
 
 	assign := fmt.Sprintf(
-		"if %s != \"\" {\n\tvar val %s\n\tif err := cligen.SetFieldsFromKV(reflect.ValueOf(&val).Elem(), %s); err != nil {\n\t\treturn fmt.Errorf(\"%s: parse --%s: %%w\", err)\n\t}\n\t%s\n}",
-		v, typeName, v, actionUse, f.FlagName, set,
+		"if %s != \"\" {\n\tvar val %s\n\tif err := %s; err != nil {\n\t\treturn fmt.Errorf(\"%s: parse --%s: %%w\", err)\n\t}\n\t%s\n}",
+		v, typeName, kvParseCall(f, v), actionUse, f.FlagName, set,
 	)
 
 	return flagView{
@@ -261,8 +264,8 @@ func kvArrayFlag(f *FieldFlag, v, desc, actionUse string) flagView {
 	typeName := "types." + f.ElemType.Name()
 
 	assign := fmt.Sprintf(
-		"for _, raw := range %s {\n\tvar val %s\n\tif err := cligen.SetFieldsFromKV(reflect.ValueOf(&val).Elem(), raw); err != nil {\n\t\treturn fmt.Errorf(\"%s: parse --%s: %%w\", err)\n\t}\n\tinput.%s = append(input.%s, val)\n}",
-		v, typeName, actionUse, f.FlagName, f.FieldName, f.FieldName,
+		"for _, raw := range %s {\n\tvar val %s\n\tif err := %s; err != nil {\n\t\treturn fmt.Errorf(\"%s: parse --%s: %%w\", err)\n\t}\n\tinput.%s = append(input.%s, val)\n}",
+		v, typeName, kvParseCall(f, "raw"), actionUse, f.FlagName, f.FieldName, f.FieldName,
 	)
 
 	return flagView{
@@ -271,6 +274,16 @@ func kvArrayFlag(f *FieldFlag, v, desc, actionUse string) flagView {
 		Register: fmt.Sprintf("cmd.Flags().StringArrayVar(&%s, %q, nil, %q)", v, f.FlagName, desc+" (key=value,key2=value2, repeatable)"),
 		Assign:   assign,
 	}
+}
+
+// kvParseCall is the generated call that parses the key=value pairs in the
+// variable source into val.
+func kvParseCall(f *FieldFlag, source string) string {
+	if f.Blobs {
+		return fmt.Sprintf("cligen.SetFieldsFromKVWithBlobs(reflect.ValueOf(&val).Elem(), %s, decodeBlob)", source)
+	}
+
+	return fmt.Sprintf("cligen.SetFieldsFromKV(reflect.ValueOf(&val).Elem(), %s)", source)
 }
 
 // customFuncFlag builds a flag for a FlagCustomFunc field: a raw string flag

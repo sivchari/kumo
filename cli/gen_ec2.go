@@ -3,7 +3,6 @@
 package cli
 
 import (
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"reflect"
@@ -6740,7 +6739,7 @@ func newEC2ImportKeyPairCmd() *cobra.Command {
 			}
 
 			if cmd.Flags().Changed("public-key-material") {
-				decoded, err := base64.StdEncoding.DecodeString(publicKeyMaterial)
+				decoded, err := decodeBlob(publicKeyMaterial)
 				if err != nil {
 					return fmt.Errorf("import-key-pair: decode --public-key-material: %w", err)
 				}
@@ -6776,7 +6775,7 @@ func newEC2ImportKeyPairCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&keyName, "key-name", "", "Key name")
 
-	cmd.Flags().StringVar(&publicKeyMaterial, "public-key-material", "", "Public key material (base64-encoded)")
+	cmd.Flags().StringVar(&publicKeyMaterial, "public-key-material", "", "Public key material (binary, see --cli-binary-format)")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
 	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
@@ -6939,7 +6938,7 @@ func newEC2ModifyInstanceAttributeCmd() *cobra.Command {
 
 			if userData != "" {
 				var val types.BlobAttributeValue
-				if err := cligen.SetFieldsFromKV(reflect.ValueOf(&val).Elem(), userData); err != nil {
+				if err := cligen.SetFieldsFromKVWithBlobs(reflect.ValueOf(&val).Elem(), userData, decodeBlob); err != nil {
 					return fmt.Errorf("modify-instance-attribute: parse --user-data: %w", err)
 				}
 				input.UserData = &val

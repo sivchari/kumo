@@ -29,6 +29,8 @@ var (
 	queryFlag    string
 	outputFormat string
 	noPaginate   bool
+	// cliBinaryFormat says how binary values given to commands are read.
+	cliBinaryFormat binaryFormat
 )
 
 // NewRootCmd creates the root kumo CLI command.
@@ -44,6 +46,7 @@ func NewRootCmd() *cobra.Command {
 	cmd.PersistentFlags().StringVar(&queryFlag, "query", "", "JMESPath query (limited support)")
 	cmd.PersistentFlags().StringVar(&outputFormat, "output", "", "Output format (json|text)")
 	cmd.PersistentFlags().BoolVar(&noPaginate, "no-paginate", false, "Print the first page only of a paginated result")
+	addBinaryFormatFlag(cmd.PersistentFlags())
 
 	cmd.AddCommand(
 		newAmplifyCmd(),

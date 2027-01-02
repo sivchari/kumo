@@ -70,6 +70,7 @@ func classifyField(f *reflect.StructField) (FieldFlag, bool) {
 		FieldName: f.Name,
 		FlagName:  toKebabCase(f.Name),
 		Pointer:   f.Type.Kind() == reflect.Pointer,
+		Blobs:     holdsBlob(f.Type, map[reflect.Type]bool{}),
 	}
 
 	t := f.Type

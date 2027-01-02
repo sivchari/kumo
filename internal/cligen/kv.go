@@ -16,11 +16,17 @@ import (
 // the AWS CLI's standard PascalCase shorthand "QueueUrl=..." match a
 // QueueUrl field.
 //
-// It is the single generic parser used both for flat-struct flags (FlagKV)
-// and for each element of repeated flat-struct flags (FlagKVArray); it is
-// also called from generated CLI code (cli/gen_*.go), which is why it is
-// exported.
+// A []byte field is read as base64. It is also called from hand-written CLI
+// code, which is why it is exported.
 func SetFieldsFromKV(target reflect.Value, kv string) error {
+	return SetFieldsFromKVWithBlobs(target, kv, base64.StdEncoding.DecodeString)
+}
+
+// SetFieldsFromKVWithBlobs is SetFieldsFromKV with the text of a []byte field
+// read by decode. It is the single generic parser used both for flat-struct
+// flags (FlagKV) and for each element of repeated flat-struct flags
+// (FlagKVArray), and is called from generated CLI code (cli/gen_*.go).
+func SetFieldsFromKVWithBlobs(target reflect.Value, kv string, decode func(string) ([]byte, error)) error {
 	if target.Kind() == reflect.Pointer {
 		if target.IsNil() {
 			if !target.CanSet() {
@@ -56,7 +62,7 @@ func SetFieldsFromKV(target reflect.Value, kv string) error {
 			return err
 		}
 
-		if err := setScalarField(field, value); err != nil {
+		if err := setScalarField(field, value, decode); err != nil {
 			return fmt.Errorf("SetFieldsFromKV: field %q: %w", key, err)
 		}
 	}
@@ -86,7 +92,7 @@ func findFieldByFlagKey(target reflect.Value, key string) (reflect.Value, error)
 	return reflect.Value{}, fmt.Errorf("SetFieldsFromKV: no field matching key %q on %s", key, t.Name())
 }
 
-func setScalarField(field reflect.Value, value string) error {
+func setScalarField(field reflect.Value, value string, decode func(string) ([]byte, error)) error {
 	if field.Kind() == reflect.Pointer {
 		field.Set(reflect.New(field.Type().Elem()))
 		field = field.Elem()
@@ -107,7 +113,7 @@ func setScalarField(field reflect.Value, value string) error {
 	}
 
 	if field.Kind() == reflect.Slice && field.Type().Elem().Kind() == reflect.Uint8 {
-		return setBytesField(field, value)
+		return setBytesField(field, value, decode)
 	}
 
 	return fmt.Errorf("unsupported field kind %s", field.Type())
@@ -135,10 +141,10 @@ func setBoolField(field reflect.Value, value string) error {
 	return nil
 }
 
-func setBytesField(field reflect.Value, value string) error {
-	decoded, err := base64.StdEncoding.DecodeString(value)
+func setBytesField(field reflect.Value, value string, decode func(string) ([]byte, error)) error {
+	decoded, err := decode(value)
 	if err != nil {
-		return fmt.Errorf("decode base64: %w", err)
+		return fmt.Errorf("decode binary value: %w", err)
 	}
 
 	field.SetBytes(decoded)
