@@ -275,54 +275,6 @@ func (s *MemoryStorage) PutMetricData(_ context.Context, namespace string, metri
 	return nil
 }
 
-// ListMetrics lists available metrics.
-func (s *MemoryStorage) ListMetrics(_ context.Context, req *ListMetricsRequest) (*ListMetricsResult, error) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-
-	metrics := make([]Metric, 0)
-
-	for _, m := range s.Metrics {
-		if req.Namespace != "" && m.Namespace != req.Namespace {
-			continue
-		}
-
-		if req.MetricName != "" && m.MetricName != req.MetricName {
-			continue
-		}
-
-		if !s.matchesDimensionFilters(m.Dimensions, req.Dimensions) {
-			continue
-		}
-
-		metrics = append(metrics, Metric{
-			Namespace:  m.Namespace,
-			MetricName: m.MetricName,
-			Dimensions: m.Dimensions,
-		})
-	}
-
-	sort.Slice(metrics, func(i, j int) bool {
-		if metrics[i].Namespace != metrics[j].Namespace {
-			return metrics[i].Namespace < metrics[j].Namespace
-		}
-
-		return metrics[i].MetricName < metrics[j].MetricName
-	})
-
-	// Build owning accounts list.
-	// In a single-account emulator, all metrics are owned by the default account.
-	var owningAccounts []string
-	if len(metrics) > 0 {
-		owningAccounts = []string{service.AccountID()}
-	}
-
-	return &ListMetricsResult{
-		Metrics:        metrics,
-		OwningAccounts: owningAccounts,
-	}, nil
-}
-
 // PutMetricAlarm creates or updates an alarm.
 func (s *MemoryStorage) PutMetricAlarm(_ context.Context, req *PutMetricAlarmRequest) error {
 	s.mu.Lock()
@@ -535,7 +487,7 @@ func (s *MemoryStorage) DescribeAlarmHistory(_ context.Context, req *DescribeAla
 	if req.NextToken != "" {
 		id, err := strconv.ParseInt(req.NextToken, 10, 64)
 		if err != nil || id < 1 {
-			return nil, &Error{Code: errInvalidNextToken, Message: "The service couldn't process the NextToken"}
+			return nil, errUnusableNextToken
 		}
 
 		lastID = id
