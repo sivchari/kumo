@@ -282,6 +282,10 @@ func (s *MemoryStorage) Close() error {
 
 // CreateUserPool creates a new user pool.
 func (s *MemoryStorage) CreateUserPool(_ context.Context, req *CreateUserPoolRequest) (*UserPool, error) {
+	if err := checkSchema(req.Schema); err != nil {
+		return nil, err
+	}
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -693,6 +697,15 @@ func (s *MemoryStorage) SignUp(_ context.Context, req *SignUpRequest) (*User, er
 		Enabled:          true,
 		UserStatus:       UserStatusUnconfirmed,
 		Password:         req.Password,
+	}
+
+	// A username that is an address or number fills that attribute.
+	if err := user.storeUsernameAttribute(s.UserPools[userPoolID]); err != nil {
+		return nil, err
+	}
+
+	if err := s.UserPools[userPoolID].checkRequired(user.Attributes); err != nil {
+		return nil, err
 	}
 
 	if err := s.addUserLocked(s.UserPools[userPoolID], user); err != nil {

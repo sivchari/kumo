@@ -188,6 +188,10 @@ func (s *MemoryStorage) checkAttributeChangeLocked(user *User, change UserAttrib
 	}
 
 	pool := s.UserPools[user.UserPoolID]
+	if change.Value == "" && pool.requires(change.Name) && userAttributeValue(user.Attributes, change.Name) != "" {
+		return nonConforming(change.Name)
+	}
+
 	if pool == nil || !slices.Contains(pool.UsernameAttributes, change.Name) ||
 		userAttributeValue(user.Attributes, change.Name) == change.Value {
 		return nil

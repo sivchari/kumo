@@ -30,6 +30,17 @@ func (s *MemoryStorage) challengeNewPasswordLocked(client *UserPoolClient, pool 
 		return nil, fmt.Errorf("marshal user attributes: %w", err)
 	}
 
+	// The answer gives each of these as userAttributes.<name>.
+	required := []string{}
+	for _, name := range pool.missingAttributes(user.Attributes) {
+		required = append(required, paramUserAttributes+"."+name)
+	}
+
+	encodedRequired, err := json.Marshal(required)
+	if err != nil {
+		return nil, fmt.Errorf("marshal required attributes: %w", err)
+	}
+
 	session := generateToken()
 	s.holdChallengeLocked(session, &pendingChallenge{
 		name: ChallengeNewPasswordRequired, clientID: client.ClientID, username: user.Username, sub: user.Sub,
@@ -41,7 +52,7 @@ func (s *MemoryStorage) challengeNewPasswordLocked(client *UserPoolClient, pool 
 		Session: session,
 		Parameters: map[string]string{
 			paramUserIDForSRP:       user.Username,
-			paramRequiredAttributes: "[]",
+			paramRequiredAttributes: string(encodedRequired),
 			paramUserAttributes:     string(encoded),
 		},
 	}}, nil
@@ -85,6 +96,10 @@ func (s *MemoryStorage) setNewPasswordLocked(clientID, session string, responses
 		if ok && !strings.HasSuffix(name, verifiedSuffix) {
 			changes = append(changes, UserAttributeInput{Name: name, Value: responses[key]})
 		}
+	}
+
+	if err := pool.checkRequired(changedAttributes(user.Attributes, changes)); err != nil {
+		return nil, err
 	}
 
 	if err := s.changeAttributesLocked(user, changes); err != nil {
