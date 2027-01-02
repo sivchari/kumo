@@ -229,14 +229,41 @@ func TestListGrants_ReturnsCopies(t *testing.T) {
 	}
 }
 
-// TestNewMemoryStorage_Region checks that keys are named in the region kumo is
-// configured with.
+// TestNewMemoryStorage_Region checks that keys and aliases are named in the
+// region kumo is configured with and in its partition, and that those ARNs name
+// them again.
 func TestNewMemoryStorage_Region(t *testing.T) {
-	t.Setenv("AWS_DEFAULT_REGION", "eu-west-1")
+	tests := []struct{ region, prefix string }{
+		{"eu-west-1", "arn:aws:kms:eu-west-1:"},
+		{"cn-north-1", "arn:aws-cn:kms:cn-north-1:"},
+		{"us-gov-west-1", "arn:aws-us-gov:kms:us-gov-west-1:"},
+	}
 
-	key := newGrantTestKey(t, NewMemoryStorage())
+	for _, tt := range tests {
+		t.Run(tt.region, func(t *testing.T) {
+			t.Setenv("AWS_DEFAULT_REGION", tt.region)
 
-	if want := "arn:aws:kms:eu-west-1:"; !strings.HasPrefix(key.Arn, want) {
-		t.Errorf("Arn = %q, want the prefix %q", key.Arn, want)
+			storage := NewMemoryStorage()
+			key := newGrantTestKey(t, storage)
+
+			if err := storage.CreateAlias(t.Context(), "alias/region", key.Arn); err != nil {
+				t.Fatalf("CreateAlias by key ARN: %v", err)
+			}
+
+			aliases, _, err := storage.ListAliases(t.Context(), key.Arn, 0, "")
+			if err != nil || len(aliases) != 1 {
+				t.Fatalf("ListAliases by key ARN = %v, %v; want one alias", aliases, err)
+			}
+
+			for _, arn := range []string{key.Arn, aliases[0].AliasArn} {
+				if !strings.HasPrefix(arn, tt.prefix) {
+					t.Errorf("ARN = %q, want the prefix %q", arn, tt.prefix)
+				}
+
+				if got := mustKey(t, storage, arn); got.KeyID != key.KeyID {
+					t.Errorf("key named by %q = %s, want %s", arn, got.KeyID, key.KeyID)
+				}
+			}
+		})
 	}
 }

@@ -15,8 +15,6 @@ import (
 	"sort"
 	"strings"
 	"time"
-
-	"github.com/sivchari/kumo/internal/service"
 )
 
 // Grant limits and identifier formats from the AWS KMS API reference and the
@@ -220,7 +218,7 @@ func isGrantID(id string) bool {
 
 // isAliasIdentifier reports whether keyID names an alias by name or by ARN.
 func isAliasIdentifier(keyID string) bool {
-	return strings.HasPrefix(keyID, "alias/") || (strings.HasPrefix(keyID, "arn:") && strings.Contains(keyID, ":alias/"))
+	return strings.HasPrefix(keyID, aliasNamePrefix) || (strings.HasPrefix(keyID, arnPrefix) && strings.Contains(keyID, ":"+aliasNamePrefix))
 }
 
 // isKeyARN reports whether id is the ARN of a KMS key.
@@ -233,12 +231,12 @@ func isKeyARN(id string) bool {
 // retireAccessDeniedError is the authorization failure KMS answers when the
 // grant a RetireGrant request names is not held, without disclosing whether
 // the grant or its key exists.
-func retireAccessDeniedError() error {
+func (s *MemoryStorage) retireAccessDeniedError() error {
 	return &ServiceError{
 		Code: errAccessDenied,
 		Message: fmt.Sprintf(
-			"User: arn:aws:iam::%s:root is not authorized to perform: kms:%s on this resource because the resource does not exist in this Region, no resource-based policies allow access, or a resource-based policy explicitly denies access",
-			service.AccountID(), opRetireGrant,
+			"User: %s is not authorized to perform: kms:%s on this resource because the resource does not exist in this Region, no resource-based policies allow access, or a resource-based policy explicitly denies access",
+			s.accountRootARN(), opRetireGrant,
 		),
 	}
 }
@@ -380,21 +378,6 @@ func grantIDFromToken(token string) (string, bool) {
 	return grantID, ok && grantID != "" && nonce != ""
 }
 
-// resolveGrantKeyLocked resolves the key a grant operation names. Unlike other
-// operations, grant operations take a key ID or key ARN but not an alias. The
-// caller must hold s.mu.
-func (s *MemoryStorage) resolveGrantKeyLocked(keyID string) (*Key, error) {
-	if isAliasIdentifier(keyID) {
-		return nil, &ServiceError{Code: errInvalidArn, Message: msgAliasesNotSupported}
-	}
-
-	if strings.HasPrefix(keyID, "arn:") && !isKeyARN(keyID) {
-		return nil, &ServiceError{Code: errInvalidArn, Message: "The specified ARN is not valid: " + keyID + "."}
-	}
-
-	return s.getKeyLocked(keyID)
-}
-
 // grantIndex returns the position of the grant with grantID in key, or -1.
 func (k *Key) grantIndex(grantID string) int {
 	return slices.IndexFunc(k.Grants, func(g *Grant) bool { return g.GrantID == grantID })
@@ -424,7 +407,7 @@ func (s *MemoryStorage) CreateGrant(_ context.Context, keyID string, params *Cre
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	key, err := s.resolveGrantKeyLocked(keyID)
+	key, err := s.getKeyByIDLocked(keyID)
 	if err != nil {
 		return nil, "", err
 	}
@@ -442,7 +425,7 @@ func (s *MemoryStorage) CreateGrant(_ context.Context, keyID string, params *Cre
 	candidate := &Grant{
 		KeyID:                    key.KeyID,
 		KeyArn:                   key.Arn,
-		IssuingAccount:           fmt.Sprintf("arn:aws:iam::%s:root", service.AccountID()),
+		IssuingAccount:           s.accountRootARN(),
 		Name:                     params.Name,
 		CreationDate:             time.Now(),
 		GranteePrincipal:         params.GranteePrincipal,
@@ -512,7 +495,7 @@ func (s *MemoryStorage) ListGrants(_ context.Context, keyID string, filter *List
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	key, err := s.resolveGrantKeyLocked(keyID)
+	key, err := s.getKeyByIDLocked(keyID)
 	if err != nil {
 		return nil, "", err
 	}
@@ -644,7 +627,7 @@ func (s *MemoryStorage) locateGrantToRetireLocked(params *RetireGrantParams) (*K
 
 	switch {
 	case byIDKey != nil && byTokenKey != nil && (byIDKey != byTokenKey || byIDIndex != byTokenIndex):
-		return nil, 0, retireAccessDeniedError()
+		return nil, 0, s.retireAccessDeniedError()
 	case byIDKey != nil:
 		return byIDKey, byIDIndex, nil
 	default:
@@ -670,7 +653,7 @@ func (s *MemoryStorage) locateGrantByKeyAndIDLocked(keyARN, grantID string) (*Ke
 
 	index := key.grantIndex(grantID)
 	if index < 0 {
-		return nil, 0, retireAccessDeniedError()
+		return nil, 0, s.retireAccessDeniedError()
 	}
 
 	return key, index, nil
@@ -681,7 +664,7 @@ func (s *MemoryStorage) RevokeGrant(_ context.Context, keyID, grantID string, dr
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	key, err := s.resolveGrantKeyLocked(keyID)
+	key, err := s.getKeyByIDLocked(keyID)
 	if err != nil {
 		return err
 	}

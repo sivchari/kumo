@@ -1,0 +1,126 @@
+//go:build integration
+
+package integration
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/kms"
+	"github.com/aws/aws-sdk-go-v2/service/kms/types"
+	"github.com/sivchari/golden"
+)
+
+// createKMSTestAlias points a new alias at keyID, deletes it when the test ends
+// and returns its name and ARN.
+func createKMSTestAlias(t *testing.T, client *kms.Client, prefix, keyID string) (name, arn string) {
+	t.Helper()
+
+	name = uniqueName("alias/" + prefix)
+
+	if _, err := client.CreateAlias(t.Context(), &kms.CreateAliasInput{AliasName: aws.String(name), TargetKeyId: aws.String(keyID)}); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		_, _ = client.DeleteAlias(t.Context(), &kms.DeleteAliasInput{AliasName: aws.String(name)})
+	})
+
+	keyARN := aws.ToString(describeKMSKey(t, client, keyID).Arn)
+
+	return name, keyARN[:strings.LastIndex(keyARN, "key/")] + name
+}
+
+// Programs configured with an alias ARN reach the key the alias points at.
+func TestKMS_AliasARN(t *testing.T) {
+	client := newKMSClient(t)
+	ctx := t.Context()
+
+	keyID := createKMSTestKey(t, client, &kms.CreateKeyInput{Description: aws.String("Alias ARN")})
+	_, aliasARN := createKMSTestAlias(t, client, "alias-arn", keyID)
+
+	if got := aws.ToString(describeKMSKey(t, client, aliasARN).KeyId); got != keyID {
+		t.Errorf("DescribeKey(alias ARN) = key %s, want %s", got, keyID)
+	}
+
+	encrypted, err := client.Encrypt(ctx, &kms.EncryptInput{KeyId: aws.String(aliasARN), Plaintext: []byte("by alias ARN")})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	decrypted, err := client.Decrypt(ctx, &kms.DecryptInput{KeyId: aws.String(aliasARN), CiphertextBlob: encrypted.CiphertextBlob})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if string(decrypted.Plaintext) != "by alias ARN" {
+		t.Errorf("Plaintext = %q", decrypted.Plaintext)
+	}
+}
+
+// The operations that manage a key take its ID or ARN only, so a program that
+// names an alias there must not change the key behind it.
+func TestKMS_AliasNotAccepted(t *testing.T) {
+	client := newKMSClient(t)
+	ctx := t.Context()
+
+	keyID := createKMSTestKey(t, client, &kms.CreateKeyInput{Description: aws.String("Alias not accepted")})
+	alias, aliasARN := createKMSTestAlias(t, client, "not-accepted", keyID)
+	outcomes := make(map[string]*kmsErrorOutcome)
+
+	_, err := client.DisableKey(ctx, &kms.DisableKeyInput{KeyId: aws.String(alias)})
+	outcomes["disable"] = kmsErrorOf(t, err)
+
+	_, err = client.EnableKey(ctx, &kms.EnableKeyInput{KeyId: aws.String(aliasARN)})
+	outcomes["enable_by_alias_arn"] = kmsErrorOf(t, err)
+
+	_, err = client.ScheduleKeyDeletion(ctx, &kms.ScheduleKeyDeletionInput{KeyId: aws.String(alias)})
+	outcomes["schedule_deletion"] = kmsErrorOf(t, err)
+
+	_, err = client.PutKeyPolicy(ctx, &kms.PutKeyPolicyInput{KeyId: aws.String(alias), Policy: aws.String("{}")})
+	outcomes["put_policy"] = kmsErrorOf(t, err)
+
+	_, err = client.GetKeyPolicy(ctx, &kms.GetKeyPolicyInput{KeyId: aws.String(alias)})
+	outcomes["get_policy"] = kmsErrorOf(t, err)
+
+	_, err = client.ListKeyPolicies(ctx, &kms.ListKeyPoliciesInput{KeyId: aws.String(alias)})
+	outcomes["list_policies"] = kmsErrorOf(t, err)
+
+	_, err = client.TagResource(ctx, &kms.TagResourceInput{KeyId: aws.String(alias), Tags: []types.Tag{{TagKey: aws.String("k"), TagValue: aws.String("v")}}})
+	outcomes["tag"] = kmsErrorOf(t, err)
+
+	_, err = client.ListResourceTags(ctx, &kms.ListResourceTagsInput{KeyId: aws.String(alias)})
+	outcomes["list_tags"] = kmsErrorOf(t, err)
+
+	_, err = client.EnableKeyRotation(ctx, &kms.EnableKeyRotationInput{KeyId: aws.String(alias)})
+	outcomes["enable_rotation"] = kmsErrorOf(t, err)
+
+	_, err = client.RotateKeyOnDemand(ctx, &kms.RotateKeyOnDemandInput{KeyId: aws.String(alias)})
+	outcomes["rotate"] = kmsErrorOf(t, err)
+
+	_, err = client.UpdateKeyDescription(ctx, &kms.UpdateKeyDescriptionInput{KeyId: aws.String(alias), Description: aws.String("changed")})
+	outcomes["update_description"] = kmsErrorOf(t, err)
+
+	_, err = client.ListAliases(ctx, &kms.ListAliasesInput{KeyId: aws.String(alias)})
+	outcomes["list_aliases"] = kmsErrorOf(t, err)
+
+	_, err = client.CreateAlias(ctx, &kms.CreateAliasInput{AliasName: aws.String(uniqueName("alias/of-an-alias")), TargetKeyId: aws.String(alias)})
+	outcomes["create_alias_target"] = kmsErrorOf(t, err)
+
+	golden.New(t).Assert(t.Name(), outcomes)
+
+	key := describeKMSKey(t, client, keyID)
+	if !key.Enabled || aws.ToString(key.Description) != "Alias not accepted" {
+		t.Errorf("key after the refused calls: enabled %v, description %q", key.Enabled, aws.ToString(key.Description))
+	}
+}
+
+// An empty list would tell a caller that the key exists and has no alias.
+func TestKMS_ListAliasesUnknownKey(t *testing.T) {
+	client := newKMSClient(t)
+
+	_, err := client.ListAliases(t.Context(), &kms.ListAliasesInput{KeyId: aws.String(kmsMissingKeyID)})
+
+	golden.New(t).Assert(t.Name(), kmsErrorOf(t, err))
+}

@@ -217,7 +217,7 @@ func (s *MemoryStorage) GetParametersForImport(_ context.Context, keyID, wrappin
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	key, err := s.getKeyLocked(keyID)
+	key, err := s.getKeyByIDLocked(keyID)
 	if err != nil {
 		return nil, err
 	}
@@ -246,7 +246,7 @@ func (s *MemoryStorage) checkImportable(keyID, wrappingAlgorithm, wrappingKeySpe
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	key, err := s.getKeyLocked(keyID)
+	key, err := s.getKeyByIDLocked(keyID)
 	if err != nil {
 		return err
 	}
@@ -276,7 +276,7 @@ func (s *MemoryStorage) ImportKeyMaterial(_ context.Context, req *ImportKeyMater
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	key, err := s.getKeyLocked(req.KeyID)
+	key, err := s.getKeyByIDLocked(req.KeyID)
 	if err != nil {
 		return nil, err
 	}
@@ -563,7 +563,7 @@ func (s *MemoryStorage) DeleteImportedKeyMaterial(_ context.Context, keyID, keyM
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	key, err := s.getKeyLocked(keyID)
+	key, err := s.getKeyByIDLocked(keyID)
 	if err != nil {
 		return nil, err
 	}
