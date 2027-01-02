@@ -220,6 +220,24 @@ type UntagDeliveryStreamInput struct {
 // UntagDeliveryStreamOutput is the output for UntagDeliveryStream.
 type UntagDeliveryStreamOutput struct{}
 
+// failedRecord is a record that goes to the error output, and why.
+type failedRecord struct {
+	record   StoredRecord
+	code     string
+	message  string
+	attempts int
+}
+
+// errorDocument is the line Firehose writes for a record that failed.
+type errorDocument struct {
+	AttemptsMade           int    `json:"attemptsMade"`
+	ArrivalTimestamp       int64  `json:"arrivalTimestamp"`
+	ErrorCode              string `json:"errorCode"`
+	ErrorMessage           string `json:"errorMessage"`
+	AttemptEndingTimestamp int64  `json:"attemptEndingTimestamp"`
+	RawData                []byte `json:"rawData"`
+}
+
 // Error represents a service error.
 type Error = service.CodedError
 

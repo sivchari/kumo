@@ -123,6 +123,10 @@ func updatedDestination(current settings, kind string, change settings) (setting
 		return nil, err
 	}
 
+	if err := checkPrefixes(description); err != nil {
+		return nil, err
+	}
+
 	if _, ok := description[s3BackupMember]; !ok && description[backupModeMember] == string(types.S3BackupModeEnabled) {
 		return nil, &Error{Code: errInvalidArgument, Message: "An S3 backup needs the configuration of its destination"}
 	}
@@ -199,6 +203,24 @@ func requireBehind(description settings) error {
 			if _, ok := behind[name]; !ok {
 				return &Error{Code: errInvalidArgument, Message: member + "." + name + " is required"}
 			}
+		}
+	}
+
+	return nil
+}
+
+// checkPrefixes checks the custom prefixes of every S3 location of a
+// destination.
+func checkPrefixes(description settings) error {
+	behind, _ := description[s3DescriptionMember].(settings)
+	backup, _ := description[s3BackupMember].(settings)
+
+	for _, location := range []settings{description, behind, backup} {
+		prefix, _ := location["Prefix"].(string)
+		errorOutputPrefix, _ := location["ErrorOutputPrefix"].(string)
+
+		if problem := prefixProblem(prefix, errorOutputPrefix); problem != "" {
+			return &Error{Code: errInvalidArgument, Message: problem}
 		}
 	}
 
@@ -335,10 +357,31 @@ func describeDestination(stored settings) settings {
 	return shown
 }
 
-// warnUndelivered says that kumo keeps a destination without delivering to it.
-func warnUndelivered(stream, kind string) {
-	if kind != kindExtendedS3 && kind != kindHTTPEndpoint {
+// warnUndelivered says what kumo keeps of a destination without carrying it
+// out.
+func warnUndelivered(stream, kind string, destination settings) {
+	if kind != kindExtendedS3 {
 		slog.Warn("firehose: nothing is delivered to this destination", "deliveryStream", stream, "destination", kind)
+
+		return
+	}
+
+	description, _ := destination[kind+descriptionSuffix].(settings)
+
+	for _, member := range []string{"DynamicPartitioningConfiguration", "DataFormatConversionConfiguration"} {
+		feature, ok := description[member].(settings)
+		if !ok {
+			continue
+		}
+
+		if enabled, set := feature[enabledMember].(bool); !set || enabled {
+			slog.Warn("firehose: records are delivered without this feature", "deliveryStream", stream, "feature", member)
+		}
+	}
+
+	var configuration types.ProcessingConfiguration
+	if decodeSettings(description["ProcessingConfiguration"], &configuration) {
+		warnProcessors(stream, processorsOf(&configuration))
 	}
 }
 

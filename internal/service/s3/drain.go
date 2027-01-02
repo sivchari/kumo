@@ -1,6 +1,7 @@
 package s3
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 
@@ -42,6 +43,21 @@ func (s *Service) notify(event *objectEvent) {
 func (s *Service) notifyObjectCreated(bucket, key, name string, obj *Object) {
 	size := obj.Size
 	s.notify(&objectEvent{name: name, bucket: bucket, key: key, versionID: obj.VersionID, size: &size, etag: obj.ETag})
+}
+
+// Deliver stores an object that a service of kumo writes, such as a delivery
+// stream, and tells the destinations of the bucket of it as PutObject does.
+func (s *Service) Deliver(ctx context.Context, bucket, key string, body []byte) error {
+	metadata := map[string]string{"Content-Type": contentTypeBinary}
+
+	obj, err := s.storage.PutObject(ctx, bucket, key, bytes.NewReader(body), metadata)
+	if err != nil {
+		return fmt.Errorf("failed to deliver s3://%s/%s: %w", bucket, key, err)
+	}
+
+	s.notifyObjectCreated(bucket, key, eventObjectCreatedPut, obj)
+
+	return nil
 }
 
 // notifyObjectRemoved sends the event of a deletion. versionID is the one the

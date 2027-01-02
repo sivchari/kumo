@@ -54,13 +54,23 @@ type MemoryStorage struct {
 	mu      sync.RWMutex           `json:"-"`
 	Streams map[string]*StreamData `json:"streams"`
 	dataDir string
+	// wake tells Run that there may be something new to do.
+	wake chan struct{}
 }
 
-// StreamData holds a delivery stream and its records.
+// StreamData holds a delivery stream and what is still to be delivered of it.
 type StreamData struct {
-	Stream  *DeliveryStream   `json:"stream"`
-	Records []StoredRecord    `json:"records"`
+	Stream *DeliveryStream `json:"stream"`
+	// Records wait for the destination, and Backup for the S3 backup.
+	Records []StoredRecord `json:"records"`
+	Backup  []StoredRecord `json:"backup,omitempty"`
+	// Pending are the objects made of records that are not stored yet.
+	Pending []*pendingWrite   `json:"pending,omitempty"`
 	Tags    map[string]string `json:"tags,omitempty"`
+
+	busy    bool
+	planned bool
+	cached  *deliveryPlan
 }
 
 // StoredRecord holds a stored record.
@@ -70,10 +80,31 @@ type StoredRecord struct {
 	Received time.Time `json:"received"`
 }
 
+// pendingWrite is an object to store.
+type pendingWrite struct {
+	Bucket string `json:"bucket"`
+	Key    string `json:"key"`
+	Body   []byte `json:"body,omitempty"`
+	// Since is when the first attempt failed, and Next when to try again.
+	Since    time.Time `json:"since,omitzero"`
+	Next     time.Time `json:"next,omitzero"`
+	Attempts int       `json:"attempts,omitempty"`
+}
+
+// appendLocked buffers records for the destination and for the backup.
+func (s *MemoryStorage) appendLocked(data *StreamData, records ...StoredRecord) {
+	data.Records = append(data.Records, records...)
+
+	if plan, ok := data.plan(); ok && plan.backup != nil {
+		data.Backup = append(data.Backup, records...)
+	}
+}
+
 // NewMemoryStorage creates a new MemoryStorage.
 func NewMemoryStorage(opts ...Option) *MemoryStorage {
 	s := &MemoryStorage{
 		Streams: make(map[string]*StreamData),
+		wake:    make(chan struct{}, 1),
 	}
 	for _, o := range opts {
 		o(s)
@@ -189,6 +220,7 @@ func (s *MemoryStorage) CreateDeliveryStream(_ context.Context, input *CreateDel
 	}
 
 	s.saveLocked()
+	s.poke()
 
 	return copyStream(stream), nil
 }
@@ -246,7 +278,7 @@ func newDeliveryStream(input *CreateDeliveryStreamInput) (*DeliveryStream, error
 			return nil, err
 		}
 
-		warnUndelivered(input.DeliveryStreamName, kind)
+		warnUndelivered(input.DeliveryStreamName, kind, destination)
 	}
 
 	stream.Destinations = []settings{destination}
@@ -363,23 +395,18 @@ func (s *MemoryStorage) PutRecordBatch(_ context.Context, streamName string, rec
 	}
 
 	responses := make([]PutRecordBatchResponseEntry, len(records))
+	stored := make([]StoredRecord, len(records))
 	now := time.Now()
 
 	for i, record := range records {
 		recordID := uuid.New().String()
-
-		data.Records = append(data.Records, StoredRecord{
-			RecordID: recordID,
-			Data:     record.Data,
-			Received: now,
-		})
-
-		responses[i] = PutRecordBatchResponseEntry{
-			RecordID: recordID,
-		}
+		stored[i] = StoredRecord{RecordID: recordID, Data: record.Data, Received: now}
+		responses[i] = PutRecordBatchResponseEntry{RecordID: recordID}
 	}
 
+	s.appendLocked(data, stored...)
 	s.saveLocked()
+	s.poke()
 
 	return responses, 0, nil
 }
@@ -431,9 +458,11 @@ func (s *MemoryStorage) UpdateDestination(_ context.Context, input *UpdateDestin
 	stream.Destinations[i] = destination
 	stream.VersionID = strconv.Itoa(version + 1)
 	stream.LastUpdateTimestamp = time.Now()
+	data.planned = false
 
-	warnUndelivered(input.DeliveryStreamName, kind)
+	warnUndelivered(input.DeliveryStreamName, kind, destination)
 	s.saveLocked()
+	s.poke()
 
 	return nil
 }
