@@ -187,11 +187,15 @@ func (s *Service) UpdateRoute(w http.ResponseWriter, r *http.Request) {
 	apiID, routeID := segmentAt(r.URL.Path, 0), segmentAt(r.URL.Path, 2)
 
 	var req CreateRouteRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+
+	patched, err := decodePatch(r.Body, &req)
+	if err != nil {
 		writeError(w, errBadRequest, "Invalid request body", http.StatusBadRequest)
 
 		return
 	}
+
+	req.patched = patched
 
 	route, err := s.storage.UpdateRoute(r.Context(), apiID, routeID, &req)
 	if err != nil {
@@ -294,11 +298,15 @@ func (s *Service) UpdateAuthorizer(w http.ResponseWriter, r *http.Request) {
 	apiID, authorizerID := segmentAt(r.URL.Path, 0), segmentAt(r.URL.Path, 2)
 
 	var req CreateAuthorizerRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+
+	patched, err := decodePatch(r.Body, &req)
+	if err != nil {
 		writeError(w, errBadRequest, "Invalid request body", http.StatusBadRequest)
 
 		return
 	}
+
+	req.patched = patched
 
 	authorizer, err := s.storage.UpdateAuthorizer(r.Context(), apiID, authorizerID, &req)
 	if err != nil {
@@ -395,11 +403,15 @@ func (s *Service) UpdateIntegration(w http.ResponseWriter, r *http.Request) {
 	apiID, integrationID := segmentAt(r.URL.Path, 0), segmentAt(r.URL.Path, 2)
 
 	var req CreateIntegrationRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+
+	patched, err := decodePatch(r.Body, &req)
+	if err != nil {
 		writeError(w, errBadRequest, "Invalid request body", http.StatusBadRequest)
 
 		return
 	}
+
+	req.patched = patched
 
 	integration, err := s.storage.UpdateIntegration(r.Context(), apiID, integrationID, &req)
 	if err != nil {
@@ -496,11 +508,15 @@ func (s *Service) UpdateStage(w http.ResponseWriter, r *http.Request) {
 	apiID, stageName := segmentAt(r.URL.Path, 0), segmentAt(r.URL.Path, 2)
 
 	var req CreateStageRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+
+	patched, err := decodePatch(r.Body, &req)
+	if err != nil {
 		writeError(w, errBadRequest, "Invalid request body", http.StatusBadRequest)
 
 		return
 	}
+
+	req.patched = patched
 
 	stage, err := s.storage.UpdateStage(r.Context(), apiID, stageName, &req)
 	if err != nil {

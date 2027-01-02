@@ -197,6 +197,8 @@ type CreateRouteRequest struct {
 	RequestParameters                map[string]ParameterConstraints `json:"requestParameters,omitempty"`
 	ModelSelectionExpression         string                          `json:"modelSelectionExpression,omitempty"`
 	RouteResponseSelectionExpression string                          `json:"routeResponseSelectionExpression,omitempty"`
+
+	patched patchedFields // set for an UpdateRoute request
 }
 
 // CreateAuthorizerRequest represents a CreateAuthorizer request.
@@ -211,6 +213,8 @@ type CreateAuthorizerRequest struct {
 	AuthorizerURI                  string            `json:"authorizerUri,omitempty"`
 	EnableSimpleResponses          bool              `json:"enableSimpleResponses,omitempty"`
 	IdentityValidationExpression   string            `json:"identityValidationExpression,omitempty"`
+
+	patched patchedFields // set for an UpdateAuthorizer request
 }
 
 // CreateIntegrationRequest represents a CreateIntegration request.
@@ -232,6 +236,8 @@ type CreateIntegrationRequest struct {
 	PassthroughBehavior         string                       `json:"passthroughBehavior,omitempty"`
 	ContentHandlingStrategy     string                       `json:"contentHandlingStrategy,omitempty"`
 	TLSConfig                   *TLSConfig                   `json:"tlsConfig,omitempty"`
+
+	patched patchedFields // set for an UpdateIntegration request
 }
 
 // CreateStageRequest represents a CreateStage request.
@@ -246,6 +252,8 @@ type CreateStageRequest struct {
 	AccessLogSettings    *AccessLogSettings       `json:"accessLogSettings,omitempty"`
 	AutoDeploy           bool                     `json:"autoDeploy,omitempty"`
 	Tags                 map[string]string        `json:"tags,omitempty"`
+
+	patched patchedFields // set for an UpdateStage request
 }
 
 // CreateDeploymentRequest represents a CreateDeployment request.
