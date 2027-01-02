@@ -413,10 +413,11 @@ type DecryptResponse struct {
 }
 
 // GenerateDataKeyRequest is the request for GenerateDataKey.
+// NumberOfBytes is a pointer so an explicit 0 can be rejected.
 type GenerateDataKeyRequest struct {
 	KeyID             string            `json:"KeyId"`
 	KeySpec           string            `json:"KeySpec,omitempty"`
-	NumberOfBytes     int32             `json:"NumberOfBytes,omitempty"`
+	NumberOfBytes     *int32            `json:"NumberOfBytes,omitempty"`
 	EncryptionContext map[string]string `json:"EncryptionContext,omitempty"`
 	GrantTokens       []string          `json:"GrantTokens,omitempty"`
 	Recipient         *RecipientInfo    `json:"Recipient,omitempty"`
