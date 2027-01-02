@@ -50,6 +50,8 @@ type Storage interface {
 
 	// Tags
 	ResourceTags(ctx context.Context, arn string) ([]Tag, error)
+	TagResource(ctx context.Context, arn string, tags []Tag) error
+	UntagResource(ctx context.Context, arn string, keys []string) error
 }
 
 // Option is a configuration option for MemoryStorage.
@@ -501,29 +503,6 @@ func (s *MemoryStorage) GetResolverRuleAssociation(_ context.Context, id string)
 	}
 
 	return assoc.clone(), nil
-}
-
-// ResourceTags returns the tags of the endpoint or rule that arn names.
-func (s *MemoryStorage) ResourceTags(_ context.Context, arn string) ([]Tag, error) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-
-	for _, endpoint := range s.Endpoints {
-		if endpoint.ARN == arn {
-			return slices.Clone(endpoint.Tags), nil
-		}
-	}
-
-	for _, rule := range s.Rules {
-		if rule.ARN == arn {
-			return slices.Clone(rule.Tags), nil
-		}
-	}
-
-	return nil, &ResolverError{
-		Code:    errResourceNotFound,
-		Message: fmt.Sprintf("Resource '%s' does not exist", arn),
-	}
 }
 
 // DisassociateResolverRule disassociates a resolver rule from a VPC.
