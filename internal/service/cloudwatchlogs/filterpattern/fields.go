@@ -37,7 +37,16 @@ type fields struct {
 
 // parseFields parses a pattern such as [ip, user, ..., status = 4*, bytes].
 func parseFields(pattern string) (Matcher, error) {
-	if len(pattern) < 2 || !strings.HasSuffix(pattern, "]") {
+	parsed, err := parseFieldList(pattern)
+	if err != nil {
+		return nil, err
+	}
+
+	return parsed.match, nil
+}
+
+func parseFieldList(pattern string) (*fields, error) {
+	if !strings.HasPrefix(pattern, "[") || len(pattern) < 2 || !strings.HasSuffix(pattern, "]") {
 		return nil, &Error{Detail: "If a filter pattern starts with '[' it must end with ']'"}
 	}
 
@@ -63,7 +72,7 @@ func parseFields(pattern string) (Matcher, error) {
 		return nil, err
 	}
 
-	return parsed.match, nil
+	return parsed, nil
 }
 
 // field parses one field or "..." into parsed.
