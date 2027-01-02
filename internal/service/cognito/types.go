@@ -837,6 +837,13 @@ type ConfirmForgotPasswordRequest struct {
 	SecretHash       string `json:"SecretHash,omitempty"`
 }
 
+// ResendConfirmationCodeRequest is the request for ResendConfirmationCode.
+type ResendConfirmationCodeRequest struct {
+	ClientID   string `json:"ClientId"`
+	Username   string `json:"Username"`
+	SecretHash string `json:"SecretHash,omitempty"`
+}
+
 // CodeDeliveryResponse is the response of an operation that sends a code.
 type CodeDeliveryResponse struct {
 	CodeDeliveryDetails *CodeDeliveryDetails `json:"CodeDeliveryDetails"`
