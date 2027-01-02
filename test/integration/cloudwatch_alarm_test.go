@@ -4,6 +4,7 @@ package integration
 
 import (
 	"context"
+	"encoding/json"
 	"math"
 	"net/url"
 	"slices"
@@ -356,6 +357,33 @@ func TestCloudWatch_DescribeAlarms_Refused(t *testing.T) {
 		refused("unknownAlarmType", cloudwatch.DescribeAlarmsInput{AlarmTypes: []types.AlarmType{"AnomalyAlarm"}}),
 		refused("unusableNextToken", cloudwatch.DescribeAlarmsInput{NextToken: aws.String("!!!")}),
 	})
+}
+
+func TestCLI_CloudWatch_DescribeAlarmHistory_EveryPage(t *testing.T) {
+	client := newCloudWatchClient(t)
+	name := "test-cli-history-pages-" + uniqueSuffix()
+	putAlarm(t, client, validAlarm(name))
+
+	// One more state change than the largest page holds.
+	const changes = 101
+
+	for i := range changes {
+		setAlarmState(t, client, name, []types.StateValue{types.StateValueAlarm, types.StateValueOk}[i%2], "test")
+	}
+
+	var history struct {
+		AlarmHistoryItems []json.RawMessage
+		NextToken         *string
+	}
+
+	out := runCLI(t, "cloudwatch", "describe-alarm-history", "--alarm-name", name, "--history-item-type", "StateUpdate")
+	if err := json.Unmarshal(out, &history); err != nil {
+		t.Fatal(err)
+	}
+
+	if len(history.AlarmHistoryItems) != changes || history.NextToken != nil {
+		t.Errorf("got %d items and NextToken %v, want %d and none", len(history.AlarmHistoryItems), history.NextToken, changes)
+	}
 }
 
 // queryAlarm is what terraform-provider-aws reads back of an alarm.

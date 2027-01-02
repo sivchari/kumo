@@ -145,7 +145,7 @@ func newCloudWatchDescribeAlarmHistoryCmd() *cobra.Command {
 				input.StartDate = &parsed
 			}
 
-			out, err := client.DescribeAlarmHistory(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.DescribeAlarmHistory, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("describe-alarm-history failed: %w", err)
 			}
