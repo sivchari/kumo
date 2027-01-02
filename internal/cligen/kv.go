@@ -2,8 +2,11 @@ package cligen
 
 import (
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
+	"maps"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -15,6 +18,9 @@ import (
 // toKebabCase) or its raw Go/SDK member name, so both "queue-url=..." and
 // the AWS CLI's standard PascalCase shorthand "QueueUrl=..." match a
 // QueueUrl field.
+//
+// A value that starts with "{" is read as a JSON object of the SDK member
+// names, the other form the AWS CLI takes for a structure.
 //
 // A []byte field is read as base64. It is also called from hand-written CLI
 // code, which is why it is exported.
@@ -43,6 +49,10 @@ func SetFieldsFromKVWithBlobs(target reflect.Value, kv string, decode func(strin
 		return fmt.Errorf("SetFieldsFromKV: target must be a struct, got %s", target.Kind())
 	}
 
+	if strings.HasPrefix(strings.TrimSpace(kv), "{") {
+		return setFieldsFromJSON(target, []byte(kv), decode)
+	}
+
 	for pair := range strings.SplitSeq(kv, ",") {
 		pair = strings.TrimSpace(pair)
 		if pair == "" {
@@ -68,6 +78,26 @@ func SetFieldsFromKVWithBlobs(target reflect.Value, kv string, decode func(strin
 	}
 
 	return nil
+}
+
+// setFieldsFromJSON sets the fields of the struct target from a JSON object. A
+// member the struct does not have is refused, as an unknown key of the
+// key=value form is: encoding/json alone would drop it.
+func setFieldsFromJSON(target reflect.Value, object []byte, decode func(string) ([]byte, error)) error {
+	var members map[string]json.RawMessage
+	if err := json.Unmarshal(object, &members); err != nil {
+		return fmt.Errorf("SetFieldsFromKV: decode JSON: %w", err)
+	}
+
+	t := target.Type()
+
+	for _, name := range slices.Sorted(maps.Keys(members)) {
+		if _, ok := t.FieldByNameFunc(func(field string) bool { return strings.EqualFold(field, name) }); !ok {
+			return fmt.Errorf("SetFieldsFromKV: no field matching key %q on %s", name, t.Name())
+		}
+	}
+
+	return UnmarshalJSONWithBlobs(object, target.Addr().Interface(), decode)
 }
 
 // findFieldByFlagKey resolves key against target's exported fields, matching
