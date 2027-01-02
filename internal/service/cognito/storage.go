@@ -692,6 +692,12 @@ func (s *MemoryStorage) ConfirmSignUp(_ context.Context, clientID, username, cod
 	user.UserStatus = UserStatusConfirmed
 	user.UserLastModified = time.Now()
 
+	if pool := s.UserPools[userPoolID]; pool != nil {
+		if name := pool.codeAttribute(user.Attributes); name != "" {
+			user.verify(name)
+		}
+	}
+
 	s.saveLocked()
 
 	return nil
