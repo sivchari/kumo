@@ -100,9 +100,12 @@ func TestCLI_Route53_HostedZoneAndRecordLifecycle(t *testing.T) {
 		t.Errorf("list-hosted-zones --max-items 1 listed %d zones", len(first))
 	}
 
-	marked := cliHostedZoneIDs(t, runCLI(t, "route53", "list-hosted-zones", "--marker", bareZoneID(other), "--max-items", "1"))
-	if len(marked) != 1 || marked[0] != other {
-		t.Errorf("list-hosted-zones --marker %s listed %q", bareZoneID(other), marked)
+	// The marker of the later zone, which no page from the start reaches first.
+	later := max(id, other)
+
+	marked := cliHostedZoneIDs(t, runCLI(t, "route53", "list-hosted-zones", "--marker", bareZoneID(later), "--max-items", "1"))
+	if len(marked) != 1 || marked[0] != later {
+		t.Errorf("list-hosted-zones --marker %s listed %q", bareZoneID(later), marked)
 	}
 
 	runCLI(t, "route53", "delete-hosted-zone", "--id", other)
