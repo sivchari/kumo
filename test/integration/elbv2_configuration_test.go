@@ -293,6 +293,64 @@ func TestELBv2_ListenerTLS(t *testing.T) {
 	golden.New(t, golden.WithIgnoreOrder(false)).Assert(t.Name(), got)
 }
 
+// elbv2Outcome is the error code of a call, and "ok" when it succeeded.
+func elbv2Outcome(t *testing.T, err error) string {
+	t.Helper()
+
+	if err == nil {
+		return "ok"
+	}
+
+	return elbv2CodeOf(t, err)
+}
+
+// Deletion protection holds a load balancer until it is turned off, and
+// deleting what is already gone succeeds.
+func TestELBv2_Deletion(t *testing.T) {
+	client := newELBv2Client(t)
+	ctx := t.Context()
+	lb, group := elbv2Listener(t, client, "protected")
+	protect := func(value string) {
+		if _, err := client.ModifyLoadBalancerAttributes(ctx, &elasticloadbalancingv2.ModifyLoadBalancerAttributesInput{
+			LoadBalancerArn: lb,
+			Attributes: []types.LoadBalancerAttribute{
+				{Key: aws.String("deletion_protection.enabled"), Value: aws.String(value)},
+			},
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	deleteBalancer := func() string {
+		_, err := client.DeleteLoadBalancer(ctx, &elasticloadbalancingv2.DeleteLoadBalancerInput{LoadBalancerArn: lb})
+
+		return elbv2Outcome(t, err)
+	}
+	deleteGroup := func() string {
+		_, err := client.DeleteTargetGroup(ctx, &elasticloadbalancingv2.DeleteTargetGroupInput{TargetGroupArn: group})
+
+		return elbv2Outcome(t, err)
+	}
+
+	protect("true")
+
+	got := []string{"protected: " + deleteBalancer()}
+
+	if _, err := client.DescribeLoadBalancers(ctx, &elasticloadbalancingv2.DescribeLoadBalancersInput{
+		LoadBalancerArns: []string{aws.ToString(lb)},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	protect("false")
+
+	got = append(got,
+		"unprotected: "+deleteBalancer(), "deleted again: "+deleteBalancer(),
+		"group: "+deleteGroup(), "group again: "+deleteGroup(),
+	)
+
+	golden.New(t, golden.WithIgnoreOrder(false)).Assert(t.Name(), got)
+}
+
 // String members that look like numbers or booleans stay strings.
 func TestELBv2_StringsThatLookLikeNumbers(t *testing.T) {
 	client := newELBv2Client(t)

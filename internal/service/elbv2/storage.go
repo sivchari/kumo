@@ -30,12 +30,13 @@ const (
 
 // Error codes.
 const (
-	errLoadBalancerNotFound = "LoadBalancerNotFound"
-	errTargetGroupNotFound  = "TargetGroupNotFound"
-	errListenerNotFound     = "ListenerNotFound"
-	errRuleNotFound         = "RuleNotFound"
-	errTooManyTags          = "TooManyTags"
-	errResourceInUse        = "ResourceInUse"
+	errLoadBalancerNotFound  = "LoadBalancerNotFound"
+	errTargetGroupNotFound   = "TargetGroupNotFound"
+	errListenerNotFound      = "ListenerNotFound"
+	errRuleNotFound          = "RuleNotFound"
+	errTooManyTags           = "TooManyTags"
+	errResourceInUse         = "ResourceInUse"
+	errOperationNotPermitted = "OperationNotPermitted"
 )
 
 // Stringly-typed boolean attribute values, as ELBv2's attribute maps
@@ -365,10 +366,16 @@ func (m *MemoryStorage) DeleteLoadBalancer(_ context.Context, loadBalancerArn st
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if _, ok := m.LoadBalancers[loadBalancerArn]; !ok {
+	// A load balancer that does not exist is already deleted.
+	lb, ok := m.LoadBalancers[loadBalancerArn]
+	if !ok {
+		return nil
+	}
+
+	if lb.Attributes["deletion_protection.enabled"] == attrValueTrue {
 		return &Error{
-			Code:    errLoadBalancerNotFound,
-			Message: fmt.Sprintf("Load balancer '%s' not found", loadBalancerArn),
+			Code:    errOperationNotPermitted,
+			Message: fmt.Sprintf("Load balancer '%s' cannot be deleted because deletion protection is enabled", loadBalancerArn),
 		}
 	}
 
@@ -577,13 +584,7 @@ func (m *MemoryStorage) DeleteTargetGroup(_ context.Context, targetGroupArn stri
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if _, ok := m.TargetGroups[targetGroupArn]; !ok {
-		return &Error{
-			Code:    errTargetGroupNotFound,
-			Message: fmt.Sprintf("Target group '%s' not found", targetGroupArn),
-		}
-	}
-
+	// Deleting a target group that does not exist succeeds.
 	if _, used := m.loadBalancersByTargetGroupLocked()[targetGroupArn]; used {
 		return &Error{
 			Code:    errResourceInUse,
