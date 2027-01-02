@@ -12,6 +12,8 @@ type authRequest struct {
 	flow       AuthFlowType
 	clientID   string
 	parameters map[string]string
+	// admin reports that the request is AdminInitiateAuth.
+	admin bool
 }
 
 // InitiateAuth handles the InitiateAuth API. It returns RS256-signed JWTs for
@@ -37,17 +39,28 @@ func (s *Service) AdminInitiateAuth(w http.ResponseWriter, r *http.Request) {
 	}
 
 	authCtx, err := s.startAuth(r.Context(), authRequest{
-		flow: AuthFlowType(req.AuthFlow), clientID: req.ClientID, parameters: req.AuthParameters,
+		flow: AuthFlowType(req.AuthFlow), clientID: req.ClientID, parameters: req.AuthParameters, admin: true,
 	})
 	writeAuth(w, r, authCtx, err)
 }
 
-// startAuth takes the first step of the flow of req.
+// startAuth takes the first step of the flow of req, which the operation and the
+// client must both take.
 func (s *Service) startAuth(ctx context.Context, req authRequest) (*AuthContext, error) {
-	var (
-		authCtx *AuthContext
-		err     error
-	)
+	client, err := s.storage.GetUserPoolClientByID(ctx, req.clientID)
+	if err != nil {
+		return nil, fmt.Errorf("get client: %w", err)
+	}
+
+	if !req.supported() {
+		return nil, invalidParameter(fmt.Sprintf("%s is not supported by this operation", req.flow))
+	}
+
+	if !client.allows(req.flow) {
+		return nil, invalidParameter(fmt.Sprintf("%s flow not enabled for this client", req.flow))
+	}
+
+	var authCtx *AuthContext
 
 	if req.flow == AuthFlowRefreshTokenAuth || req.flow == AuthFlowRefreshToken {
 		authCtx, err = s.storage.RefreshAuth(ctx, req.clientID, req.parameters["REFRESH_TOKEN"])

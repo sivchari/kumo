@@ -58,11 +58,16 @@ func createCognitoPool(t *testing.T, client *cognitoidentityprovider.Client, inp
 	return id
 }
 
+// createCognitoClientID creates a client that takes every flow these tests use.
 func createCognitoClientID(t *testing.T, client *cognitoidentityprovider.Client, poolID string) string {
 	t.Helper()
 
 	out, err := client.CreateUserPoolClient(t.Context(), &cognitoidentityprovider.CreateUserPoolClientInput{
 		UserPoolId: aws.String(poolID), ClientName: aws.String("test-client"),
+		ExplicitAuthFlows: []types.ExplicitAuthFlowsType{
+			types.ExplicitAuthFlowsTypeAllowUserPasswordAuth, types.ExplicitAuthFlowsTypeAllowAdminUserPasswordAuth,
+			types.ExplicitAuthFlowsTypeAllowUserSrpAuth, types.ExplicitAuthFlowsTypeAllowRefreshTokenAuth,
+		},
 	})
 	if err != nil {
 		t.Fatal(err)
