@@ -75,7 +75,7 @@ type ResolverRule struct {
 	CreationTime       string
 	ModificationTime   string
 	Tags               []Tag
-	DelegationRecord   string // DELEGATE rules have one instead of a DomainName
+	DelegationRecord   string // only DELEGATE rules have one
 }
 
 // TargetAddress represents a target IP address for forwarding.

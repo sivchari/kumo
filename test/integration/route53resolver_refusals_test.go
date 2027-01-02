@@ -134,7 +134,8 @@ func TestRoute53Resolver_CreateRefusals(t *testing.T) {
 	refuseRule("long_domain", func(in *route53resolver.CreateResolverRuleInput) {
 		in.DomainName = aws.String(strings.Repeat("d", 257))
 	})
-	// Which of DomainName and DelegationRecord a rule takes depends on its type.
+	// Only DELEGATE rules take a DelegationRecord, and they can have a
+	// DomainName instead of one.
 	delegate := func(in *route53resolver.CreateResolverRuleInput) {
 		in.RuleType = types.RuleTypeOptionDelegate
 		in.DomainName = nil
@@ -148,13 +149,13 @@ func TestRoute53Resolver_CreateRefusals(t *testing.T) {
 	refuseRule("forward_delegation_record", func(in *route53resolver.CreateResolverRuleInput) {
 		in.DelegationRecord = aws.String("refusals.example.com")
 	})
-	refuseRule("delegate_without_record", func(in *route53resolver.CreateResolverRuleInput) {
+	refuseRule("delegate_without_either", func(in *route53resolver.CreateResolverRuleInput) {
 		delegate(in)
 		in.DelegationRecord = nil
 	})
-	refuseRule("delegate_domain", func(in *route53resolver.CreateResolverRuleInput) {
+	refuseRule("long_delegate_domain", func(in *route53resolver.CreateResolverRuleInput) {
 		delegate(in)
-		in.DomainName = aws.String("refusals.example.com.")
+		in.DomainName = aws.String(strings.Repeat("d", 257))
 	})
 	refuseRule("delegate_targets", func(in *route53resolver.CreateResolverRuleInput) {
 		delegate(in)
