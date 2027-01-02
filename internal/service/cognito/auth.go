@@ -59,7 +59,7 @@ func (s *Service) startAuth(ctx context.Context, req authRequest) (*AuthContext,
 	}
 
 	if req.admin && client.UserPoolID != req.userPoolID {
-		return nil, &ServiceError{Code: errUserPoolClientNotFound, Message: msgUserPoolClientNotFound}
+		return nil, unknownClient(req.clientID)
 	}
 
 	if !req.supported() {

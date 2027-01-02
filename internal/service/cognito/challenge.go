@@ -126,7 +126,7 @@ func (s *Service) checkClientPool(ctx context.Context, clientID, userPoolID stri
 	}
 
 	if client.UserPoolID != userPoolID {
-		return &ServiceError{Code: errUserPoolClientNotFound, Message: msgUserPoolClientNotFound}
+		return unknownClient(clientID)
 	}
 
 	return nil

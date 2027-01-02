@@ -27,13 +27,12 @@ const (
 	errUsernameExists         = "UsernameExistsException"
 	errNotAuthorized          = "NotAuthorizedException"
 	errInvalidParameter       = "InvalidParameterException"
-
-	msgUserPoolNotFound       = "User pool not found"
-	msgUserPoolClientNotFound = "User pool client not found"
-	msgUserNotFound           = "User not found"
-	msgInvalidClientID        = "Invalid client ID"
-	msgWrongPassword          = "Incorrect username or password"
 	errCodeMismatch           = "CodeMismatchException"
+	errUserNotConfirmed       = "UserNotConfirmedException"
+
+	msgUserPoolNotFound = "User pool not found"
+	msgUserNotFound     = "User not found"
+	msgWrongPassword    = "Incorrect username or password"
 	// confirmationCode is the code of every sign-up: kumo sends no mail, so a
 	// user has no way to learn another.
 	confirmationCode = "123456"
@@ -474,7 +473,7 @@ func (s *MemoryStorage) GetUserPoolClient(_ context.Context, userPoolID, clientI
 
 	client, ok := s.UserPoolClients[clientID]
 	if !ok || client.UserPoolID != userPoolID {
-		return nil, &ServiceError{Code: errUserPoolClientNotFound, Message: msgUserPoolClientNotFound}
+		return nil, unknownClient(clientID)
 	}
 
 	return client, nil
@@ -504,7 +503,7 @@ func (s *MemoryStorage) DeleteUserPoolClient(_ context.Context, userPoolID, clie
 
 	client, ok := s.UserPoolClients[clientID]
 	if !ok || client.UserPoolID != userPoolID {
-		return &ServiceError{Code: errUserPoolClientNotFound, Message: msgUserPoolClientNotFound}
+		return unknownClient(clientID)
 	}
 
 	delete(s.UserPoolClients, clientID)
@@ -695,7 +694,7 @@ func (s *MemoryStorage) SignUp(_ context.Context, req *SignUpRequest) (*User, er
 	}
 
 	if userPoolID == "" {
-		return nil, &ServiceError{Code: errInvalidParameter, Message: msgInvalidClientID}
+		return nil, unknownClient(req.ClientID)
 	}
 
 	if err := s.UserPools[userPoolID].checkPassword(req.Password); err != nil {
@@ -757,7 +756,7 @@ func (s *MemoryStorage) ConfirmSignUp(_ context.Context, clientID, username, cod
 	}
 
 	if userPoolID == "" {
-		return &ServiceError{Code: errInvalidParameter, Message: msgInvalidClientID}
+		return unknownClient(clientID)
 	}
 
 	user := s.userLocked(userPoolID, username)
@@ -818,12 +817,17 @@ func (s *MemoryStorage) Authenticate(_ context.Context, clientID, username, pass
 	return s.signInLocked(client, pool, user)
 }
 
+// unknownClient returns the error for a request that names no client.
+func unknownClient(clientID string) error {
+	return &ServiceError{Code: errUserPoolClientNotFound, Message: "User pool client " + clientID + " does not exist."}
+}
+
 // signingInLocked returns the client, its pool and the user who signs in with it
 // as username. The caller must hold s.mu.
 func (s *MemoryStorage) signingInLocked(clientID, username string) (*UserPoolClient, *UserPool, *User, error) {
 	client, ok := s.UserPoolClients[clientID]
 	if !ok {
-		return nil, nil, nil, &ServiceError{Code: errInvalidParameter, Message: msgInvalidClientID}
+		return nil, nil, nil, unknownClient(clientID)
 	}
 
 	pool, ok := s.UserPools[client.UserPoolID]
@@ -844,7 +848,7 @@ func (s *MemoryStorage) signingInLocked(clientID, username string) (*UserPoolCli
 // that earlier versions saved may not have. The caller must hold s.mu.
 func (s *MemoryStorage) signInLocked(client *UserPoolClient, pool *UserPool, user *User) (*AuthContext, error) {
 	if user.UserStatus == UserStatusUnconfirmed {
-		return nil, &ServiceError{Code: errNotAuthorized, Message: "User is not confirmed"}
+		return nil, &ServiceError{Code: errUserNotConfirmed, Message: "User is not confirmed."}
 	}
 
 	// A temporary password signs a user in only to choose their own.
@@ -923,7 +927,7 @@ func (s *MemoryStorage) GetUserPoolByClientID(_ context.Context, clientID string
 
 	client, ok := s.UserPoolClients[clientID]
 	if !ok {
-		return nil, &ServiceError{Code: errUserPoolClientNotFound, Message: msgUserPoolClientNotFound}
+		return nil, unknownClient(clientID)
 	}
 
 	pool, ok := s.UserPools[client.UserPoolID]
@@ -941,7 +945,7 @@ func (s *MemoryStorage) GetUserPoolClientByID(_ context.Context, clientID string
 
 	client, ok := s.UserPoolClients[clientID]
 	if !ok {
-		return nil, &ServiceError{Code: errUserPoolClientNotFound, Message: msgUserPoolClientNotFound}
+		return nil, unknownClient(clientID)
 	}
 
 	return client, nil
