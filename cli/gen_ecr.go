@@ -25,16 +25,26 @@ func newECRCmd() *cobra.Command {
 		newECRBatchGetImageCmd(),
 		newECRCreateRepositoryCmd(),
 		newECRDeleteLifecyclePolicyCmd(),
+		newECRDeleteRegistryPolicyCmd(),
 		newECRDeleteRepositoryCmd(),
+		newECRDeleteRepositoryPolicyCmd(),
 		newECRDescribeImagesCmd(),
+		newECRDescribeRegistryCmd(),
 		newECRDescribeRepositoriesCmd(),
 		newECRGetAuthorizationTokenCmd(),
 		newECRGetLifecyclePolicyCmd(),
+		newECRGetLifecyclePolicyPreviewCmd(),
+		newECRGetRegistryPolicyCmd(),
+		newECRGetRepositoryPolicyCmd(),
 		newECRListImagesCmd(),
 		newECRListTagsForResourceCmd(),
 		newECRPutImageCmd(),
+		newECRPutImageScanningConfigurationCmd(),
 		newECRPutImageTagMutabilityCmd(),
 		newECRPutLifecyclePolicyCmd(),
+		newECRPutRegistryPolicyCmd(),
+		newECRSetRepositoryPolicyCmd(),
+		newECRStartLifecyclePolicyPreviewCmd(),
 		newECRTagResourceCmd(),
 		newECRUntagResourceCmd(),
 	)
@@ -312,6 +322,39 @@ func newECRDeleteLifecyclePolicyCmd() *cobra.Command {
 	return cmd
 }
 
+func newECRDeleteRegistryPolicyCmd() *cobra.Command {
+
+	cmd := &cobra.Command{
+		Use:   "delete-registry-policy",
+		Short: "DeleteRegistryPolicy",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ecr.NewFromConfig(cfg, func(o *ecr.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ecr.DeleteRegistryPolicyInput{}
+
+			out, err := client.DeleteRegistryPolicy(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("delete-registry-policy failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	return cmd
+}
+
 func newECRDeleteRepositoryCmd() *cobra.Command {
 	var repositoryName string
 	var force bool
@@ -367,6 +410,53 @@ func newECRDeleteRepositoryCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&force, "force", false, "Force")
 	cmd.Flags().BoolVar(&noForce, "no-force", false, "No force")
 	cmd.MarkFlagsMutuallyExclusive("force", "no-force")
+
+	cmd.Flags().StringVar(&registryId, "registry-id", "", "Registry id")
+
+	return cmd
+}
+
+func newECRDeleteRepositoryPolicyCmd() *cobra.Command {
+	var repositoryName string
+	var registryId string
+
+	cmd := &cobra.Command{
+		Use:   "delete-repository-policy",
+		Short: "DeleteRepositoryPolicy",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ecr.NewFromConfig(cfg, func(o *ecr.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ecr.DeleteRepositoryPolicyInput{}
+
+			if cmd.Flags().Changed("repository-name") {
+				input.RepositoryName = aws.String(repositoryName)
+			}
+
+			if cmd.Flags().Changed("registry-id") {
+				input.RegistryId = aws.String(registryId)
+			}
+
+			out, err := client.DeleteRepositoryPolicy(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("delete-repository-policy failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&repositoryName, "repository-name", "", "Repository name")
 
 	cmd.Flags().StringVar(&registryId, "registry-id", "", "Registry id")
 
@@ -452,6 +542,39 @@ func newECRDescribeImagesCmd() *cobra.Command {
 	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
 
 	cmd.Flags().StringVar(&registryId, "registry-id", "", "Registry id")
+
+	return cmd
+}
+
+func newECRDescribeRegistryCmd() *cobra.Command {
+
+	cmd := &cobra.Command{
+		Use:   "describe-registry",
+		Short: "DescribeRegistry",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ecr.NewFromConfig(cfg, func(o *ecr.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ecr.DescribeRegistryInput{}
+
+			out, err := client.DescribeRegistry(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("describe-registry failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
 
 	return cmd
 }
@@ -587,6 +710,169 @@ func newECRGetLifecyclePolicyCmd() *cobra.Command {
 			out, err := client.GetLifecyclePolicy(cmd.Context(), input)
 			if err != nil {
 				return fmt.Errorf("get-lifecycle-policy failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&repositoryName, "repository-name", "", "Repository name")
+
+	cmd.Flags().StringVar(&registryId, "registry-id", "", "Registry id")
+
+	return cmd
+}
+
+func newECRGetLifecyclePolicyPreviewCmd() *cobra.Command {
+	var repositoryName string
+	var filter string
+	var imageIds []string
+	var maxResults int32
+	var nextToken string
+	var registryId string
+
+	cmd := &cobra.Command{
+		Use:   "get-lifecycle-policy-preview",
+		Short: "GetLifecyclePolicyPreview",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ecr.NewFromConfig(cfg, func(o *ecr.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ecr.GetLifecyclePolicyPreviewInput{}
+
+			if cmd.Flags().Changed("repository-name") {
+				input.RepositoryName = aws.String(repositoryName)
+			}
+
+			if filter != "" {
+				var val types.LifecyclePolicyPreviewFilter
+				if err := cligen.SetFieldsFromKV(reflect.ValueOf(&val).Elem(), filter); err != nil {
+					return fmt.Errorf("get-lifecycle-policy-preview: parse --filter: %w", err)
+				}
+				input.Filter = &val
+			}
+
+			for _, raw := range imageIds {
+				var val types.ImageIdentifier
+				if err := cligen.SetFieldsFromKV(reflect.ValueOf(&val).Elem(), raw); err != nil {
+					return fmt.Errorf("get-lifecycle-policy-preview: parse --image-ids: %w", err)
+				}
+				input.ImageIds = append(input.ImageIds, val)
+			}
+
+			if cmd.Flags().Changed("max-results") {
+				input.MaxResults = aws.Int32(maxResults)
+			}
+
+			if cmd.Flags().Changed("next-token") {
+				input.NextToken = aws.String(nextToken)
+			}
+
+			if cmd.Flags().Changed("registry-id") {
+				input.RegistryId = aws.String(registryId)
+			}
+
+			out, err := client.GetLifecyclePolicyPreview(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("get-lifecycle-policy-preview failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&repositoryName, "repository-name", "", "Repository name")
+
+	cmd.Flags().StringVar(&filter, "filter", "", "Filter (key=value,key2=value2)")
+
+	cmd.Flags().StringArrayVar(&imageIds, "image-ids", nil, "Image ids (key=value,key2=value2, repeatable)")
+
+	cmd.Flags().Int32Var(&maxResults, "max-results", 0, "Max results")
+
+	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
+
+	cmd.Flags().StringVar(&registryId, "registry-id", "", "Registry id")
+
+	return cmd
+}
+
+func newECRGetRegistryPolicyCmd() *cobra.Command {
+
+	cmd := &cobra.Command{
+		Use:   "get-registry-policy",
+		Short: "GetRegistryPolicy",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ecr.NewFromConfig(cfg, func(o *ecr.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ecr.GetRegistryPolicyInput{}
+
+			out, err := client.GetRegistryPolicy(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("get-registry-policy failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	return cmd
+}
+
+func newECRGetRepositoryPolicyCmd() *cobra.Command {
+	var repositoryName string
+	var registryId string
+
+	cmd := &cobra.Command{
+		Use:   "get-repository-policy",
+		Short: "GetRepositoryPolicy",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ecr.NewFromConfig(cfg, func(o *ecr.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ecr.GetRepositoryPolicyInput{}
+
+			if cmd.Flags().Changed("repository-name") {
+				input.RepositoryName = aws.String(repositoryName)
+			}
+
+			if cmd.Flags().Changed("registry-id") {
+				input.RegistryId = aws.String(registryId)
+			}
+
+			out, err := client.GetRepositoryPolicy(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("get-repository-policy failed: %w", err)
 			}
 
 			if err := writeOutput(out); err != nil {
@@ -791,6 +1077,64 @@ func newECRPutImageCmd() *cobra.Command {
 	return cmd
 }
 
+func newECRPutImageScanningConfigurationCmd() *cobra.Command {
+	var imageScanningConfiguration string
+	var repositoryName string
+	var registryId string
+
+	cmd := &cobra.Command{
+		Use:   "put-image-scanning-configuration",
+		Short: "PutImageScanningConfiguration",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ecr.NewFromConfig(cfg, func(o *ecr.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ecr.PutImageScanningConfigurationInput{}
+
+			if imageScanningConfiguration != "" {
+				var val types.ImageScanningConfiguration
+				if err := cligen.SetFieldsFromKV(reflect.ValueOf(&val).Elem(), imageScanningConfiguration); err != nil {
+					return fmt.Errorf("put-image-scanning-configuration: parse --image-scanning-configuration: %w", err)
+				}
+				input.ImageScanningConfiguration = &val
+			}
+
+			if cmd.Flags().Changed("repository-name") {
+				input.RepositoryName = aws.String(repositoryName)
+			}
+
+			if cmd.Flags().Changed("registry-id") {
+				input.RegistryId = aws.String(registryId)
+			}
+
+			out, err := client.PutImageScanningConfiguration(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("put-image-scanning-configuration failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&imageScanningConfiguration, "image-scanning-configuration", "", "Image scanning configuration (key=value,key2=value2)")
+
+	cmd.Flags().StringVar(&repositoryName, "repository-name", "", "Repository name")
+
+	cmd.Flags().StringVar(&registryId, "registry-id", "", "Registry id")
+
+	return cmd
+}
+
 func newECRPutImageTagMutabilityCmd() *cobra.Command {
 	var imageTagMutability string
 	var repositoryName string
@@ -904,6 +1248,168 @@ func newECRPutLifecyclePolicyCmd() *cobra.Command {
 	cmd.Flags().StringVar(&lifecyclePolicyText, "lifecycle-policy-text", "", "Lifecycle policy text")
 
 	cmd.Flags().StringVar(&repositoryName, "repository-name", "", "Repository name")
+
+	cmd.Flags().StringVar(&registryId, "registry-id", "", "Registry id")
+
+	return cmd
+}
+
+func newECRPutRegistryPolicyCmd() *cobra.Command {
+	var policyText string
+
+	cmd := &cobra.Command{
+		Use:   "put-registry-policy",
+		Short: "PutRegistryPolicy",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ecr.NewFromConfig(cfg, func(o *ecr.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ecr.PutRegistryPolicyInput{}
+
+			if cmd.Flags().Changed("policy-text") {
+				input.PolicyText = aws.String(policyText)
+			}
+
+			out, err := client.PutRegistryPolicy(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("put-registry-policy failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&policyText, "policy-text", "", "Policy text")
+
+	return cmd
+}
+
+func newECRSetRepositoryPolicyCmd() *cobra.Command {
+	var policyText string
+	var repositoryName string
+	var force bool
+	var noForce bool
+	var registryId string
+
+	cmd := &cobra.Command{
+		Use:   "set-repository-policy",
+		Short: "SetRepositoryPolicy",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ecr.NewFromConfig(cfg, func(o *ecr.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ecr.SetRepositoryPolicyInput{}
+
+			if cmd.Flags().Changed("policy-text") {
+				input.PolicyText = aws.String(policyText)
+			}
+
+			if cmd.Flags().Changed("repository-name") {
+				input.RepositoryName = aws.String(repositoryName)
+			}
+
+			if cmd.Flags().Changed("force") {
+				input.Force = force
+			}
+
+			if cmd.Flags().Changed("no-force") {
+				input.Force = !noForce
+			}
+
+			if cmd.Flags().Changed("registry-id") {
+				input.RegistryId = aws.String(registryId)
+			}
+
+			out, err := client.SetRepositoryPolicy(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("set-repository-policy failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&policyText, "policy-text", "", "Policy text")
+
+	cmd.Flags().StringVar(&repositoryName, "repository-name", "", "Repository name")
+
+	cmd.Flags().BoolVar(&force, "force", false, "Force")
+	cmd.Flags().BoolVar(&noForce, "no-force", false, "No force")
+	cmd.MarkFlagsMutuallyExclusive("force", "no-force")
+
+	cmd.Flags().StringVar(&registryId, "registry-id", "", "Registry id")
+
+	return cmd
+}
+
+func newECRStartLifecyclePolicyPreviewCmd() *cobra.Command {
+	var repositoryName string
+	var lifecyclePolicyText string
+	var registryId string
+
+	cmd := &cobra.Command{
+		Use:   "start-lifecycle-policy-preview",
+		Short: "StartLifecyclePolicyPreview",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ecr.NewFromConfig(cfg, func(o *ecr.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ecr.StartLifecyclePolicyPreviewInput{}
+
+			if cmd.Flags().Changed("repository-name") {
+				input.RepositoryName = aws.String(repositoryName)
+			}
+
+			if cmd.Flags().Changed("lifecycle-policy-text") {
+				input.LifecyclePolicyText = aws.String(lifecyclePolicyText)
+			}
+
+			if cmd.Flags().Changed("registry-id") {
+				input.RegistryId = aws.String(registryId)
+			}
+
+			out, err := client.StartLifecyclePolicyPreview(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("start-lifecycle-policy-preview failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&repositoryName, "repository-name", "", "Repository name")
+
+	cmd.Flags().StringVar(&lifecyclePolicyText, "lifecycle-policy-text", "", "Lifecycle policy text")
 
 	cmd.Flags().StringVar(&registryId, "registry-id", "", "Registry id")
 

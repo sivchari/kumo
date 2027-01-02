@@ -47,6 +47,17 @@ func (s *Service) getActionHandlers() map[string]handlerFunc {
 		"ListTagsForResource":   s.ListTagsForResource,
 		"TagResource":           s.TagResource,
 		"UntagResource":         s.UntagResource,
+
+		"PutImageScanningConfiguration": s.PutImageScanningConfiguration,
+		"SetRepositoryPolicy":           s.SetRepositoryPolicy,
+		"GetRepositoryPolicy":           s.GetRepositoryPolicy,
+		"DeleteRepositoryPolicy":        s.DeleteRepositoryPolicy,
+		"StartLifecyclePolicyPreview":   s.StartLifecyclePolicyPreview,
+		"GetLifecyclePolicyPreview":     s.GetLifecyclePolicyPreview,
+		"DescribeRegistry":              s.DescribeRegistry,
+		"GetRegistryPolicy":             s.GetRegistryPolicy,
+		"PutRegistryPolicy":             s.PutRegistryPolicy,
+		"DeleteRegistryPolicy":          s.DeleteRegistryPolicy,
 	}
 }
 

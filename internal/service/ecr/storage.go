@@ -37,6 +37,16 @@ type Storage interface {
 	BatchDeleteImage(ctx context.Context, repositoryName string, imageIDs []ImageIdentifier) ([]ImageIdentifier, []ImageFailure, error)
 	GetAuthorizationToken(ctx context.Context) ([]AuthorizationData, error)
 
+	PutImageScanningConfiguration(ctx context.Context, repositoryName string, config ImageScanningConfiguration) (*Repository, error)
+	SetRepositoryPolicy(ctx context.Context, repositoryName, policyText string) (*Repository, error)
+	GetRepositoryPolicy(ctx context.Context, repositoryName string) (*Repository, string, error)
+	DeleteRepositoryPolicy(ctx context.Context, repositoryName string) (*Repository, string, error)
+	PutRegistryPolicy(ctx context.Context, policyText string) error
+	GetRegistryPolicy(ctx context.Context) (string, error)
+	DeleteRegistryPolicy(ctx context.Context) (string, error)
+	StartLifecyclePolicyPreview(ctx context.Context, repositoryName, policyText string) (*Repository, string, error)
+	LifecyclePolicyPreview(ctx context.Context, repositoryName string) (*Repository, *LifecyclePreview, error)
+
 	PutLifecyclePolicy(ctx context.Context, repositoryName, policyText string) (string, error)
 	GetLifecyclePolicy(ctx context.Context, repositoryName string) (string, time.Time, error)
 	DeleteLifecyclePolicy(ctx context.Context, repositoryName string) (string, time.Time, error)
@@ -62,9 +72,11 @@ var (
 type MemoryStorage struct {
 	mu           sync.RWMutex               `json:"-"`
 	Repositories map[string]*repositoryData `json:"repositories"`
-	region       string
-	accountID    string
-	dataDir      string
+	// RegistryPolicyText is the policy of the registry, if it has one.
+	RegistryPolicyText string `json:"registryPolicyText,omitempty"`
+	region             string
+	accountID          string
+	dataDir            string
 }
 
 // repositoryData holds repository information and its images.
@@ -73,6 +85,10 @@ type repositoryData struct {
 	Images              map[string]*Image `json:"images"`
 	LifecyclePolicyText string            `json:"lifecyclePolicyText,omitempty"`
 	LifecyclePolicyAt   time.Time         `json:"lifecyclePolicyAt,omitempty"`
+	// RepositoryPolicyText is the access policy, if there is one.
+	RepositoryPolicyText string `json:"repositoryPolicyText,omitempty"`
+	// preview is not saved, as ECR keeps one for a while only.
+	preview *LifecyclePreview
 }
 
 // NewMemoryStorage creates a new in-memory storage.

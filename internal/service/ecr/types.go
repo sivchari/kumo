@@ -337,5 +337,155 @@ type AuthorizationData struct {
 	ProxyEndpoint      string  `json:"proxyEndpoint"`
 }
 
+// PutImageScanningConfigurationRequest is the request for
+// PutImageScanningConfiguration.
+type PutImageScanningConfigurationRequest struct {
+	RegistryID                 string                      `json:"registryId,omitempty"`
+	RepositoryName             string                      `json:"repositoryName"`
+	ImageScanningConfiguration *ImageScanningConfiguration `json:"imageScanningConfiguration"`
+}
+
+// PutImageScanningConfigurationResponse is the response for
+// PutImageScanningConfiguration.
+type PutImageScanningConfigurationResponse struct {
+	RegistryID                 string                      `json:"registryId"`
+	RepositoryName             string                      `json:"repositoryName"`
+	ImageScanningConfiguration *ImageScanningConfiguration `json:"imageScanningConfiguration"`
+}
+
+// SetRepositoryPolicyRequest is the request for SetRepositoryPolicy. Force
+// is not among its fields: kumo enforces no policy, so none locks a caller out.
+type SetRepositoryPolicyRequest struct {
+	RegistryID     string `json:"registryId,omitempty"`
+	RepositoryName string `json:"repositoryName"`
+	PolicyText     string `json:"policyText"`
+}
+
+// RepositoryPolicyRequest is the request for GetRepositoryPolicy and
+// DeleteRepositoryPolicy.
+type RepositoryPolicyRequest struct {
+	RegistryID     string `json:"registryId,omitempty"`
+	RepositoryName string `json:"repositoryName"`
+}
+
+// RepositoryPolicyResponse is the response of the repository policy operations.
+type RepositoryPolicyResponse struct {
+	RegistryID     string `json:"registryId"`
+	RepositoryName string `json:"repositoryName"`
+	PolicyText     string `json:"policyText"`
+}
+
+// PutRegistryPolicyRequest is the request for PutRegistryPolicy.
+type PutRegistryPolicyRequest struct {
+	PolicyText string `json:"policyText"`
+}
+
+// RegistryPolicyResponse is the response of the registry policy operations.
+type RegistryPolicyResponse struct {
+	RegistryID string `json:"registryId"`
+	PolicyText string `json:"policyText"`
+}
+
+// DescribeRegistryResponse is the response for DescribeRegistry.
+type DescribeRegistryResponse struct {
+	RegistryID               string                   `json:"registryId"`
+	ReplicationConfiguration ReplicationConfiguration `json:"replicationConfiguration"`
+}
+
+// ReplicationConfiguration is the replication of a registry. kumo replicates
+// nothing, so it has no rules.
+type ReplicationConfiguration struct {
+	Rules []struct{} `json:"rules"`
+}
+
+// LifecyclePreview is the outcome of a lifecycle policy preview.
+type LifecyclePreview struct {
+	PolicyText string
+	// Images are those that a rule acts on, newest first.
+	Images []PreviewedImage
+}
+
+// PreviewedImage is an image that a rule of a previewed policy acts on, as it
+// was when the preview started.
+type PreviewedImage struct {
+	Image        *Image
+	RulePriority int
+	Action       LifecyclePolicyRuleAction
+}
+
+// LifecyclePolicyRuleAction is what a rule does with an image.
+type LifecyclePolicyRuleAction struct {
+	Type               string `json:"type"`
+	TargetStorageClass string `json:"targetStorageClass,omitempty"`
+}
+
+// StartLifecyclePolicyPreviewRequest is the request for
+// StartLifecyclePolicyPreview.
+type StartLifecyclePolicyPreviewRequest struct {
+	RegistryID          string `json:"registryId,omitempty"`
+	RepositoryName      string `json:"repositoryName"`
+	LifecyclePolicyText string `json:"lifecyclePolicyText,omitempty"`
+}
+
+// StartLifecyclePolicyPreviewResponse is the response for
+// StartLifecyclePolicyPreview.
+type StartLifecyclePolicyPreviewResponse struct {
+	RegistryID          string `json:"registryId"`
+	RepositoryName      string `json:"repositoryName"`
+	LifecyclePolicyText string `json:"lifecyclePolicyText"`
+	Status              string `json:"status"`
+}
+
+// GetLifecyclePolicyPreviewRequest is the request for
+// GetLifecyclePolicyPreview.
+type GetLifecyclePolicyPreviewRequest struct {
+	RegistryID     string                        `json:"registryId,omitempty"`
+	RepositoryName string                        `json:"repositoryName"`
+	ImageIDs       []ImageIdentifier             `json:"imageIds,omitempty"`
+	Filter         *LifecyclePolicyPreviewFilter `json:"filter,omitempty"`
+	NextToken      string                        `json:"nextToken,omitempty"`
+	MaxResults     *int32                        `json:"maxResults,omitempty"`
+}
+
+// LifecyclePolicyPreviewFilter is the filter for GetLifecyclePolicyPreview.
+type LifecyclePolicyPreviewFilter struct {
+	TagStatus string `json:"tagStatus,omitempty"`
+}
+
+// GetLifecyclePolicyPreviewResponse is the response for
+// GetLifecyclePolicyPreview.
+type GetLifecyclePolicyPreviewResponse struct {
+	RegistryID          string                         `json:"registryId"`
+	RepositoryName      string                         `json:"repositoryName"`
+	LifecyclePolicyText string                         `json:"lifecyclePolicyText"`
+	Status              string                         `json:"status"`
+	PreviewResults      []LifecyclePolicyPreviewResult `json:"previewResults"`
+	Summary             LifecyclePolicyPreviewSummary  `json:"summary"`
+	NextToken           string                         `json:"nextToken,omitempty"`
+}
+
+// LifecyclePolicyPreviewResult is an image of a preview.
+type LifecyclePolicyPreviewResult struct {
+	Action              LifecyclePolicyRuleAction `json:"action"`
+	AppliedRulePriority int                       `json:"appliedRulePriority"`
+	ImageDigest         string                    `json:"imageDigest"`
+	ImagePushedAt       float64                   `json:"imagePushedAt"`
+	ImageTags           []string                  `json:"imageTags,omitempty"`
+	StorageClass        string                    `json:"storageClass"`
+}
+
+// LifecyclePolicyPreviewSummary counts the images of a preview.
+type LifecyclePolicyPreviewSummary struct {
+	ExpiringImageTotalCount       int                            `json:"expiringImageTotalCount"`
+	TransitioningImageTotalCounts []TransitioningImageTotalCount `json:"transitioningImageTotalCounts,omitempty"`
+}
+
+// TransitioningImageTotalCount counts the images of a preview that move to a
+// storage class.
+type TransitioningImageTotalCount struct {
+	ImageTotalCount    int    `json:"imageTotalCount"`
+	TargetStorageClass string `json:"targetStorageClass"`
+}
+
 // ServiceError represents a service-level error.
 type ServiceError = service.CodedError
