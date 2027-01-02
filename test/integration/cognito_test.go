@@ -209,6 +209,15 @@ func TestCognito_UserPool(t *testing.T) {
 
 	poolGolden.Assert(t.Name()+"_updated", describe(id))
 
+	// An update that only renames the pool resets all else but how users sign in.
+	if _, err := client.UpdateUserPool(ctx, &cognitoidentityprovider.UpdateUserPoolInput{
+		UserPoolId: aws.String(id), PoolName: aws.String("test-renamed-pool"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	poolGolden.Assert(t.Name()+"_reset", describe(id))
+
 	clientID := createCognitoClientID(t, client, id)
 	createCognitoUser(t, client, id, "deleted@example.com")
 

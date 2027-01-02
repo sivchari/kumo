@@ -196,15 +196,21 @@ type MFAOption struct {
 
 // CreateUserPoolRequest is the request for CreateUserPool.
 type CreateUserPoolRequest struct {
-	PoolName               string                      `json:"PoolName"`
+	UserPoolSettings
+	PoolName           string   `json:"PoolName"`
+	UsernameAttributes []string `json:"UsernameAttributes,omitempty"`
+	Region             string   `json:"-"`
+}
+
+// UserPoolSettings are the settings that both CreateUserPool and UpdateUserPool
+// give a pool. One that a request leaves out takes its default.
+type UserPoolSettings struct {
 	Policies               *UserPoolPoliciesInput      `json:"Policies,omitempty"`
 	LambdaConfig           *LambdaConfigInput          `json:"LambdaConfig,omitempty"`
 	AutoVerifiedAttributes []string                    `json:"AutoVerifiedAttributes,omitempty"`
-	UsernameAttributes     []string                    `json:"UsernameAttributes,omitempty"`
 	MfaConfiguration       string                      `json:"MfaConfiguration,omitempty"`
 	EmailConfiguration     *EmailConfigurationInput    `json:"EmailConfiguration,omitempty"`
 	AdminCreateUserConfig  *AdminCreateUserConfigInput `json:"AdminCreateUserConfig,omitempty"`
-	Region                 string                      `json:"-"`
 }
 
 // AdminCreateUserConfigInput represents the admin-create-user configuration in
@@ -213,17 +219,11 @@ type AdminCreateUserConfigInput struct {
 	AllowAdminCreateUserOnly bool `json:"AllowAdminCreateUserOnly,omitempty"`
 }
 
-// UpdateUserPoolRequest is the request for UpdateUserPool. UserPoolId selects
-// the pool; the remaining fields mirror the mutable subset of CreateUserPool.
+// UpdateUserPoolRequest is the request for UpdateUserPool.
 type UpdateUserPoolRequest struct {
-	UserPoolID             string                      `json:"UserPoolId"`
-	Policies               *UserPoolPoliciesInput      `json:"Policies,omitempty"`
-	LambdaConfig           *LambdaConfigInput          `json:"LambdaConfig,omitempty"`
-	AutoVerifiedAttributes []string                    `json:"AutoVerifiedAttributes,omitempty"`
-	UsernameAttributes     []string                    `json:"UsernameAttributes,omitempty"`
-	MfaConfiguration       string                      `json:"MfaConfiguration,omitempty"`
-	EmailConfiguration     *EmailConfigurationInput    `json:"EmailConfiguration,omitempty"`
-	AdminCreateUserConfig  *AdminCreateUserConfigInput `json:"AdminCreateUserConfig,omitempty"`
+	UserPoolSettings
+	UserPoolID string `json:"UserPoolId"`
+	PoolName   string `json:"PoolName,omitempty"`
 }
 
 // UpdateUserPoolResponse is the response for UpdateUserPool. AWS returns an

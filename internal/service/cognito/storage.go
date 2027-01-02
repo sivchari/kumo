@@ -249,43 +249,10 @@ func (s *MemoryStorage) CreateUserPool(_ context.Context, req *CreateUserPoolReq
 		Status:           UserPoolStatusEnabled,
 		CreationDate:     now,
 		LastModifiedDate: now,
-		MFAConfiguration: req.MfaConfiguration,
+		// How users sign in is decided when a pool is created, for good.
+		UsernameAttributes: req.UsernameAttributes,
 	}
-
-	if req.Policies != nil && req.Policies.PasswordPolicy != nil {
-		pool.Policies = &UserPoolPolicies{
-			PasswordPolicy: &PasswordPolicy{
-				MinimumLength:                 req.Policies.PasswordPolicy.MinimumLength,
-				RequireUppercase:              req.Policies.PasswordPolicy.RequireUppercase,
-				RequireLowercase:              req.Policies.PasswordPolicy.RequireLowercase,
-				RequireNumbers:                req.Policies.PasswordPolicy.RequireNumbers,
-				RequireSymbols:                req.Policies.PasswordPolicy.RequireSymbols,
-				TemporaryPasswordValidityDays: req.Policies.PasswordPolicy.TemporaryPasswordValidityDays,
-			},
-		}
-	}
-
-	if req.AutoVerifiedAttributes != nil {
-		pool.AutoVerifiedAttrs = req.AutoVerifiedAttributes
-	}
-
-	if req.UsernameAttributes != nil {
-		pool.UsernameAttributes = req.UsernameAttributes
-	}
-
-	if req.LambdaConfig != nil {
-		pool.LambdaConfig = convertLambdaConfigInputToLambdaConfig(req.LambdaConfig)
-	}
-
-	if req.EmailConfiguration != nil {
-		pool.EmailConfiguration = &EmailConfiguration{
-			SourceArn:           req.EmailConfiguration.SourceArn,
-			ReplyToEmailAddress: req.EmailConfiguration.ReplyToEmailAddress,
-			EmailSendingAccount: req.EmailConfiguration.EmailSendingAccount,
-		}
-	}
-
-	pool.AdminCreateUserConfig = convertAdminCreateUserConfigInput(req.AdminCreateUserConfig)
+	pool.configure(&req.UserPoolSettings)
 
 	s.UserPools[poolID] = pool
 	s.Users[poolID] = make(map[string]*User)
@@ -295,9 +262,9 @@ func (s *MemoryStorage) CreateUserPool(_ context.Context, req *CreateUserPoolReq
 	return pool, nil
 }
 
-// UpdateUserPool applies the mutable fields of req to an existing pool. Only
-// non-nil/non-empty fields overwrite; the pool ID and CreationDate are
-// preserved. Returns ResourceNotFoundException if the pool does not exist.
+// UpdateUserPool replaces the settings of a pool with those of req, in which one
+// that is left out takes its default, as Cognito does. The name stays unless req
+// gives another.
 func (s *MemoryStorage) UpdateUserPool(_ context.Context, req *UpdateUserPoolRequest) (*UserPool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -311,47 +278,8 @@ func (s *MemoryStorage) UpdateUserPool(_ context.Context, req *UpdateUserPoolReq
 	updated := *stored
 	pool := &updated
 
-	if req.Policies != nil && req.Policies.PasswordPolicy != nil {
-		pool.Policies = &UserPoolPolicies{
-			PasswordPolicy: &PasswordPolicy{
-				MinimumLength:                 req.Policies.PasswordPolicy.MinimumLength,
-				RequireUppercase:              req.Policies.PasswordPolicy.RequireUppercase,
-				RequireLowercase:              req.Policies.PasswordPolicy.RequireLowercase,
-				RequireNumbers:                req.Policies.PasswordPolicy.RequireNumbers,
-				RequireSymbols:                req.Policies.PasswordPolicy.RequireSymbols,
-				TemporaryPasswordValidityDays: req.Policies.PasswordPolicy.TemporaryPasswordValidityDays,
-			},
-		}
-	}
-
-	if req.LambdaConfig != nil {
-		pool.LambdaConfig = convertLambdaConfigInputToLambdaConfig(req.LambdaConfig)
-	}
-
-	if req.AutoVerifiedAttributes != nil {
-		pool.AutoVerifiedAttrs = req.AutoVerifiedAttributes
-	}
-
-	if req.UsernameAttributes != nil {
-		pool.UsernameAttributes = req.UsernameAttributes
-	}
-
-	if req.MfaConfiguration != "" {
-		pool.MFAConfiguration = req.MfaConfiguration
-	}
-
-	if req.EmailConfiguration != nil {
-		pool.EmailConfiguration = &EmailConfiguration{
-			SourceArn:           req.EmailConfiguration.SourceArn,
-			ReplyToEmailAddress: req.EmailConfiguration.ReplyToEmailAddress,
-			EmailSendingAccount: req.EmailConfiguration.EmailSendingAccount,
-		}
-	}
-
-	if req.AdminCreateUserConfig != nil {
-		pool.AdminCreateUserConfig = convertAdminCreateUserConfigInput(req.AdminCreateUserConfig)
-	}
-
+	pool.configure(&req.UserPoolSettings)
+	pool.Name = cmp.Or(req.PoolName, pool.Name)
 	pool.LastModifiedDate = time.Now()
 	s.UserPools[pool.ID] = pool
 
