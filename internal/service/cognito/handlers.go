@@ -2,6 +2,8 @@
 package cognito
 
 import (
+	"context"
+	"crypto/rsa"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -487,6 +489,16 @@ func (s *Service) GetJWKS(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
 	_ = json.NewEncoder(w).Encode(buildJWKS(pub, kid))
+}
+
+// TokenKey implements service.TokenKeyProvider with the key GetJWKS publishes.
+func (s *Service) TokenKey(ctx context.Context, userPoolID string) (*rsa.PublicKey, string, bool) {
+	pub, kid, err := s.storage.SigningPublicKey(ctx, userPoolID)
+	if err != nil {
+		return nil, "", false
+	}
+
+	return pub, kid, true
 }
 
 // userPoolToOutput converts a UserPool to UserPoolOutput.
