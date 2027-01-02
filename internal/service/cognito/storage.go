@@ -252,7 +252,8 @@ func (s *MemoryStorage) CreateUserPool(_ context.Context, req *CreateUserPoolReq
 		CreationDate:     now,
 		LastModifiedDate: now,
 		// How users sign in is decided when a pool is created, for good.
-		UsernameAttributes: req.UsernameAttributes,
+		UsernameAttributes:    req.UsernameAttributes,
+		UsernameConfiguration: req.UsernameConfiguration,
 	}
 	pool.configure(&req.UserPoolSettings)
 

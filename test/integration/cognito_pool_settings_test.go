@@ -22,6 +22,57 @@ func describeCognitoPool(t *testing.T, client *cognitoidentityprovider.Client, p
 	return out.UserPool
 }
 
+func TestCognito_CaseInsensitiveUsernames(t *testing.T) {
+	client := newCognitoClient(t)
+	ctx := t.Context()
+	insensitive := &types.UsernameConfigurationType{CaseSensitive: aws.Bool(false)}
+	newPool := func(attributes ...types.UsernameAttributeType) (poolID, clientID string) {
+		poolID = createCognitoPool(t, client, &cognitoidentityprovider.CreateUserPoolInput{
+			UsernameAttributes: attributes, UsernameConfiguration: insensitive,
+		})
+
+		return poolID, createCognitoClientID(t, client, poolID)
+	}
+	poolID, clientID := newPool()
+	emailPool, emailClient := newPool(types.UsernameAttributeTypeEmail)
+
+	config := describeCognitoPool(t, client, poolID).UsernameConfiguration
+	if config == nil || aws.ToBool(config.CaseSensitive) {
+		t.Errorf("pool has username configuration %+v, want one that is not case sensitive", config)
+	}
+
+	createCognitoUser(t, client, poolID, "Alice")
+	confirmCognitoUser(t, client, poolID, "ALICE")
+
+	user, err := client.AdminGetUser(ctx, &cognitoidentityprovider.AdminGetUserInput{
+		UserPoolId: aws.String(poolID), Username: aws.String("aliCE"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := aws.ToString(user.Username); got != "alice" {
+		t.Errorf("Username = %s, want alice", got)
+	}
+
+	if _, err := signInCognitoUser(ctx, client, clientID, "aLICE", cognitoPassword); err != nil {
+		t.Errorf("signing in with other capitals: %v", err)
+	}
+
+	_, err = signUpCognitoUser(ctx, client, clientID, "alicE")
+	assertAPIErrorCode(t, err, "UsernameExistsException")
+
+	createCognitoUser(t, client, emailPool, "Bob@Example.com")
+	confirmCognitoUser(t, client, emailPool, "bob@example.com")
+
+	if _, err := signInCognitoUser(ctx, client, emailClient, "BOB@EXAMPLE.COM", cognitoPassword); err != nil {
+		t.Errorf("signing in with an address in other capitals: %v", err)
+	}
+
+	_, err = signUpCognitoUser(ctx, client, emailClient, "bob@EXAMPLE.com")
+	assertAPIErrorCode(t, err, "UsernameExistsException")
+}
+
 func TestCognito_DeletionProtection(t *testing.T) {
 	client := newCognitoClient(t)
 	ctx := t.Context()
