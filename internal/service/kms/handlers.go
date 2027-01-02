@@ -669,7 +669,8 @@ func (s *Service) ListKeyPolicies(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if _, err := s.storage.GetKey(r.Context(), req.KeyID); err != nil {
+	// Reading the policy checks that KeyId names a key the way policy operations require.
+	if _, err := s.storage.GetKeyPolicy(r.Context(), req.KeyID); err != nil {
 		handleKMSError(w, err)
 
 		return

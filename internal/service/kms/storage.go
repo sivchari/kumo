@@ -22,15 +22,28 @@ import (
 
 const defaultRegion = "us-east-1"
 
-// defaultKeyPolicyFormat is the AWS-default key policy returned for any key
-// when no explicit policy has been set, with the account ID as its only verb.
-// terraform-provider-aws hashes this for drift detection so it must be a
-// stable JSON document with the standard AccountRootEnable statement.
-const defaultKeyPolicyFormat = `{"Version":"2012-10-17","Id":"key-default-1","Statement":[{"Sid":"Enable IAM User Permissions","Effect":"Allow","Principal":{"AWS":"arn:aws:iam::%s:root"},"Action":"kms:*","Resource":"*"}]}`
+// Prefixes that tell the forms of a KeyId apart.
+const (
+	aliasNamePrefix = "alias/"
+	arnPrefix       = "arn:"
+)
 
-// defaultKeyPolicy returns the default key policy for the configured account.
-func defaultKeyPolicy() string {
-	return fmt.Sprintf(defaultKeyPolicyFormat, service.AccountID())
+// defaultKeyPolicyFormat is the AWS-default key policy returned for any key
+// when no explicit policy has been set, with the root ARN of the account as its
+// only verb. terraform-provider-aws hashes this for drift detection so it must
+// be a stable JSON document with the standard AccountRootEnable statement.
+const defaultKeyPolicyFormat = `{"Version":"2012-10-17","Id":"key-default-1","Statement":[{"Sid":"Enable IAM User Permissions","Effect":"Allow","Principal":{"AWS":"%s"},"Action":"kms:*","Resource":"*"}]}`
+
+// partitionOf returns the ARN partition the region belongs to.
+func partitionOf(region string) string {
+	switch {
+	case strings.HasPrefix(region, "cn-"):
+		return "aws-cn"
+	case strings.HasPrefix(region, "us-gov-"):
+		return "aws-us-gov"
+	default:
+		return "aws"
+	}
 }
 
 // Multi-Region key constants from the AWS KMS multi-Region keys documentation.
@@ -232,6 +245,21 @@ func NewMemoryStorage(opts ...Option) *MemoryStorage {
 	return s
 }
 
+// accountRootARN returns the ARN of the root principal of the account.
+func (s *MemoryStorage) accountRootARN() string {
+	return fmt.Sprintf("arn:%s:iam::%s:root", partitionOf(s.region), service.AccountID())
+}
+
+// kmsARN returns the ARN of a KMS resource such as key/<id> or alias/<name>.
+func (s *MemoryStorage) kmsARN(resource string) string {
+	return fmt.Sprintf("arn:%s:kms:%s:%s:%s", partitionOf(s.region), s.region, service.AccountID(), resource)
+}
+
+// defaultKeyPolicy returns the default key policy for the configured account.
+func (s *MemoryStorage) defaultKeyPolicy() string {
+	return fmt.Sprintf(defaultKeyPolicyFormat, s.accountRootARN())
+}
+
 // MarshalJSON serializes the storage state to JSON.
 func (s *MemoryStorage) MarshalJSON() ([]byte, error) {
 	s.mu.RLock()
@@ -348,7 +376,7 @@ func (s *MemoryStorage) newKeyIdentity(multiRegion bool) (keyID, arn string, cfg
 		keyID = multiRegionKeyIDPrefix + strings.ReplaceAll(keyID, "-", "")
 	}
 
-	arn = fmt.Sprintf("arn:aws:kms:%s:%s:key/%s", s.region, service.AccountID(), keyID)
+	arn = s.kmsARN("key/" + keyID)
 
 	if multiRegion {
 		cfg = newPrimaryMultiRegionConfig(arn, s.region)
@@ -407,7 +435,7 @@ func (s *MemoryStorage) CreateKey(_ context.Context, req *CreateKeyRequest) (*Ke
 
 	policy := req.Policy
 	if policy == "" {
-		policy = defaultKeyPolicy()
+		policy = s.defaultKeyPolicy()
 	}
 
 	key := &Key{
@@ -459,33 +487,61 @@ func (s *MemoryStorage) GetKey(_ context.Context, keyID string) (*Key, error) {
 	return key.snapshot(), nil
 }
 
-// getKeyLocked retrieves a key without locking (caller must hold lock).
+// getKeyLocked returns the key that keyID names by key ID, key ARN, alias name
+// or alias ARN. The caller must hold s.mu.
 func (s *MemoryStorage) getKeyLocked(keyID string) (*Key, error) {
-	if len(keyID) > 6 && keyID[:6] == "alias/" {
+	id := keyID
+
+	switch {
+	case strings.HasPrefix(keyID, aliasNamePrefix):
 		alias, ok := s.Aliases[keyID]
 		if !ok {
 			return nil, &ServiceError{Code: errNotFound, Message: "Alias " + keyID + " is not found."}
 		}
 
-		keyID = alias.TargetKeyID
+		id = alias.TargetKeyID
+	case strings.HasPrefix(keyID, arnPrefix):
+		id = s.keyIDOfARNLocked(keyID)
 	}
 
-	if len(keyID) > 8 && keyID[:8] == "arn:aws:" {
-		for _, key := range s.Keys {
-			if key.Arn == keyID {
-				return key, nil
-			}
-		}
-
-		return nil, &ServiceError{Code: errNotFound, Message: "Key " + keyID + " is not found."}
-	}
-
-	key, ok := s.Keys[keyID]
+	key, ok := s.Keys[id]
 	if !ok {
 		return nil, &ServiceError{Code: errNotFound, Message: "Key " + keyID + " is not found."}
 	}
 
 	return key, nil
+}
+
+// keyIDOfARNLocked returns the ID of the key that a key ARN or alias ARN names,
+// or empty when no key or alias has that ARN. The caller must hold s.mu.
+func (s *MemoryStorage) keyIDOfARNLocked(arn string) string {
+	for _, alias := range s.Aliases {
+		if alias.AliasArn == arn {
+			return alias.TargetKeyID
+		}
+	}
+
+	for id, key := range s.Keys {
+		if key.Arn == arn {
+			return id
+		}
+	}
+
+	return ""
+}
+
+// getKeyByIDLocked is getKeyLocked for the operations that take a key ID or key
+// ARN but not an alias. The caller must hold s.mu.
+func (s *MemoryStorage) getKeyByIDLocked(keyID string) (*Key, error) {
+	if isAliasIdentifier(keyID) {
+		return nil, &ServiceError{Code: errInvalidArn, Message: msgAliasesNotSupported}
+	}
+
+	if strings.HasPrefix(keyID, arnPrefix) && !isKeyARN(keyID) {
+		return nil, &ServiceError{Code: errInvalidArn, Message: "The specified ARN is not valid: " + keyID + "."}
+	}
+
+	return s.getKeyLocked(keyID)
 }
 
 // ListKeys returns one page of the keys in key ID order, and the marker of the
@@ -514,7 +570,7 @@ func (s *MemoryStorage) EnableKey(_ context.Context, keyID string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	key, err := s.getKeyLocked(keyID)
+	key, err := s.getKeyByIDLocked(keyID)
 	if err != nil {
 		return err
 	}
@@ -543,7 +599,7 @@ func (s *MemoryStorage) DisableKey(_ context.Context, keyID string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	key, err := s.getKeyLocked(keyID)
+	key, err := s.getKeyByIDLocked(keyID)
 	if err != nil {
 		return err
 	}
@@ -572,7 +628,7 @@ func (s *MemoryStorage) ScheduleKeyDeletion(_ context.Context, keyID string, pen
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	key, err := s.getKeyLocked(keyID)
+	key, err := s.getKeyByIDLocked(keyID)
 	if err != nil {
 		return nil, err
 	}
@@ -987,17 +1043,16 @@ func (s *MemoryStorage) CreateAlias(_ context.Context, aliasName, targetKeyID st
 		return &ServiceError{Code: errAlreadyExists, Message: "Alias " + aliasName + " already exists."}
 	}
 
-	key, err := s.getKeyLocked(targetKeyID)
+	key, err := s.getKeyByIDLocked(targetKeyID)
 	if err != nil {
 		return err
 	}
 
-	aliasArn := fmt.Sprintf("arn:aws:kms:%s:%s:%s", s.region, service.AccountID(), aliasName)
 	now := time.Now()
 
 	s.Aliases[aliasName] = &Alias{
 		AliasName:       aliasName,
-		AliasArn:        aliasArn,
+		AliasArn:        s.kmsARN(aliasName),
 		TargetKeyID:     key.KeyID,
 		CreationDate:    now,
 		LastUpdatedDate: now,
@@ -1029,12 +1084,10 @@ func (s *MemoryStorage) UpdateAlias(_ context.Context, aliasName, targetKeyID st
 
 	alias, ok := s.Aliases[aliasName]
 	if !ok {
-		aliasArn := fmt.Sprintf("arn:aws:kms:%s:%s:%s", s.region, service.AccountID(), aliasName)
-
-		return &ServiceError{Code: errNotFound, Message: "Alias " + aliasArn + " is not found."}
+		return &ServiceError{Code: errNotFound, Message: "Alias " + s.kmsARN(aliasName) + " is not found."}
 	}
 
-	key, err := s.getKeyLocked(targetKeyID)
+	key, err := s.getKeyByIDLocked(targetKeyID)
 	if err != nil {
 		return err
 	}
@@ -1098,34 +1151,27 @@ func (s *MemoryStorage) ListAliases(_ context.Context, keyID string, limit int32
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
+	// The key may be named by its ARN, so the filter and the markers use its ID.
+	targetID := ""
+
+	if keyID != "" {
+		key, err := s.getKeyByIDLocked(keyID)
+		if err != nil {
+			return nil, "", err
+		}
+
+		targetID = key.KeyID
+	}
+
 	aliases := make([]*Alias, 0)
 
 	for _, name := range slices.Sorted(maps.Keys(s.Aliases)) {
-		alias := s.Aliases[name]
-
-		if keyID != "" && alias.TargetKeyID != keyID {
-			// If keyID is specified, filter by it.
-			// Also need to resolve keyID if it's an alias or ARN.
-			resolvedKey, err := s.getKeyLocked(keyID)
-			if err != nil {
-				continue
-			}
-
-			if alias.TargetKeyID != resolvedKey.KeyID {
-				continue
-			}
+		if alias := s.Aliases[name]; targetID == "" || alias.TargetKeyID == targetID {
+			aliases = append(aliases, alias)
 		}
-
-		aliases = append(aliases, alias)
 	}
 
-	// The key may be named by its ARN, so markers are scoped to its ID.
-	scopeKeyID := keyID
-	if key, err := s.getKeyLocked(keyID); err == nil {
-		scopeKeyID = key.KeyID
-	}
-
-	return pageByMarker(aliases, func(a *Alias) string { return a.AliasName }, listScope(aliasMarkerPrefix, scopeKeyID), pageLimit(limit, defaultAliasesPageSize), marker)
+	return pageByMarker(aliases, func(a *Alias) string { return a.AliasName }, listScope(aliasMarkerPrefix, targetID), pageLimit(limit, defaultAliasesPageSize), marker)
 }
 
 // GetAlias retrieves an alias by name.
@@ -1146,14 +1192,14 @@ func (s *MemoryStorage) GetKeyPolicy(_ context.Context, keyID string) (string, e
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	key, err := s.getKeyLocked(keyID)
+	key, err := s.getKeyByIDLocked(keyID)
 	if err != nil {
 		return "", err
 	}
 
 	policy := key.Policy
 	if policy == "" {
-		policy = defaultKeyPolicy()
+		policy = s.defaultKeyPolicy()
 	}
 
 	return policy, nil
@@ -1164,7 +1210,7 @@ func (s *MemoryStorage) PutKeyPolicy(_ context.Context, keyID, policy string) er
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	key, err := s.getKeyLocked(keyID)
+	key, err := s.getKeyByIDLocked(keyID)
 	if err != nil {
 		return err
 	}
@@ -1181,7 +1227,7 @@ func (s *MemoryStorage) ListResourceTags(_ context.Context, keyID string) ([]Tag
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	key, err := s.getKeyLocked(keyID)
+	key, err := s.getKeyByIDLocked(keyID)
 	if err != nil {
 		return nil, err
 	}
@@ -1199,7 +1245,7 @@ func (s *MemoryStorage) TagResource(_ context.Context, keyID string, tags []Tag)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	key, err := s.getKeyLocked(keyID)
+	key, err := s.getKeyByIDLocked(keyID)
 	if err != nil {
 		return err
 	}
@@ -1222,7 +1268,7 @@ func (s *MemoryStorage) UntagResource(_ context.Context, keyID string, tagKeys [
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	key, err := s.getKeyLocked(keyID)
+	key, err := s.getKeyByIDLocked(keyID)
 	if err != nil {
 		return err
 	}
@@ -1254,7 +1300,7 @@ func (s *MemoryStorage) GetKeyRotationStatus(_ context.Context, keyID string) (*
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	key, err := s.getKeyLocked(keyID)
+	key, err := s.getKeyByIDLocked(keyID)
 	if err != nil {
 		return nil, err
 	}
@@ -1282,7 +1328,7 @@ func (s *MemoryStorage) EnableKeyRotation(_ context.Context, keyID string, rotat
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	key, err := s.getKeyLocked(keyID)
+	key, err := s.getKeyByIDLocked(keyID)
 	if err != nil {
 		return err
 	}
@@ -1311,7 +1357,7 @@ func (s *MemoryStorage) DisableKeyRotation(_ context.Context, keyID string) erro
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	key, err := s.getKeyLocked(keyID)
+	key, err := s.getKeyByIDLocked(keyID)
 	if err != nil {
 		return err
 	}
@@ -1349,7 +1395,7 @@ func (s *MemoryStorage) UpdateKeyDescription(_ context.Context, keyID, descripti
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	key, err := s.getKeyLocked(keyID)
+	key, err := s.getKeyByIDLocked(keyID)
 	if err != nil {
 		return err
 	}

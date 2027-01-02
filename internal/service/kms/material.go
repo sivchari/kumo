@@ -366,7 +366,7 @@ func (s *MemoryStorage) RotateKeyOnDemand(_ context.Context, keyID string) (*Key
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	key, err := s.getKeyLocked(keyID)
+	key, err := s.getKeyByIDLocked(keyID)
 	if err != nil {
 		return nil, err
 	}
@@ -445,7 +445,7 @@ func (s *MemoryStorage) ListKeyRotations(_ context.Context, keyID string, includ
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	key, err := s.getKeyLocked(keyID)
+	key, err := s.getKeyByIDLocked(keyID)
 	if err != nil {
 		return nil, "", err
 	}
