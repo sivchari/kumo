@@ -5,6 +5,7 @@ package integration
 import (
 	"context"
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -25,6 +26,14 @@ func createFirehoseClient(t *testing.T) *firehose.Client {
 	return firehose.NewFromConfig(awsConfig(t), func(o *firehose.Options) {
 		o.BaseEndpoint = aws.String(testEndpoint())
 	})
+}
+
+// firehoseS3 is the least an S3 destination needs.
+func firehoseS3() *types.ExtendedS3DestinationConfiguration {
+	return &types.ExtendedS3DestinationConfiguration{
+		BucketARN: aws.String("arn:aws:s3:::fh-bucket"),
+		RoleARN:   aws.String(firehoseRoleARN),
+	}
 }
 
 // createDeliveryStream creates a delivery stream that is deleted with the test,
@@ -66,7 +75,7 @@ func assertDeliveryStream(t *testing.T, step string, description *types.Delivery
 	t.Helper()
 
 	golden.New(t,
-		golden.WithIgnoreFields("CreateTimestamp", "LastUpdateTimestamp", "DestinationId"),
+		golden.WithIgnoreFields("CreateTimestamp", "LastUpdateTimestamp", "DestinationId", "DeliveryStartTimestamp"),
 		golden.WithIgnoreOrder(false),
 	).Assert(t.Name()+"_"+step, description)
 }
@@ -155,6 +164,26 @@ func TestFirehose_S3Destination(t *testing.T) {
 		},
 	})
 	assertDeliveryStream(t, "rest_updated", describeDeliveryStream(t, client, name))
+
+	// An S3 destination is the same destination as an extended S3 one.
+	updateDeliveryStream(t, client, name, &firehose.UpdateDestinationInput{
+		ExtendedS3DestinationUpdate: &types.ExtendedS3DestinationUpdate{FileExtension: aws.String(".log")},
+	})
+	assertDeliveryStream(t, "extended", describeDeliveryStream(t, client, name))
+}
+
+// A destination that names only what it needs is described with the defaults.
+func TestFirehose_DefaultSettings(t *testing.T) {
+	t.Parallel()
+
+	client := createFirehoseClient(t)
+	name := "fh-default-settings"
+
+	createDeliveryStream(t, client, &firehose.CreateDeliveryStreamInput{
+		DeliveryStreamName:                 aws.String(name),
+		ExtendedS3DestinationConfiguration: firehoseS3(),
+	})
+	assertDeliveryStream(t, "created", describeDeliveryStream(t, client, name))
 }
 
 func TestFirehose_ExtendedS3Destination(t *testing.T) {
@@ -176,6 +205,38 @@ func TestFirehose_ExtendedS3Destination(t *testing.T) {
 			CloudWatchLoggingOptions: cloudWatchLogging("first"),
 			ProcessingConfiguration:  lambdaProcessing("first"),
 			S3BackupMode:             types.S3BackupModeEnabled,
+			S3BackupConfiguration: &types.S3DestinationConfiguration{
+				BucketARN: aws.String("arn:aws:s3:::fh-backup"),
+				RoleARN:   aws.String(firehoseRoleARN),
+				Prefix:    aws.String("raw/"),
+			},
+			CustomTimeZone: aws.String("Asia/Tokyo"),
+			FileExtension:  aws.String(".json"),
+			EncryptionConfiguration: &types.EncryptionConfiguration{
+				KMSEncryptionConfig: &types.KMSEncryptionConfig{
+					AWSKMSKeyARN: aws.String("arn:aws:kms:us-east-1:000000000000:key/first"),
+				},
+			},
+			DynamicPartitioningConfiguration: &types.DynamicPartitioningConfiguration{
+				Enabled:      aws.Bool(true),
+				RetryOptions: &types.RetryOptions{DurationInSeconds: aws.Int32(60)},
+			},
+			DataFormatConversionConfiguration: &types.DataFormatConversionConfiguration{
+				Enabled: aws.Bool(false),
+				InputFormatConfiguration: &types.InputFormatConfiguration{
+					Deserializer: &types.Deserializer{OpenXJsonSerDe: &types.OpenXJsonSerDe{
+						ColumnToJsonKeyMappings: map[string]string{"ts": "time"},
+					}},
+				},
+				OutputFormatConfiguration: &types.OutputFormatConfiguration{
+					Serializer: &types.Serializer{ParquetSerDe: &types.ParquetSerDe{Compression: types.ParquetCompressionSnappy}},
+				},
+				SchemaConfiguration: &types.SchemaConfiguration{
+					DatabaseName: aws.String("db"),
+					TableName:    aws.String("events"),
+					RoleARN:      aws.String(firehoseRoleARN),
+				},
+			},
 		},
 	})
 	assertDeliveryStream(t, "created", describeDeliveryStream(t, client, name))
@@ -195,11 +256,23 @@ func TestFirehose_ExtendedS3Destination(t *testing.T) {
 			CloudWatchLoggingOptions: cloudWatchLogging("second"),
 			ProcessingConfiguration:  lambdaProcessing("second"),
 			S3BackupMode:             types.S3BackupModeDisabled,
+			S3BackupUpdate:           &types.S3DestinationUpdate{Prefix: aws.String("raw/v2/")},
+		},
+	})
+	assertDeliveryStream(t, "rest_updated", describeDeliveryStream(t, client, name))
+
+	// An empty string clears what it names.
+	updateDeliveryStream(t, client, name, &firehose.UpdateDestinationInput{
+		ExtendedS3DestinationUpdate: &types.ExtendedS3DestinationUpdate{
+			Prefix:            aws.String(""),
+			ErrorOutputPrefix: aws.String(""),
+			CustomTimeZone:    aws.String(""),
+			FileExtension:     aws.String(""),
 		},
 	})
 
 	updated := describeDeliveryStream(t, client, name)
-	assertDeliveryStream(t, "rest_updated", updated)
+	assertDeliveryStream(t, "cleared", updated)
 
 	// A version that an update has replaced changes nothing.
 	_, err := client.UpdateDestination(t.Context(), &firehose.UpdateDestinationInput{
@@ -209,9 +282,9 @@ func TestFirehose_ExtendedS3Destination(t *testing.T) {
 		ExtendedS3DestinationUpdate:    &types.ExtendedS3DestinationUpdate{Prefix: aws.String("stale/")},
 	})
 
-	var apiErr smithy.APIError
-	if !errors.As(err, &apiErr) {
-		t.Fatalf("update of a replaced version: got %v, want an API error", err)
+	var conflict *types.ConcurrentModificationException
+	if !errors.As(err, &conflict) {
+		t.Fatalf("update of a replaced version: got %v, want ConcurrentModificationException", err)
 	}
 
 	assertDeliveryStream(t, "stale_update", describeDeliveryStream(t, client, name))
@@ -223,7 +296,30 @@ func TestFirehose_PutRecords(t *testing.T) {
 	client := createFirehoseClient(t)
 	name := aws.String("fh-put-records")
 
-	createDeliveryStream(t, client, &firehose.CreateDeliveryStreamInput{DeliveryStreamName: name})
+	createDeliveryStream(t, client, &firehose.CreateDeliveryStreamInput{
+		DeliveryStreamName:                 name,
+		ExtendedS3DestinationConfiguration: firehoseS3(),
+	})
+
+	// The largest record, the largest batch by count and by size, and empty data
+	// are all accepted.
+	largest := make([]byte, 1024000)
+	full := []types.Record{{Data: largest}, {Data: largest}, {Data: largest}, {Data: largest}, {Data: make([]byte, 4<<20-4*len(largest))}}
+
+	for _, records := range [][]types.Record{full, make([]types.Record, 500)} {
+		for i := range records {
+			if records[i].Data == nil {
+				records[i].Data = []byte{}
+			}
+		}
+
+		if _, err := client.PutRecordBatch(t.Context(), &firehose.PutRecordBatchInput{
+			DeliveryStreamName: name,
+			Records:            records,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
 
 	var ids []string
 
@@ -298,6 +394,16 @@ func firehoseTags(pairs ...string) []types.Tag {
 	return tags
 }
 
+// manyFirehoseTags returns n tags with different keys.
+func manyFirehoseTags(n int) []types.Tag {
+	pairs := make([]string, n)
+	for i := range pairs {
+		pairs[i] = "key" + strconv.Itoa(i) + "=v"
+	}
+
+	return firehoseTags(pairs...)
+}
+
 func TestFirehose_Tags(t *testing.T) {
 	t.Parallel()
 
@@ -312,8 +418,9 @@ func TestFirehose_Tags(t *testing.T) {
 	}
 
 	createDeliveryStream(t, client, &firehose.CreateDeliveryStreamInput{
-		DeliveryStreamName: name,
-		Tags:               firehoseTags("c=3", "a=1", "b=2"),
+		DeliveryStreamName:                 name,
+		ExtendedS3DestinationConfiguration: firehoseS3(),
+		Tags:                               firehoseTags("c=3", "a=1", "b=2"),
 	})
 
 	pages := map[string]string{"created": page(nil, nil)}
@@ -348,7 +455,10 @@ func TestFirehose_Tags(t *testing.T) {
 
 	// A stream created without tags takes them later.
 	later := aws.String("fh-tags-later")
-	createDeliveryStream(t, client, &firehose.CreateDeliveryStreamInput{DeliveryStreamName: later})
+	createDeliveryStream(t, client, &firehose.CreateDeliveryStreamInput{
+		DeliveryStreamName:                 later,
+		ExtendedS3DestinationConfiguration: firehoseS3(),
+	})
 
 	if _, err := client.TagDeliveryStream(t.Context(), &firehose.TagDeliveryStreamInput{
 		DeliveryStreamName: later,
@@ -373,12 +483,16 @@ func TestFirehose_ListDeliveryStreams(t *testing.T) {
 
 	// Created out of order, and more of them than a default page holds.
 	for _, suffix := range []string{"07", "03", "11", "00", "09", "01", "05", "10", "02", "08", "04", "06"} {
-		createDeliveryStream(t, client, &firehose.CreateDeliveryStreamInput{DeliveryStreamName: aws.String(prefix + suffix)})
+		createDeliveryStream(t, client, &firehose.CreateDeliveryStreamInput{
+			DeliveryStreamName:                 aws.String(prefix + suffix),
+			ExtendedS3DestinationConfiguration: firehoseS3(),
+		})
 	}
 
 	createDeliveryStream(t, client, &firehose.CreateDeliveryStreamInput{
-		DeliveryStreamName: aws.String(prefix + "05-sourced"),
-		DeliveryStreamType: types.DeliveryStreamTypeKinesisStreamAsSource,
+		DeliveryStreamName:                 aws.String(prefix + "05-sourced"),
+		DeliveryStreamType:                 types.DeliveryStreamTypeKinesisStreamAsSource,
+		ExtendedS3DestinationConfiguration: firehoseS3(),
 		KinesisStreamSourceConfiguration: &types.KinesisStreamSourceConfiguration{
 			KinesisStreamARN: aws.String("arn:aws:kinesis:us-east-1:000000000000:stream/fh-source"),
 			RoleARN:          aws.String(firehoseRoleARN),
@@ -429,10 +543,10 @@ func TestFirehose_ListDeliveryStreams(t *testing.T) {
 
 // firehoseRefusal is what a caller learns from a refused request.
 type firehoseRefusal struct {
-	Code string
-	// Message and Status are recorded where they are AWS's own.
+	Code   string
+	Status int
+	// Message is recorded where it is AWS's own.
 	Message string `json:",omitempty"`
-	Status  int    `json:",omitempty"`
 }
 
 func firehoseRefusalOf(t *testing.T, name string, err error) firehoseRefusal {
@@ -446,12 +560,7 @@ func firehoseRefusalOf(t *testing.T, name string, err error) firehoseRefusal {
 		t.Fatalf("%s: got %v, want an API error", name, err)
 	}
 
-	refusal := firehoseRefusal{Code: apiErr.ErrorCode()}
-
-	// AWS answers 400 for a missing or used name too, which kumo does not.
-	if refusal.Code == "ValidationException" || refusal.Code == "InvalidArgumentException" {
-		refusal.Status = respErr.HTTPStatusCode()
-	}
+	refusal := firehoseRefusal{Code: apiErr.ErrorCode(), Status: respErr.HTTPStatusCode()}
 
 	if strings.Contains(apiErr.ErrorMessage(), "validation error detected") {
 		refusal.Message = apiErr.ErrorMessage()
@@ -471,8 +580,26 @@ func TestFirehose_Refusals(t *testing.T) {
 	tags := firehoseTags("k=v")
 	record := &types.Record{Data: []byte("record")}
 
-	createDeliveryStream(t, client, &firehose.CreateDeliveryStreamInput{DeliveryStreamName: name})
-	createDeliveryStream(t, client, &firehose.CreateDeliveryStreamInput{DeliveryStreamName: deleted})
+	// The longest name, the most and the longest tags, and the ends of the
+	// buffering ranges are accepted.
+	createDeliveryStream(t, client, &firehose.CreateDeliveryStreamInput{
+		DeliveryStreamName:                 name,
+		ExtendedS3DestinationConfiguration: firehoseS3(),
+		Tags:                               manyFirehoseTags(50),
+	})
+	createDeliveryStream(t, client, &firehose.CreateDeliveryStreamInput{
+		DeliveryStreamName: aws.String("fh-refusals-" + strings.Repeat("n", 52)),
+		ExtendedS3DestinationConfiguration: &types.ExtendedS3DestinationConfiguration{
+			BucketARN:      aws.String("arn:aws:s3:::fh-bucket"),
+			RoleARN:        aws.String(firehoseRoleARN),
+			BufferingHints: buffering(128, 900),
+		},
+		Tags: firehoseTags(strings.Repeat("k", 128) + "=" + strings.Repeat("v", 256)),
+	})
+	createDeliveryStream(t, client, &firehose.CreateDeliveryStreamInput{
+		DeliveryStreamName:                 deleted,
+		ExtendedS3DestinationConfiguration: firehoseS3(),
+	})
 
 	if _, err := client.DeleteDeliveryStream(ctx, &firehose.DeleteDeliveryStreamInput{DeliveryStreamName: deleted}); err != nil {
 		t.Fatal(err)
@@ -481,7 +608,38 @@ func TestFirehose_Refusals(t *testing.T) {
 	destination := describeDeliveryStream(t, client, *name).Destinations[0].DestinationId
 
 	create := func(stream *string) error {
-		_, err := client.CreateDeliveryStream(ctx, &firehose.CreateDeliveryStreamInput{DeliveryStreamName: stream})
+		_, err := client.CreateDeliveryStream(ctx, &firehose.CreateDeliveryStreamInput{
+			DeliveryStreamName:                 stream,
+			ExtendedS3DestinationConfiguration: firehoseS3(),
+		})
+
+		return err
+	}
+	// createWith is a create of a stream that is right but for what change does.
+	createWith := func(change func(*firehose.CreateDeliveryStreamInput)) error {
+		bad := aws.String("fh-refusals-bad")
+		input := &firehose.CreateDeliveryStreamInput{
+			DeliveryStreamName:                 bad,
+			ExtendedS3DestinationConfiguration: firehoseS3(),
+		}
+		change(input)
+
+		_, err := client.CreateDeliveryStream(ctx, input)
+		if err == nil {
+			_, _ = client.DeleteDeliveryStream(ctx, &firehose.DeleteDeliveryStreamInput{DeliveryStreamName: bad})
+		}
+
+		return err
+	}
+	createS3With := func(change func(*types.ExtendedS3DestinationConfiguration)) error {
+		return createWith(func(input *firehose.CreateDeliveryStreamInput) { change(input.ExtendedS3DestinationConfiguration) })
+	}
+	change := func(version string, input firehose.UpdateDestinationInput) error {
+		input.DeliveryStreamName = name
+		input.CurrentDeliveryStreamVersionId = aws.String(version)
+		input.DestinationId = destination
+
+		_, err := client.UpdateDestination(ctx, &input)
 
 		return err
 	}
@@ -546,8 +704,97 @@ func TestFirehose_Refusals(t *testing.T) {
 	}
 
 	refused := map[string]error{
-		"create a used name":            create(name),
-		"create without a name":         create(aws.String("")),
+		"create a used name":      create(name),
+		"create without a name":   create(aws.String("")),
+		"create with a space":     create(aws.String("fh refusals")),
+		"create with a long name": create(aws.String(strings.Repeat("n", 65))),
+		"create without a destination": createWith(func(input *firehose.CreateDeliveryStreamInput) {
+			input.ExtendedS3DestinationConfiguration = nil
+		}),
+		"create with two destinations": createWith(func(input *firehose.CreateDeliveryStreamInput) {
+			input.S3DestinationConfiguration = &types.S3DestinationConfiguration{
+				BucketARN: aws.String("arn:aws:s3:::fh-bucket"),
+				RoleARN:   aws.String(firehoseRoleARN),
+			}
+		}),
+		"create a source stream without its source": createWith(func(input *firehose.CreateDeliveryStreamInput) {
+			input.DeliveryStreamType = types.DeliveryStreamTypeKinesisStreamAsSource
+		}),
+		"create with 51 tags": createWith(func(input *firehose.CreateDeliveryStreamInput) {
+			input.Tags = manyFirehoseTags(51)
+		}),
+		"create with an aws tag": createWith(func(input *firehose.CreateDeliveryStreamInput) {
+			input.Tags = firehoseTags("aws:name=v")
+		}),
+		"create with a long tag key": createWith(func(input *firehose.CreateDeliveryStreamInput) {
+			input.Tags = firehoseTags(strings.Repeat("k", 129) + "=v")
+		}),
+		"create with a long tag value": createWith(func(input *firehose.CreateDeliveryStreamInput) {
+			input.Tags = firehoseTags("k=" + strings.Repeat("v", 257))
+		}),
+		"back up without a backup destination": createS3With(func(s3 *types.ExtendedS3DestinationConfiguration) {
+			s3.S3BackupMode = types.S3BackupModeEnabled
+		}),
+		"buffer more than 128 MB": createS3With(func(s3 *types.ExtendedS3DestinationConfiguration) {
+			s3.BufferingHints = buffering(129, 60)
+		}),
+		"buffer longer than 900 seconds": createS3With(func(s3 *types.ExtendedS3DestinationConfiguration) {
+			s3.BufferingHints = buffering(1, 901)
+		}),
+		"buffer a size without an interval": createS3With(func(s3 *types.ExtendedS3DestinationConfiguration) {
+			s3.BufferingHints = &types.BufferingHints{SizeInMBs: aws.Int32(5)}
+		}),
+		"a long prefix": createS3With(func(s3 *types.ExtendedS3DestinationConfiguration) {
+			s3.Prefix = aws.String(strings.Repeat("p", 1025))
+		}),
+		"a file extension without a dot": createS3With(func(s3 *types.ExtendedS3DestinationConfiguration) {
+			s3.FileExtension = aws.String("json")
+		}),
+		"an unknown compression": createS3With(func(s3 *types.ExtendedS3DestinationConfiguration) {
+			s3.CompressionFormat = "TAR"
+		}),
+		"a malformed bucket": createS3With(func(s3 *types.ExtendedS3DestinationConfiguration) {
+			s3.BucketARN = aws.String("fh-bucket")
+		}),
+		"put a record over 1,000 KiB": func() error {
+			_, err := client.PutRecord(ctx, &firehose.PutRecordInput{
+				DeliveryStreamName: name,
+				Record:             &types.Record{Data: make([]byte, 1024001)},
+			})
+
+			return err
+		}(),
+		"batch 501 records": putBatch(name, slices.Repeat([]types.Record{*record}, 501)),
+		"batch over 4 MiB":  putBatch(name, slices.Repeat([]types.Record{{Data: make([]byte, 900<<10)}}, 5)),
+		"update a replaced version": change("7", firehose.UpdateDestinationInput{
+			ExtendedS3DestinationUpdate: &types.ExtendedS3DestinationUpdate{Prefix: aws.String("p/")},
+		}),
+		"update nothing": change("1", firehose.UpdateDestinationInput{}),
+		"update two destinations": change("1", firehose.UpdateDestinationInput{
+			S3DestinationUpdate:         &types.S3DestinationUpdate{Prefix: aws.String("p/")},
+			ExtendedS3DestinationUpdate: &types.ExtendedS3DestinationUpdate{Prefix: aws.String("p/")},
+		}),
+		"switch to OpenSearch": change("1", firehose.UpdateDestinationInput{
+			AmazonopensearchserviceDestinationUpdate: &types.AmazonopensearchserviceDestinationUpdate{
+				RoleARN:   aws.String(firehoseRoleARN),
+				DomainARN: aws.String("arn:aws:es:us-east-1:000000000000:domain/fh"),
+				IndexName: aws.String("events"),
+				S3Update:  &types.S3DestinationUpdate{BucketARN: aws.String("arn:aws:s3:::fh-bucket")},
+			},
+		}),
+		"switch to Redshift without what it needs": change("1", firehose.UpdateDestinationInput{
+			RedshiftDestinationUpdate: &types.RedshiftDestinationUpdate{Username: aws.String("fh")},
+		}),
+		"switch to HTTP without a backup bucket": change("1", firehose.UpdateDestinationInput{
+			HttpEndpointDestinationUpdate: &types.HttpEndpointDestinationUpdate{
+				EndpointConfiguration: &types.HttpEndpointConfiguration{Url: aws.String("http://localhost:1")},
+				S3Update:              &types.S3DestinationUpdate{Prefix: aws.String("failed/")},
+			},
+		}),
+		"clear the bucket": change("1", firehose.UpdateDestinationInput{
+			ExtendedS3DestinationUpdate: &types.ExtendedS3DestinationUpdate{BucketARN: aws.String("")},
+		}),
+		"add a 51st tag":                tag(name, firehoseTags("one-more=v")),
 		"describe a missing stream":     describe(missing),
 		"describe a deleted stream":     describe(deleted),
 		"delete a missing stream":       remove(missing),
@@ -557,7 +804,7 @@ func TestFirehose_Refusals(t *testing.T) {
 		"batch without records":         putBatch(name, []types.Record{}),
 		"update a missing stream":       update(missing, "1", destination),
 		"update without a version":      update(name, "", destination),
-		"update without a destination":  update(name, "1", aws.String("")),
+		"update without an id":          update(name, "1", aws.String("")),
 		"update a missing destination":  update(name, "1", aws.String("destinationId-000000000009")),
 		"list 0 streams":                list(0),
 		"list 10001 streams":            list(10001),
