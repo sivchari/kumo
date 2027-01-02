@@ -65,6 +65,8 @@ func (s *MemoryStorage) SetAlarmState(
 	}
 
 	delivery := s.setStateLocked(alarm, state)
+	// The state set here holds until the alarm is next due.
+	s.postponeLocked(alarm, time.Now())
 	s.saveLocked()
 	s.mu.Unlock()
 

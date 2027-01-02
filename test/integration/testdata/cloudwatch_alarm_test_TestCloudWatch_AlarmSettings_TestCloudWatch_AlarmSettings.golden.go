@@ -29,7 +29,7 @@
     "Statistic": "",
     "Threshold": 100,
     "ThresholdMetricId": null,
-    "TreatMissingData": "notBreaching",
+    "TreatMissingData": "ignore",
     "Unit": "Milliseconds"
   },
   "tags": [
