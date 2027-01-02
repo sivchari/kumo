@@ -23,6 +23,7 @@ func init() {
 // Service implements the ELB v2 service.
 type Service struct {
 	storage Storage
+	subnets SubnetResolver
 }
 
 // New creates a new ELB v2 service.

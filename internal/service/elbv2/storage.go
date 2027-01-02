@@ -400,15 +400,21 @@ func duplicateListener(port int) *Error {
 // buildLoadBalancer constructs a LoadBalancer from request and defaults.
 func (m *MemoryStorage) buildLoadBalancer(req *CreateLoadBalancerRequest, defaults loadBalancerDefaults) *LoadBalancer {
 	lbID := uuid.New().String()[:17]
+
+	arnType := defaults.lbType[:3]
+	if defaults.lbType == lbTypeGateway {
+		arnType = "gwy"
+	}
+
 	arn := fmt.Sprintf("arn:aws:elasticloadbalancing:%s:%s:loadbalancer/%s/%s/%s",
-		m.region, service.AccountID(), defaults.lbType[:3], req.Name, lbID)
+		m.region, service.AccountID(), arnType, req.Name, lbID)
 	dnsName := fmt.Sprintf("%s-%s.%s.elb.amazonaws.com", req.Name, lbID[:8], m.region)
 
 	azs := make([]AvailabilityZone, 0, len(req.Subnets))
 
 	for i, subnet := range req.Subnets {
 		zone := AvailabilityZone{
-			ZoneName: fmt.Sprintf("%s%c", m.region, 'a'+byte(i%3)),
+			ZoneName: cmp.Or(req.Zones[subnet], fmt.Sprintf("%s%c", m.region, 'a'+byte(i%3))),
 			SubnetID: subnet,
 		}
 		zone.applyMapping(req.SubnetMappings)
@@ -422,7 +428,7 @@ func (m *MemoryStorage) buildLoadBalancer(req *CreateLoadBalancerRequest, defaul
 		CreatedTime:           time.Now(),
 		LoadBalancerName:      req.Name,
 		Scheme:                defaults.scheme,
-		VpcID:                 "vpc-" + uuid.New().String()[:8],
+		VpcID:                 cmp.Or(req.VpcID, "vpc-"+uuid.New().String()[:8]),
 		State:                 LoadBalancerState{Code: "active"},
 		Type:                  defaults.lbType,
 		AvailabilityZones:     azs,
@@ -945,8 +951,7 @@ func (m *MemoryStorage) CreateListener(_ context.Context, req *CreateListenerReq
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	lb, ok := m.LoadBalancers[req.LoadBalancerArn]
-	if !ok {
+	if _, ok := m.LoadBalancers[req.LoadBalancerArn]; !ok {
 		return nil, &Error{
 			Code:    errLoadBalancerNotFound,
 			Message: fmt.Sprintf("Load balancer '%s' not found", req.LoadBalancerArn),
@@ -959,13 +964,11 @@ func (m *MemoryStorage) CreateListener(_ context.Context, req *CreateListenerReq
 
 	listenerID := uuid.New().String()[:17]
 
-	lbIDStart := len(req.LoadBalancerArn) - 17
-	lbID := req.LoadBalancerArn[lbIDStart:]
+	// The type, name and ID of the load balancer, as its ARN spells them.
+	_, lbPath, _ := strings.Cut(req.LoadBalancerArn, ":loadbalancer/")
 
-	lbType := lb.Type[:3]
-
-	arn := fmt.Sprintf("arn:aws:elasticloadbalancing:%s:%s:listener/%s/%s/%s/%s",
-		m.region, service.AccountID(), lbType, lb.LoadBalancerName, lbID, listenerID)
+	arn := fmt.Sprintf("arn:aws:elasticloadbalancing:%s:%s:listener/%s/%s",
+		m.region, service.AccountID(), lbPath, listenerID)
 
 	listener := &Listener{
 		ListenerArn:      arn,

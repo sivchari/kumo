@@ -51,6 +51,8 @@ func (s *Service) CreateLoadBalancer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	s.placeSubnets(r.Context(), req)
+
 	lb, err := s.storage.CreateLoadBalancer(r.Context(), req)
 	if err != nil {
 		handleELBError(w, err)
