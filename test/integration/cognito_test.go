@@ -473,8 +473,10 @@ func TestCognito_SignUp(t *testing.T) {
 		return err
 	}
 
-	if err := confirm("000000"); err == nil || get().UserStatus != types.UserStatusTypeUnconfirmed {
-		t.Errorf("ConfirmSignUp with a wrong code: error = %v, status = %s", err, get().UserStatus)
+	assertAPIErrorCode(t, confirm("000000"), "CodeMismatchException")
+
+	if status := get().UserStatus; status != types.UserStatusTypeUnconfirmed {
+		t.Errorf("status after a wrong code = %s, want UNCONFIRMED", status)
 	}
 
 	if err := confirm("123456"); err != nil {
@@ -484,6 +486,9 @@ func TestCognito_SignUp(t *testing.T) {
 	if status := get().UserStatus; status != types.UserStatusTypeConfirmed {
 		t.Errorf("status after ConfirmSignUp = %s, want CONFIRMED", status)
 	}
+
+	// A user is confirmed once.
+	assertAPIErrorCode(t, confirm("000000"), "NotAuthorizedException")
 
 	_, err = signInCognitoUser(ctx, client, clientID, "bob", "Wrong-passw0rd")
 	assertAPIErrorCode(t, err, "NotAuthorizedException")
