@@ -27,8 +27,12 @@ func newKinesisCmd() *cobra.Command {
 		newKinesisCreateStreamCmd(),
 		newKinesisDecreaseStreamRetentionPeriodCmd(),
 		newKinesisDeleteStreamCmd(),
+		newKinesisDescribeAccountSettingsCmd(),
+		newKinesisDescribeLimitsCmd(),
 		newKinesisDescribeStreamCmd(),
 		newKinesisDescribeStreamSummaryCmd(),
+		newKinesisDisableEnhancedMonitoringCmd(),
+		newKinesisEnableEnhancedMonitoringCmd(),
 		newKinesisGetRecordsCmd(),
 		newKinesisGetShardIteratorCmd(),
 		newKinesisIncreaseStreamRetentionPeriodCmd(),
@@ -45,7 +49,11 @@ func newKinesisCmd() *cobra.Command {
 		newKinesisStopStreamEncryptionCmd(),
 		newKinesisTagResourceCmd(),
 		newKinesisUntagResourceCmd(),
+		newKinesisUpdateAccountSettingsCmd(),
+		newKinesisUpdateMaxRecordSizeCmd(),
 		newKinesisUpdateShardCountCmd(),
+		newKinesisUpdateStreamModeCmd(),
+		newKinesisUpdateStreamWarmThroughputCmd(),
 	)
 
 	return cmd
@@ -308,6 +316,72 @@ func newKinesisDeleteStreamCmd() *cobra.Command {
 	return cmd
 }
 
+func newKinesisDescribeAccountSettingsCmd() *cobra.Command {
+
+	cmd := &cobra.Command{
+		Use:   "describe-account-settings",
+		Short: "DescribeAccountSettings",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := kinesis.NewFromConfig(cfg, func(o *kinesis.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &kinesis.DescribeAccountSettingsInput{}
+
+			out, err := client.DescribeAccountSettings(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("describe-account-settings failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	return cmd
+}
+
+func newKinesisDescribeLimitsCmd() *cobra.Command {
+
+	cmd := &cobra.Command{
+		Use:   "describe-limits",
+		Short: "DescribeLimits",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := kinesis.NewFromConfig(cfg, func(o *kinesis.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &kinesis.DescribeLimitsInput{}
+
+			out, err := client.DescribeLimits(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("describe-limits failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	return cmd
+}
+
 func newKinesisDescribeStreamCmd() *cobra.Command {
 	var exclusiveStartShardId string
 	var limit int32
@@ -420,6 +494,128 @@ func newKinesisDescribeStreamSummaryCmd() *cobra.Command {
 			return nil
 		},
 	}
+
+	cmd.Flags().StringVar(&streamARN, "stream-arn", "", "Stream arn")
+
+	cmd.Flags().StringVar(&streamId, "stream-id", "", "Stream id")
+
+	cmd.Flags().StringVar(&streamName, "stream-name", "", "Stream name")
+
+	return cmd
+}
+
+func newKinesisDisableEnhancedMonitoringCmd() *cobra.Command {
+	var shardLevelMetrics []string
+	var streamARN string
+	var streamId string
+	var streamName string
+
+	cmd := &cobra.Command{
+		Use:   "disable-enhanced-monitoring",
+		Short: "DisableEnhancedMonitoring",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := kinesis.NewFromConfig(cfg, func(o *kinesis.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &kinesis.DisableEnhancedMonitoringInput{}
+
+			for _, s := range shardLevelMetrics {
+				input.ShardLevelMetrics = append(input.ShardLevelMetrics, types.MetricsName(s))
+			}
+
+			if cmd.Flags().Changed("stream-arn") {
+				input.StreamARN = aws.String(streamARN)
+			}
+
+			if cmd.Flags().Changed("stream-id") {
+				input.StreamId = aws.String(streamId)
+			}
+
+			if cmd.Flags().Changed("stream-name") {
+				input.StreamName = aws.String(streamName)
+			}
+
+			out, err := client.DisableEnhancedMonitoring(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("disable-enhanced-monitoring failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringArrayVar(&shardLevelMetrics, "shard-level-metrics", nil, "Shard level metrics")
+
+	cmd.Flags().StringVar(&streamARN, "stream-arn", "", "Stream arn")
+
+	cmd.Flags().StringVar(&streamId, "stream-id", "", "Stream id")
+
+	cmd.Flags().StringVar(&streamName, "stream-name", "", "Stream name")
+
+	return cmd
+}
+
+func newKinesisEnableEnhancedMonitoringCmd() *cobra.Command {
+	var shardLevelMetrics []string
+	var streamARN string
+	var streamId string
+	var streamName string
+
+	cmd := &cobra.Command{
+		Use:   "enable-enhanced-monitoring",
+		Short: "EnableEnhancedMonitoring",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := kinesis.NewFromConfig(cfg, func(o *kinesis.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &kinesis.EnableEnhancedMonitoringInput{}
+
+			for _, s := range shardLevelMetrics {
+				input.ShardLevelMetrics = append(input.ShardLevelMetrics, types.MetricsName(s))
+			}
+
+			if cmd.Flags().Changed("stream-arn") {
+				input.StreamARN = aws.String(streamARN)
+			}
+
+			if cmd.Flags().Changed("stream-id") {
+				input.StreamId = aws.String(streamId)
+			}
+
+			if cmd.Flags().Changed("stream-name") {
+				input.StreamName = aws.String(streamName)
+			}
+
+			out, err := client.EnableEnhancedMonitoring(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("enable-enhanced-monitoring failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringArrayVar(&shardLevelMetrics, "shard-level-metrics", nil, "Shard level metrics")
 
 	cmd.Flags().StringVar(&streamARN, "stream-arn", "", "Stream arn")
 
@@ -1464,6 +1660,100 @@ func newKinesisUntagResourceCmd() *cobra.Command {
 	return cmd
 }
 
+func newKinesisUpdateAccountSettingsCmd() *cobra.Command {
+	var minimumThroughputBillingCommitment string
+
+	cmd := &cobra.Command{
+		Use:   "update-account-settings",
+		Short: "UpdateAccountSettings",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := kinesis.NewFromConfig(cfg, func(o *kinesis.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &kinesis.UpdateAccountSettingsInput{}
+
+			if minimumThroughputBillingCommitment != "" {
+				var val types.MinimumThroughputBillingCommitmentInput
+				if err := cligen.SetFieldsFromKV(reflect.ValueOf(&val).Elem(), minimumThroughputBillingCommitment); err != nil {
+					return fmt.Errorf("update-account-settings: parse --minimum-throughput-billing-commitment: %w", err)
+				}
+				input.MinimumThroughputBillingCommitment = &val
+			}
+
+			out, err := client.UpdateAccountSettings(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("update-account-settings failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&minimumThroughputBillingCommitment, "minimum-throughput-billing-commitment", "", "Minimum throughput billing commitment (key=value,key2=value2)")
+
+	return cmd
+}
+
+func newKinesisUpdateMaxRecordSizeCmd() *cobra.Command {
+	var maxRecordSizeInKiB int32
+	var streamARN string
+	var streamId string
+
+	cmd := &cobra.Command{
+		Use:   "update-max-record-size",
+		Short: "UpdateMaxRecordSize",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := kinesis.NewFromConfig(cfg, func(o *kinesis.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &kinesis.UpdateMaxRecordSizeInput{}
+
+			if cmd.Flags().Changed("max-record-size-in-ki-b") {
+				input.MaxRecordSizeInKiB = aws.Int32(maxRecordSizeInKiB)
+			}
+
+			if cmd.Flags().Changed("stream-arn") {
+				input.StreamARN = aws.String(streamARN)
+			}
+
+			if cmd.Flags().Changed("stream-id") {
+				input.StreamId = aws.String(streamId)
+			}
+
+			_, err = client.UpdateMaxRecordSize(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("update-max-record-size failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().Int32Var(&maxRecordSizeInKiB, "max-record-size-in-ki-b", 0, "Max record size in ki b")
+
+	cmd.Flags().StringVar(&streamARN, "stream-arn", "", "Stream arn")
+
+	cmd.Flags().StringVar(&streamId, "stream-id", "", "Stream id")
+
+	return cmd
+}
+
 func newKinesisUpdateShardCountCmd() *cobra.Command {
 	var scalingType string
 	var targetShardCount int32
@@ -1522,6 +1812,128 @@ func newKinesisUpdateShardCountCmd() *cobra.Command {
 	cmd.Flags().StringVar(&scalingType, "scaling-type", "", "Scaling type")
 
 	cmd.Flags().Int32Var(&targetShardCount, "target-shard-count", 0, "Target shard count")
+
+	cmd.Flags().StringVar(&streamARN, "stream-arn", "", "Stream arn")
+
+	cmd.Flags().StringVar(&streamId, "stream-id", "", "Stream id")
+
+	cmd.Flags().StringVar(&streamName, "stream-name", "", "Stream name")
+
+	return cmd
+}
+
+func newKinesisUpdateStreamModeCmd() *cobra.Command {
+	var streamARN string
+	var streamModeDetails string
+	var streamId string
+	var warmThroughputMiBps int32
+
+	cmd := &cobra.Command{
+		Use:   "update-stream-mode",
+		Short: "UpdateStreamMode",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := kinesis.NewFromConfig(cfg, func(o *kinesis.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &kinesis.UpdateStreamModeInput{}
+
+			if cmd.Flags().Changed("stream-arn") {
+				input.StreamARN = aws.String(streamARN)
+			}
+
+			if streamModeDetails != "" {
+				var val types.StreamModeDetails
+				if err := cligen.SetFieldsFromKV(reflect.ValueOf(&val).Elem(), streamModeDetails); err != nil {
+					return fmt.Errorf("update-stream-mode: parse --stream-mode-details: %w", err)
+				}
+				input.StreamModeDetails = &val
+			}
+
+			if cmd.Flags().Changed("stream-id") {
+				input.StreamId = aws.String(streamId)
+			}
+
+			if cmd.Flags().Changed("warm-throughput-mi-bps") {
+				input.WarmThroughputMiBps = aws.Int32(warmThroughputMiBps)
+			}
+
+			_, err = client.UpdateStreamMode(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("update-stream-mode failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&streamARN, "stream-arn", "", "Stream arn")
+
+	cmd.Flags().StringVar(&streamModeDetails, "stream-mode-details", "", "Stream mode details (key=value,key2=value2)")
+
+	cmd.Flags().StringVar(&streamId, "stream-id", "", "Stream id")
+
+	cmd.Flags().Int32Var(&warmThroughputMiBps, "warm-throughput-mi-bps", 0, "Warm throughput mi bps")
+
+	return cmd
+}
+
+func newKinesisUpdateStreamWarmThroughputCmd() *cobra.Command {
+	var warmThroughputMiBps int32
+	var streamARN string
+	var streamId string
+	var streamName string
+
+	cmd := &cobra.Command{
+		Use:   "update-stream-warm-throughput",
+		Short: "UpdateStreamWarmThroughput",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := kinesis.NewFromConfig(cfg, func(o *kinesis.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &kinesis.UpdateStreamWarmThroughputInput{}
+
+			if cmd.Flags().Changed("warm-throughput-mi-bps") {
+				input.WarmThroughputMiBps = aws.Int32(warmThroughputMiBps)
+			}
+
+			if cmd.Flags().Changed("stream-arn") {
+				input.StreamARN = aws.String(streamARN)
+			}
+
+			if cmd.Flags().Changed("stream-id") {
+				input.StreamId = aws.String(streamId)
+			}
+
+			if cmd.Flags().Changed("stream-name") {
+				input.StreamName = aws.String(streamName)
+			}
+
+			out, err := client.UpdateStreamWarmThroughput(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("update-stream-warm-throughput failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().Int32Var(&warmThroughputMiBps, "warm-throughput-mi-bps", 0, "Warm throughput mi bps")
 
 	cmd.Flags().StringVar(&streamARN, "stream-arn", "", "Stream arn")
 

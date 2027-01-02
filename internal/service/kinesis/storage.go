@@ -79,6 +79,15 @@ type Storage interface {
 	StreamTags(ctx context.Context, streamName string) (map[string]string, error)
 	StartStreamEncryption(ctx context.Context, streamName, keyID string) error
 	StopStreamEncryption(ctx context.Context, streamName string) error
+	UpdateStreamMode(ctx context.Context, streamName, mode string, warm *int32) error
+	UpdateMaxRecordSize(ctx context.Context, streamName string, kib int32) error
+	UpdateStreamWarmThroughput(ctx context.Context, streamName string, mibps int32) error
+	UpdateEnhancedMonitoring(ctx context.Context, streamName string, metrics []string, enable bool) ([]string, []string, error)
+
+	// Settings and limits of the account.
+	Limits(ctx context.Context) (*DescribeLimitsResponse, error)
+	AccountSettings(ctx context.Context) (*AccountSettingsResponse, error)
+	UpdateAccountSettings(ctx context.Context, status string) (*AccountSettingsResponse, error)
 
 	// Record operations.
 	PutRecord(ctx context.Context, streamName string, data []byte, partitionKey string, explicitHashKey string) (string, string, error)
@@ -115,7 +124,8 @@ type MemoryStorage struct {
 	Format          int    `json:"format"`
 	// LegacySequence is the last counter issued before the current sequence
 	// number format, up to which consumers may hold numbers of the old one.
-	LegacySequence uint64 `json:"legacySequence,omitempty"`
+	LegacySequence uint64      `json:"legacySequence,omitempty"`
+	Commitment     *commitment `json:"commitment,omitempty"`
 	dataDir        string
 }
 
@@ -179,7 +189,7 @@ func (s *MemoryStorage) UnmarshalJSON(data []byte) error {
 	type Alias MemoryStorage
 
 	aux := &struct{ *Alias }{Alias: (*Alias)(s)}
-	s.Format, s.LegacySequence = 0, 0
+	s.Format, s.LegacySequence, s.Commitment = 0, 0, nil
 
 	if err := json.Unmarshal(data, aux); err != nil {
 		return fmt.Errorf("failed to unmarshal: %w", err)
@@ -348,7 +358,7 @@ func checkCreateStreamRanges(req *CreateStreamRequest) error {
 	case size != nil && (*size < defaultMaxRecordSizeKiB || *size > maxMaxRecordSizeKiB):
 		message = "Invalid MaxRecordSizeInKiB"
 	case warm != nil && *warm < 0:
-		message = "Invalid WarmThroughputMiBps"
+		message = msgInvalidWarm
 	case strategy != "" && strategy != distributionAuto && strategy != distributionUserPartitionKey:
 		message = "Invalid RecordDistributionStrategy"
 	default:

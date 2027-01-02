@@ -15,8 +15,12 @@ func (s *Service) actionHandlers() map[string]http.HandlerFunc {
 		"CreateStream":                  s.CreateStream,
 		"DecreaseStreamRetentionPeriod": s.DecreaseStreamRetentionPeriod,
 		"DeleteStream":                  s.DeleteStream,
+		"DescribeAccountSettings":       s.DescribeAccountSettings,
+		"DescribeLimits":                s.DescribeLimits,
 		"DescribeStream":                s.DescribeStream,
 		"DescribeStreamSummary":         s.DescribeStreamSummary,
+		"DisableEnhancedMonitoring":     s.DisableEnhancedMonitoring,
+		"EnableEnhancedMonitoring":      s.EnableEnhancedMonitoring,
 		"GetRecords":                    s.GetRecords,
 		"GetShardIterator":              s.GetShardIterator,
 		"IncreaseStreamRetentionPeriod": s.IncreaseStreamRetentionPeriod,
@@ -33,7 +37,11 @@ func (s *Service) actionHandlers() map[string]http.HandlerFunc {
 		"StopStreamEncryption":          s.StopStreamEncryption,
 		"TagResource":                   s.TagResource,
 		"UntagResource":                 s.UntagResource,
+		"UpdateAccountSettings":         s.UpdateAccountSettings,
+		"UpdateMaxRecordSize":           s.UpdateMaxRecordSize,
 		"UpdateShardCount":              s.UpdateShardCount,
+		"UpdateStreamMode":              s.UpdateStreamMode,
+		"UpdateStreamWarmThroughput":    s.UpdateStreamWarmThroughput,
 	}
 }
 
