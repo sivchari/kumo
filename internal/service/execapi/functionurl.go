@@ -23,8 +23,9 @@ import (
 // for a function URL and the response mapping it applies. See
 // https://docs.aws.amazon.com/lambda/latest/dg/urls-invocation.html
 const (
-	functionURLRouteKey    = "$default"
-	functionURLTimeLayout  = "02/Jan/2006:15:04:05 -0700"
+	functionURLRouteKey = "$default"
+	// payload2TimeLayout is how payload 2.0 writes requestContext.time.
+	payload2TimeLayout     = "02/Jan/2006:15:04:05 -0700"
 	functionURLContentJSON = "application/json"
 	msgInternalServerError = "Internal Server Error"
 
@@ -133,7 +134,7 @@ func buildFunctionURLEvent(r *http.Request, body []byte, req *FunctionURLRequest
 	host := strings.ToLower(r.Host)
 	sourceIP := remoteIP(r.RemoteAddr)
 	proto, port := forwardedProtoAndPort(r)
-	headers, cookies := functionURLHeaders(r.Header, host, sourceIP, proto, port)
+	headers, cookies := payload2Headers(r.Header, host, sourceIP, proto, port)
 
 	event := functionURLEvent{
 		Version:               "2.0",
@@ -159,7 +160,7 @@ func buildFunctionURLEvent(r *http.Request, body []byte, req *FunctionURLRequest
 			RequestID: uuid.New().String(),
 			RouteKey:  functionURLRouteKey,
 			Stage:     functionURLRouteKey,
-			Time:      now.UTC().Format(functionURLTimeLayout),
+			Time:      now.UTC().Format(payload2TimeLayout),
 			TimeEpoch: now.UnixMilli(),
 		},
 	}
@@ -174,11 +175,11 @@ func buildFunctionURLEvent(r *http.Request, body []byte, req *FunctionURLRequest
 	return data, nil
 }
 
-// functionURLHeaders lower-cases the request headers, joins repeated values
+// payload2Headers lower-cases the request headers, joins repeated values
 // with commas, moves cookies into their own list, adds host and overwrites the
 // x-forwarded-* headers with values derived from the connection so clients
 // cannot spoof them.
-func functionURLHeaders(header http.Header, host, sourceIP, proto, port string) (map[string]string, []string) {
+func payload2Headers(header http.Header, host, sourceIP, proto, port string) (map[string]string, []string) {
 	headers := make(map[string]string, len(header)+4)
 
 	var cookies []string

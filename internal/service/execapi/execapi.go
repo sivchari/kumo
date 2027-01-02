@@ -217,6 +217,7 @@ type proxyResponseEnvelope struct {
 	MultiValueHeaders map[string][]string `json:"multiValueHeaders"`
 	Body              string              `json:"body"`
 	IsBase64Encoded   bool                `json:"isBase64Encoded"`
+	Cookies           []string            `json:"cookies"` // payload 2.0 only
 }
 
 // writeProxyResponse unwraps the Lambda proxy response envelope and writes it.
@@ -263,6 +264,12 @@ func writeProxyResponse(w http.ResponseWriter, respBody []byte, v2 bool) {
 	for k, vs := range env.MultiValueHeaders {
 		for _, v := range vs {
 			w.Header().Add(k, v)
+		}
+	}
+
+	if v2 {
+		for _, cookie := range env.Cookies {
+			w.Header().Add("Set-Cookie", cookie)
 		}
 	}
 

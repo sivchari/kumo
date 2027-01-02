@@ -8,9 +8,12 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/netip"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/apigatewayv2"
@@ -85,12 +88,93 @@ func TestExecuteAPIV2_LambdaProxy(t *testing.T) {
 	// Headers name the client and the server's port.
 	delete(event, "headers")
 
-	golden.New(t, golden.WithIgnoreFields("requestId", "apiId", "sourceIp")).Assert(t.Name()+"_event", event)
+	golden.New(t, golden.WithIgnoreFields(
+		"requestId", "apiId", "sourceIp", "time", "timeEpoch", "domainName", "domainPrefix",
+	)).Assert(t.Name()+"_event", event)
 
 	// A 2.0 response without a statusCode is the body of a 200.
 	if status, body := callStage(t, http.MethodGet, *apiID, "dev", "/plain"); status != http.StatusOK ||
 		body != `{"greeting":"hi"}` {
 		t.Errorf("plain response = %d %q", status, body)
+	}
+}
+
+// How payload 2.0 carries what differs from the request as sent: header names,
+// repeated values, cookies, a body that is not text, and who called when.
+// https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-develop-integrations-lambda.html
+func TestExecuteAPIV2_PayloadFormat2(t *testing.T) {
+	client := executeAPIV2Client(t)
+	fn := lambdaBackend(t, "executeapi-v2-format", func(w http.ResponseWriter, r *http.Request) {
+		event, _ := io.ReadAll(r.Body)
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"statusCode": 200, "cookies": []string{"c=3", "d=4"}, "body": string(event),
+		})
+	})
+	apiID := createHTTPAPI(t, client, "executeapi-v2-format")
+	httpRoute(t, client, &apigatewayv2.CreateRouteInput{
+		ApiId: apiID, RouteKey: aws.String("$default"), Target: aws.String(httpIntegration(t, client, apiID, fn)),
+	})
+	httpStage(t, client, apiID, "$default", nil)
+
+	const binary = "\xff\x00kumo"
+
+	resp, body := invokeAPI(t, http.MethodPost, *apiID, "/x?tag=a&tag=b", binary, http.Header{
+		"X-Multi": {"1", "2"}, "Cookie": {"a=1; b=2"}, "User-Agent": {"kumo-test"},
+	})
+
+	if cookies := resp.Header.Values("Set-Cookie"); !slices.Equal(cookies, []string{"c=3", "d=4"}) {
+		t.Errorf("Set-Cookie = %q, want the cookies of the response", cookies)
+	}
+
+	var event struct {
+		Cookies               []string          `json:"cookies"`
+		Headers               map[string]string `json:"headers"`
+		QueryStringParameters map[string]string `json:"queryStringParameters"`
+		Body                  string            `json:"body"`
+		IsBase64Encoded       bool              `json:"isBase64Encoded"`
+		RequestContext        struct {
+			AccountID    string `json:"accountId"`
+			DomainName   string `json:"domainName"`
+			DomainPrefix string `json:"domainPrefix"`
+			Time         string `json:"time"`
+			TimeEpoch    int64  `json:"timeEpoch"`
+			HTTP         struct {
+				SourceIP  string `json:"sourceIp"`
+				UserAgent string `json:"userAgent"`
+			} `json:"http"`
+		} `json:"requestContext"`
+	}
+	if err := json.Unmarshal([]byte(body), &event); err != nil {
+		t.Fatalf("decode event (%d %q): %v", resp.StatusCode, body, err)
+	}
+
+	host := *apiID + ".execute-api.localhost"
+	for name, want := range map[string]string{"x-multi": "1,2", "host": host, "cookie": "", "X-Multi": ""} {
+		if got := event.Headers[name]; got != want {
+			t.Errorf("headers[%q] = %q, want %q", name, got, want)
+		}
+	}
+
+	if !slices.Equal(event.Cookies, []string{"a=1", "b=2"}) || event.QueryStringParameters["tag"] != "a,b" {
+		t.Errorf("cookies = %q, tag = %q", event.Cookies, event.QueryStringParameters["tag"])
+	}
+
+	if !event.IsBase64Encoded || event.Body != base64.StdEncoding.EncodeToString([]byte(binary)) {
+		t.Errorf("body = %q, isBase64Encoded = %t", event.Body, event.IsBase64Encoded)
+	}
+
+	context := event.RequestContext
+	if context.AccountID != "000000000000" || context.DomainName != host || context.DomainPrefix != *apiID {
+		t.Errorf("requestContext = %+v", context)
+	}
+
+	if _, err := netip.ParseAddr(context.HTTP.SourceIP); err != nil || context.HTTP.UserAgent != "kumo-test" {
+		t.Errorf("http = %+v, want an address without a port and the user agent", context.HTTP)
+	}
+
+	at := time.UnixMilli(context.TimeEpoch)
+	if age := time.Since(at); age < 0 || age > time.Minute || context.Time != at.UTC().Format("02/Jan/2006:15:04:05 -0700") {
+		t.Errorf("time = %q, timeEpoch = %d", context.Time, context.TimeEpoch)
 	}
 }
 
