@@ -93,9 +93,11 @@ func changeAmplify(t *testing.T) {
 func changeAPIGateway(t *testing.T) {
 	t.Helper()
 
-	// A resource without methods is saved without their map.
+	// A resource without methods is saved without their map. b has a method, as
+	// an API has to for a deployment, and no map of deployments or stages.
 	s := restore(t, apigateway.NewMemoryStorage(),
-		`{"restApis":{"a":{"api":{},"resources":{"r":{"id":"r","path":"/"}}},"b":{"api":{}}}}`)
+		`{"restApis":{"a":{"api":{},"resources":{"r":{"id":"r","path":"/"}}},"b":{"api":{},`+
+			`"resources":{"r":{"id":"r","path":"/","resourceMethods":{"GET":{"methodIntegration":{"type":"MOCK"}}}}}}}}`)
 
 	_, err := s.PutMethod(t.Context(), "a", "r", "GET", &apigateway.PutMethodRequest{})
 	must(t, err)

@@ -23,6 +23,7 @@ const (
 	errStageNotFound      = "NotFoundException"
 	errAuthorizerNotFound = "NotFoundException"
 	errBadRequest         = "BadRequestException"
+	errConflict           = "ConflictException"
 
 	msgInvalidRestAPIID    = "Invalid REST API identifier specified"
 	msgInvalidResourceID   = "Invalid resource identifier specified"
@@ -320,6 +321,10 @@ func (s *MemoryStorage) CreateResource(_ context.Context, restAPIID, parentID, p
 		return nil, &ServiceError{Code: errResourceNotFound, Message: msgInvalidResourceID}
 	}
 
+	if err := data.checkPathPart(parentID, pathPart); err != nil {
+		return nil, err
+	}
+
 	id := generateID()
 	path := buildPath(parent.Path, pathPart)
 
@@ -394,7 +399,7 @@ func (s *MemoryStorage) DeleteResource(_ context.Context, restAPIID, resourceID 
 		return &ServiceError{Code: errBadRequest, Message: "Cannot delete root resource"}
 	}
 
-	delete(data.Resources, resourceID)
+	data.removeResource(resourceID)
 
 	s.saveLocked()
 
@@ -414,6 +419,10 @@ func (s *MemoryStorage) PutMethod(_ context.Context, restAPIID, resourceID, http
 	resource, exists := data.Resources[resourceID]
 	if !exists {
 		return nil, &ServiceError{Code: errResourceNotFound, Message: msgInvalidResourceID}
+	}
+
+	if err := data.checkMethod(resource, httpMethod, req); err != nil {
+		return nil, err
 	}
 
 	method := Method{
@@ -503,6 +512,10 @@ func (s *MemoryStorage) PutIntegration(_ context.Context, restAPIID, resourceID,
 		return nil, &ServiceError{Code: errMethodNotFound, Message: msgInvalidMethodID}
 	}
 
+	if err := checkIntegration(req); err != nil {
+		return nil, err
+	}
+
 	integration := &Integration{
 		Type:                req.Type,
 		HTTPMethod:          req.HTTPMethod,
@@ -561,6 +574,16 @@ func (s *MemoryStorage) CreateDeployment(_ context.Context, restAPIID string, re
 	data, exists := s.RestAPIs[restAPIID]
 	if !exists {
 		return nil, &ServiceError{Code: errRestAPINotFound, Message: msgInvalidRestAPIID}
+	}
+
+	if err := data.checkDeployable(); err != nil {
+		return nil, err
+	}
+
+	if req.StageName != "" {
+		if err := checkStageName(req.StageName); err != nil {
+			return nil, err
+		}
 	}
 
 	id := generateID()
@@ -657,6 +680,15 @@ func (s *MemoryStorage) DeleteDeployment(_ context.Context, restAPIID, deploymen
 		return &ServiceError{Code: errDeploymentNotFound, Message: msgInvalidDeploymentID}
 	}
 
+	for _, stage := range data.Stages {
+		if stage.DeploymentID == deploymentID {
+			return &ServiceError{
+				Code:    errBadRequest,
+				Message: "Active stages pointing to this deployment must be moved or deleted",
+			}
+		}
+	}
+
 	delete(data.Deployments, deploymentID)
 
 	s.saveLocked()
@@ -676,6 +708,14 @@ func (s *MemoryStorage) CreateStage(_ context.Context, restAPIID string, req *Cr
 
 	if _, exists := data.Deployments[req.DeploymentID]; !exists {
 		return nil, &ServiceError{Code: errDeploymentNotFound, Message: msgInvalidDeploymentID}
+	}
+
+	if err := checkStageName(req.StageName); err != nil {
+		return nil, err
+	}
+
+	if _, exists := data.Stages[req.StageName]; exists {
+		return nil, &ServiceError{Code: errConflict, Message: "Stage already exists"}
 	}
 
 	now := time.Now()

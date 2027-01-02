@@ -415,7 +415,7 @@ func newAPIGatewayGetMethodCmd() *cobra.Command {
 }
 
 func newAPIGatewayPutIntegrationCmd() *cobra.Command {
-	var restAPIID, resourceID, httpMethod, integrationType, uri string
+	var restAPIID, resourceID, httpMethod, integrationType, uri, integrationHTTPMethod string
 
 	cmd := &cobra.Command{
 		Use:   "put-integration",
@@ -441,6 +441,10 @@ func newAPIGatewayPutIntegrationCmd() *cobra.Command {
 				input.Uri = aws.String(uri)
 			}
 
+			if integrationHTTPMethod != "" {
+				input.IntegrationHttpMethod = aws.String(integrationHTTPMethod)
+			}
+
 			out, err := client.PutIntegration(cmd.Context(), input)
 			if err != nil {
 				return fmt.Errorf("put-integration failed: %w", err)
@@ -459,6 +463,8 @@ func newAPIGatewayPutIntegrationCmd() *cobra.Command {
 	cmd.Flags().StringVar(&httpMethod, "http-method", "", "HTTP method")
 	cmd.Flags().StringVar(&integrationType, "type", "", "Integration type (HTTP, AWS, MOCK, etc.)")
 	cmd.Flags().StringVar(&uri, "uri", "", "Integration URI")
+	cmd.Flags().StringVar(&integrationHTTPMethod, "integration-http-method", "",
+		"HTTP method the integration calls its backend with")
 
 	return cmd
 }
