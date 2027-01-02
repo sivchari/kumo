@@ -4,20 +4,26 @@
   "ConnectionType": "",
   "ContentHandlingStrategy": "",
   "CredentialsArn": null,
-  "Description": null,
-  "IntegrationId": "918820a7-4",
+  "Description": "updated",
+  "IntegrationId": "f2110892-3",
   "IntegrationMethod": "GET",
   "IntegrationResponseSelectionExpression": null,
   "IntegrationSubtype": null,
   "IntegrationType": "HTTP_PROXY",
-  "IntegrationUri": "https://example.com",
+  "IntegrationUri": "http://localhost:9/first",
   "PassthroughBehavior": "",
   "PayloadFormatVersion": "1.0",
-  "RequestParameters": null,
+  "RequestParameters": {
+    "append:header.a": "b"
+  },
   "RequestTemplates": null,
-  "ResponseParameters": null,
+  "ResponseParameters": {
+    "200": {
+      "overwrite:statuscode": "201"
+    }
+  },
   "TemplateSelectionExpression": null,
-  "TimeoutInMillis": null,
+  "TimeoutInMillis": 1000,
   "TlsConfig": null,
   "ResultMetadata": {}
 }
