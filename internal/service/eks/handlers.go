@@ -1,14 +1,17 @@
 package eks
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 )
 
 // Error codes.
 const (
 	errInvalidParameter    = "InvalidParameterException"
+	errInvalidRequest      = "InvalidRequestException"
 	errResourceNotFound    = "ResourceNotFoundException"
 	errResourceInUse       = "ResourceInUseException"
 	errInternalServerError = "InternalServerError"
@@ -23,23 +26,29 @@ func (s *Service) CreateCluster(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if req.Name == "" {
-		writeError(w, errInvalidParameter, "Cluster name is required", http.StatusBadRequest)
+	if err := checkCreateCluster(&req); err != nil {
+		handleError(w, err)
 
 		return
 	}
 
-	if req.RoleArn == "" {
-		writeError(w, errInvalidParameter, "Role ARN is required", http.StatusBadRequest)
+	if err := s.joinNetwork(r.Context(), &req); err != nil {
+		handleError(w, err)
 
 		return
 	}
 
 	cluster, err := s.storage.CreateCluster(r.Context(), &req)
 	if err != nil {
+		s.deleteSecurityGroup(r.Context(), req.clusterSecurityGroupID)
 		handleError(w, err)
 
 		return
+	}
+
+	// A retried create keeps the group the first one made.
+	if cluster.replayed {
+		s.deleteSecurityGroup(r.Context(), req.clusterSecurityGroupID)
 	}
 
 	writeJSON(w, &CreateClusterResponse{Cluster: cluster})
@@ -47,18 +56,15 @@ func (s *Service) CreateCluster(w http.ResponseWriter, r *http.Request) {
 
 // DeleteCluster handles the DeleteCluster operation.
 func (s *Service) DeleteCluster(w http.ResponseWriter, r *http.Request) {
-	name := r.PathValue("name")
-	if name == "" {
-		writeError(w, errInvalidParameter, "Cluster name is required", http.StatusBadRequest)
-
-		return
-	}
-
-	cluster, err := s.storage.DeleteCluster(r.Context(), name)
+	cluster, err := s.storage.DeleteCluster(r.Context(), r.PathValue("name"))
 	if err != nil {
 		handleError(w, err)
 
 		return
+	}
+
+	if vpc := cluster.ResourcesVpcConfig; vpc != nil {
+		s.deleteSecurityGroup(r.Context(), vpc.ClusterSecurityGroupID)
 	}
 
 	writeJSON(w, &DeleteClusterResponse{Cluster: cluster})
@@ -66,14 +72,7 @@ func (s *Service) DeleteCluster(w http.ResponseWriter, r *http.Request) {
 
 // DescribeCluster handles the DescribeCluster operation.
 func (s *Service) DescribeCluster(w http.ResponseWriter, r *http.Request) {
-	name := r.PathValue("name")
-	if name == "" {
-		writeError(w, errInvalidParameter, "Cluster name is required", http.StatusBadRequest)
-
-		return
-	}
-
-	cluster, err := s.storage.DescribeCluster(r.Context(), name)
+	cluster, err := s.storage.DescribeCluster(r.Context(), r.PathValue("name"))
 	if err != nil {
 		handleError(w, err)
 
@@ -113,13 +112,6 @@ func (s *Service) ListClusters(w http.ResponseWriter, r *http.Request) {
 
 // CreateNodegroup handles the CreateNodegroup operation.
 func (s *Service) CreateNodegroup(w http.ResponseWriter, r *http.Request) {
-	clusterName := r.PathValue("name")
-	if clusterName == "" {
-		writeError(w, errInvalidParameter, "Cluster name is required", http.StatusBadRequest)
-
-		return
-	}
-
 	var req CreateNodegroupRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, errInvalidParameter, "Invalid request body", http.StatusBadRequest)
@@ -127,27 +119,9 @@ func (s *Service) CreateNodegroup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	req.ClusterName = clusterName
+	req.ClusterName = r.PathValue("name")
 
-	if req.NodegroupName == "" {
-		writeError(w, errInvalidParameter, "Nodegroup name is required", http.StatusBadRequest)
-
-		return
-	}
-
-	if req.NodeRole == "" {
-		writeError(w, errInvalidParameter, "Node role is required", http.StatusBadRequest)
-
-		return
-	}
-
-	if len(req.Subnets) == 0 {
-		writeError(w, errInvalidParameter, "Subnets are required", http.StatusBadRequest)
-
-		return
-	}
-
-	nodegroup, err := s.storage.CreateNodegroup(r.Context(), &req)
+	nodegroup, err := s.createNodegroup(r.Context(), &req)
 	if err != nil {
 		handleError(w, err)
 
@@ -157,35 +131,69 @@ func (s *Service) CreateNodegroup(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, &CreateNodegroupResponse{Nodegroup: nodegroup})
 }
 
-// DeleteNodegroup handles the DeleteNodegroup operation.
-func (s *Service) DeleteNodegroup(w http.ResponseWriter, r *http.Request) {
-	clusterName, nodegroupName := r.PathValue("name"), r.PathValue("nodegroupName")
-	if clusterName == "" || nodegroupName == "" {
-		writeError(w, errInvalidParameter, "Cluster name and nodegroup name are required", http.StatusBadRequest)
-
-		return
+// createNodegroup checks the request against the cluster, EC2 and Auto
+// Scaling, stores the node group and creates its nodes.
+func (s *Service) createNodegroup(ctx context.Context, req *CreateNodegroupRequest) (*Nodegroup, error) {
+	if err := checkCreateNodegroup(req); err != nil {
+		return nil, err
 	}
 
-	nodegroup, err := s.storage.DeleteNodegroup(r.Context(), clusterName, nodegroupName)
+	cluster, err := s.storage.DescribeCluster(ctx, req.ClusterName)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read the cluster: %w", err)
+	}
+
+	if req.Version != "" && req.Version != cluster.Version {
+		return nil, invalid("The version of a node group can only be that of its cluster, %s", cluster.Version)
+	}
+
+	if err := s.checkNodeNetwork(ctx, req, cluster); err != nil {
+		return nil, err
+	}
+
+	if err := s.useLaunchTemplate(ctx, req); err != nil {
+		return nil, err
+	}
+
+	if s.compute != nil {
+		req.autoScalingGroup = newGroupName(req.NodegroupName)
+	}
+
+	nodegroup, err := s.storage.CreateNodegroup(ctx, req)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create the node group: %w", err)
+	}
+
+	if nodegroup.replayed || s.compute == nil {
+		return nodegroup, nil
+	}
+
+	if err := s.createNodes(ctx, nodegroup, cluster); err != nil {
+		_, deleteErr := s.storage.DeleteNodegroup(ctx, req.ClusterName, req.NodegroupName)
+
+		return nil, errors.Join(err, deleteErr)
+	}
+
+	return nodegroup, nil
+}
+
+// DeleteNodegroup handles the DeleteNodegroup operation.
+func (s *Service) DeleteNodegroup(w http.ResponseWriter, r *http.Request) {
+	nodegroup, err := s.storage.DeleteNodegroup(r.Context(), r.PathValue("name"), r.PathValue("nodegroupName"))
 	if err != nil {
 		handleError(w, err)
 
 		return
 	}
 
+	s.deleteNodes(r.Context(), nodegroup)
+
 	writeJSON(w, &DeleteNodegroupResponse{Nodegroup: nodegroup})
 }
 
 // DescribeNodegroup handles the DescribeNodegroup operation.
 func (s *Service) DescribeNodegroup(w http.ResponseWriter, r *http.Request) {
-	clusterName, nodegroupName := r.PathValue("name"), r.PathValue("nodegroupName")
-	if clusterName == "" || nodegroupName == "" {
-		writeError(w, errInvalidParameter, "Cluster name and nodegroup name are required", http.StatusBadRequest)
-
-		return
-	}
-
-	nodegroup, err := s.storage.DescribeNodegroup(r.Context(), clusterName, nodegroupName)
+	nodegroup, err := s.storage.DescribeNodegroup(r.Context(), r.PathValue("name"), r.PathValue("nodegroupName"))
 	if err != nil {
 		handleError(w, err)
 
@@ -197,13 +205,6 @@ func (s *Service) DescribeNodegroup(w http.ResponseWriter, r *http.Request) {
 
 // ListNodegroups handles the ListNodegroups operation.
 func (s *Service) ListNodegroups(w http.ResponseWriter, r *http.Request) {
-	clusterName := r.PathValue("name")
-	if clusterName == "" {
-		writeError(w, errInvalidParameter, "Cluster name is required", http.StatusBadRequest)
-
-		return
-	}
-
 	maxResults, err := pageSize(r.URL.Query().Get("maxResults"))
 	if err != nil {
 		handleError(w, err)
@@ -213,7 +214,7 @@ func (s *Service) ListNodegroups(w http.ResponseWriter, r *http.Request) {
 
 	nextToken := r.URL.Query().Get("nextToken")
 
-	nodegroups, next, err := s.storage.ListNodegroups(r.Context(), clusterName, maxResults, nextToken)
+	nodegroups, next, err := s.storage.ListNodegroups(r.Context(), r.PathValue("name"), maxResults, nextToken)
 	if err != nil {
 		handleError(w, err)
 

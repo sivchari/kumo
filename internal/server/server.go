@@ -89,6 +89,7 @@ func wireServices(registry *service.Registry) {
 	wireCloudWatchToSNS(registry)
 	wireRDStoEC2(registry)
 	wireELBv2toEC2(registry)
+	wireEKS(registry)
 	wireEC2toSSM(registry)
 	wireS3ControlToS3(registry)
 	wireDynamoDBToS3(registry)

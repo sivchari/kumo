@@ -1,9 +1,9 @@
 {
-  "AmiType": "AL2_x86_64",
+  "AmiType": "AL2023_x86_64_STANDARD",
   "CapacityType": "ON_DEMAND",
   "ClusterName": "eks-nodegroups",
-  "CreatedAt": "2027-01-02T16:14:05.979Z",
-  "DiskSize": null,
+  "CreatedAt": "2027-01-02T17:01:06.541Z",
+  "DiskSize": 20,
   "Health": {
     "Issues": null
   },
@@ -12,10 +12,10 @@
   ],
   "Labels": null,
   "LaunchTemplate": null,
-  "ModifiedAt": "2027-01-02T16:14:05.979Z",
+  "ModifiedAt": "2027-01-02T17:01:06.541Z",
   "NodeRepairConfig": null,
   "NodeRole": "arn:aws:iam::123456789012:role/eks-node-role",
-  "NodegroupArn": "arn:aws:eks:us-east-1:000000000000:nodegroup/eks-nodegroups/defaults/184150f8",
+  "NodegroupArn": "arn:aws:eks:us-east-1:000000000000:nodegroup/eks-nodegroups/defaults/cffb1f1b",
   "NodegroupName": "defaults",
   "ReleaseVersion": "1.33-20231116",
   "RemoteAccess": null,
@@ -34,7 +34,7 @@
   },
   "Status": "ACTIVE",
   "Subnets": [
-    "subnet-11111111"
+    "subnet-6e4ed4a09a67f53a6"
   ],
   "Tags": null,
   "Taints": null,

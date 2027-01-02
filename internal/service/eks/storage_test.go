@@ -76,7 +76,8 @@ func TestMemoryStorage_Restart(t *testing.T) {
 	check("DeleteCluster")
 
 	// Close writes at once what is only scheduled to be written.
-	if _, err := s.CreateCluster(ctx, &CreateClusterRequest{Name: "last"}); err != nil {
+	last := &CreateClusterRequest{Name: "last", ClientRequestToken: "token"}
+	if _, err := s.CreateCluster(ctx, last); err != nil {
 		t.Fatal(err)
 	}
 
@@ -84,8 +85,51 @@ func TestMemoryStorage_Restart(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := NewMemoryStorage(WithDataDir(dir)).DescribeCluster(ctx, "last"); err != nil {
-		t.Errorf("after Close: %v", err)
+	// A create retried across the restart is still known as a retry.
+	if _, err := NewMemoryStorage(WithDataDir(dir)).CreateCluster(ctx, last); err != nil {
+		t.Errorf("retried after Close: %v", err)
+	}
+}
+
+// What the storage answers is encoded after its lock is released, while other
+// requests change the resource.
+func TestMemoryStorage_AnswersAreCopies(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	s := NewMemoryStorage()
+
+	createdCluster, createErr := s.CreateCluster(ctx, &CreateClusterRequest{Name: "c"})
+	createdNodegroup, nodegroupErr := s.CreateNodegroup(ctx, &CreateNodegroupRequest{ClusterName: "c", NodegroupName: "n"})
+	cluster, describeErr := s.DescribeCluster(ctx, "c")
+	nodegroup, describeNodegroupErr := s.DescribeNodegroup(ctx, "c", "n")
+
+	if err := errors.Join(createErr, nodegroupErr, describeErr, describeNodegroupErr); err != nil {
+		t.Fatal(err)
+	}
+
+	answers := []any{createdCluster, createdNodegroup, cluster, nodegroup}
+	want := answer(answers, nil)
+
+	var (
+		wg  sync.WaitGroup
+		got string
+	)
+
+	// Nothing orders the two, so the race detector reports a shared value.
+	wg.Go(func() { got = answer(answers, nil) })
+	wg.Go(func() {
+		_, nodegroupErr := s.DeleteNodegroup(ctx, "c", "n")
+		_, clusterErr := s.DeleteCluster(ctx, "c")
+
+		if err := errors.Join(nodegroupErr, clusterErr); err != nil {
+			t.Error(err)
+		}
+	})
+	wg.Wait()
+
+	if after := answer(answers, nil); got != want || after != want {
+		t.Errorf("answers changed with the resources:\n%s\nwant\n%s", after, want)
 	}
 }
 

@@ -1,6 +1,11 @@
 package eks
 
-import "time"
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"time"
+)
 
 // EpochTime is a custom type for serializing time.Time to Unix epoch seconds.
 type EpochTime float64
@@ -12,41 +17,49 @@ func NewEpochTime(t time.Time) EpochTime {
 
 // Cluster represents an EKS cluster.
 type Cluster struct {
-	Name                       string                     `json:"name"`
-	Arn                        string                     `json:"arn"`
-	CreatedAt                  *EpochTime                 `json:"createdAt,omitempty"`
-	Version                    string                     `json:"version,omitempty"`
-	Endpoint                   string                     `json:"endpoint,omitempty"`
-	RoleArn                    string                     `json:"roleArn,omitempty"`
-	ResourcesVpcConfig         *VpcConfigResponse         `json:"resourcesVpcConfig,omitempty"`
-	KubernetesNetworkConfig    *KubernetesNetworkConfig   `json:"kubernetesNetworkConfig,omitempty"`
-	Logging                    *Logging                   `json:"logging,omitempty"`
-	Identity                   *Identity                  `json:"identity,omitempty"`
-	Status                     string                     `json:"status"`
-	CertificateAuthority       *Certificate               `json:"certificateAuthority,omitempty"`
-	PlatformVersion            string                     `json:"platformVersion,omitempty"`
-	Tags                       map[string]string          `json:"tags,omitempty"`
-	EncryptionConfig           []EncryptionConfig         `json:"encryptionConfig,omitempty"`
-	ConnectorConfig            *ConnectorConfig           `json:"connectorConfig,omitempty"`
-	Health                     *ClusterHealth             `json:"health,omitempty"`
-	OutpostConfig              *OutpostConfig             `json:"outpostConfig,omitempty"`
-	AccessConfig               *AccessConfigResponse      `json:"accessConfig,omitempty"`
-	UpgradePolicyResponse      *UpgradePolicyResponse     `json:"upgradePolicy,omitempty"`
-	ZonalShiftConfig           *ZonalShiftConfigResponse  `json:"zonalShiftConfig,omitempty"`
-	RemoteNetworkConfig        *RemoteNetworkConfigResult `json:"remoteNetworkConfig,omitempty"`
-	ComputeConfig              *ComputeConfigResponse     `json:"computeConfig,omitempty"`
-	StorageConfig              *StorageConfigResponse     `json:"storageConfig,omitempty"`
-	ClientRequestToken         string                     `json:"-"`
-	BootstrapSelfManagedAddons bool                       `json:"-"`
+	Name                      string                     `json:"name"`
+	Arn                       string                     `json:"arn"`
+	CreatedAt                 *EpochTime                 `json:"createdAt,omitempty"`
+	Version                   string                     `json:"version,omitempty"`
+	Endpoint                  string                     `json:"endpoint,omitempty"`
+	RoleArn                   string                     `json:"roleArn,omitempty"`
+	ResourcesVpcConfig        *VpcConfigResponse         `json:"resourcesVpcConfig,omitempty"`
+	KubernetesNetworkConfig   *KubernetesNetworkConfig   `json:"kubernetesNetworkConfig,omitempty"`
+	Logging                   *Logging                   `json:"logging,omitempty"`
+	Identity                  *Identity                  `json:"identity,omitempty"`
+	Status                    string                     `json:"status"`
+	CertificateAuthority      *Certificate               `json:"certificateAuthority,omitempty"`
+	PlatformVersion           string                     `json:"platformVersion,omitempty"`
+	Tags                      map[string]string          `json:"tags,omitempty"`
+	EncryptionConfig          []EncryptionConfig         `json:"encryptionConfig,omitempty"`
+	Health                    *ClusterHealth             `json:"health,omitempty"`
+	OutpostConfig             *OutpostConfig             `json:"outpostConfig,omitempty"`
+	AccessConfig              *AccessConfig              `json:"accessConfig,omitempty"`
+	UpgradePolicy             *UpgradePolicy             `json:"upgradePolicy,omitempty"`
+	ZonalShiftConfig          *ZonalShiftConfig          `json:"zonalShiftConfig,omitempty"`
+	RemoteNetworkConfig       *RemoteNetworkConfig       `json:"remoteNetworkConfig,omitempty"`
+	ComputeConfig             *ComputeConfig             `json:"computeConfig,omitempty"`
+	StorageConfig             *StorageConfig             `json:"storageConfig,omitempty"`
+	ControlPlaneScalingConfig *ControlPlaneScalingConfig `json:"controlPlaneScalingConfig,omitempty"`
+	DeletionProtection        bool                       `json:"deletionProtection"`
+	// The settings of the Kubernetes components are kept as they were sent:
+	// kumo runs none of them.
+	KubeAPIServerConfig         json.RawMessage `json:"kubeApiServerConfig,omitempty"`
+	KubeControllerManagerConfig json.RawMessage `json:"kubeControllerManagerConfig,omitempty"`
+	KubeSchedulerConfig         json.RawMessage `json:"kubeSchedulerConfig,omitempty"`
+
+	// replayed marks the answer to a retried create.
+	replayed bool
 }
 
 // VpcConfigRequest represents the VPC configuration for a cluster request.
 type VpcConfigRequest struct {
-	SubnetIDs             []string `json:"subnetIds,omitempty"`
-	SecurityGroupIDs      []string `json:"securityGroupIds,omitempty"`
-	EndpointPublicAccess  *bool    `json:"endpointPublicAccess,omitempty"`
-	EndpointPrivateAccess *bool    `json:"endpointPrivateAccess,omitempty"`
-	PublicAccessCidrs     []string `json:"publicAccessCidrs,omitempty"`
+	SubnetIDs              []string `json:"subnetIds,omitempty"`
+	SecurityGroupIDs       []string `json:"securityGroupIds,omitempty"`
+	EndpointPublicAccess   *bool    `json:"endpointPublicAccess,omitempty"`
+	EndpointPrivateAccess  *bool    `json:"endpointPrivateAccess,omitempty"`
+	PublicAccessCidrs      []string `json:"publicAccessCidrs,omitempty"`
+	ControlPlaneEgressMode string   `json:"controlPlaneEgressMode,omitempty"`
 }
 
 // VpcConfigResponse represents the VPC configuration for a cluster response.
@@ -58,13 +71,15 @@ type VpcConfigResponse struct {
 	EndpointPublicAccess   bool     `json:"endpointPublicAccess"`
 	EndpointPrivateAccess  bool     `json:"endpointPrivateAccess"`
 	PublicAccessCidrs      []string `json:"publicAccessCidrs,omitempty"`
+	ControlPlaneEgressMode string   `json:"controlPlaneEgressMode,omitempty"`
 }
 
 // KubernetesNetworkConfig represents the Kubernetes network configuration.
 type KubernetesNetworkConfig struct {
-	ServiceIpv4Cidr string `json:"serviceIpv4Cidr,omitempty"`
-	ServiceIpv6Cidr string `json:"serviceIpv6Cidr,omitempty"`
-	IPFamily        string `json:"ipFamily,omitempty"`
+	ServiceIpv4Cidr      string          `json:"serviceIpv4Cidr,omitempty"`
+	ServiceIpv6Cidr      string          `json:"serviceIpv6Cidr,omitempty"`
+	IPFamily             string          `json:"ipFamily,omitempty"`
+	ElasticLoadBalancing json.RawMessage `json:"elasticLoadBalancing,omitempty"`
 }
 
 // Logging represents the cluster logging configuration.
@@ -104,75 +119,87 @@ type Provider struct {
 	KeyArn string `json:"keyArn,omitempty"`
 }
 
-// ConnectorConfig represents the connector configuration.
-type ConnectorConfig struct {
-	ActivationID     string `json:"activationId,omitempty"`
-	ActivationCode   string `json:"activationCode,omitempty"`
-	ActivationExpiry string `json:"activationExpiry,omitempty"`
-	Provider         string `json:"provider,omitempty"`
-	RoleArn          string `json:"roleArn,omitempty"`
-}
-
 // ClusterHealth represents the cluster health status.
 type ClusterHealth struct {
-	Issues []ClusterIssue `json:"issues,omitempty"`
-}
-
-// ClusterIssue represents a cluster issue.
-type ClusterIssue struct {
-	Code        string   `json:"code,omitempty"`
-	Message     string   `json:"message,omitempty"`
-	ResourceIDs []string `json:"resourceIds,omitempty"`
+	Issues []Issue `json:"issues,omitempty"`
 }
 
 // OutpostConfig represents the outpost configuration.
 type OutpostConfig struct {
-	OutpostArns              []string `json:"outpostArns,omitempty"`
-	ControlPlaneInstanceType string   `json:"controlPlaneInstanceType,omitempty"`
-	ControlPlanePlacement    *string  `json:"controlPlanePlacement,omitempty"`
+	OutpostArns              []string               `json:"outpostArns,omitempty"`
+	ControlPlaneInstanceType string                 `json:"controlPlaneInstanceType,omitempty"`
+	ControlPlanePlacement    *ControlPlanePlacement `json:"controlPlanePlacement,omitempty"`
+	EtcdInstanceType         string                 `json:"etcdInstanceType,omitempty"`
+	EtcdPlacement            *EtcdPlacement         `json:"etcdPlacement,omitempty"`
 }
 
-// AccessConfigResponse represents the access configuration response.
-type AccessConfigResponse struct {
+// ControlPlanePlacement represents where Outposts control planes are placed.
+type ControlPlanePlacement struct {
+	GroupName   string `json:"groupName,omitempty"`
+	SpreadLevel string `json:"spreadLevel,omitempty"`
+}
+
+// UnmarshalJSON also reads a bare string as the group name, which is how
+// earlier snapshots hold the placement.
+func (p *ControlPlanePlacement) UnmarshalJSON(data []byte) error {
+	if bytes.HasPrefix(data, []byte(`"`)) {
+		if err := json.Unmarshal(data, &p.GroupName); err != nil {
+			return fmt.Errorf("failed to unmarshal the placement group name: %w", err)
+		}
+
+		return nil
+	}
+
+	type plain ControlPlanePlacement
+
+	if err := json.Unmarshal(data, (*plain)(p)); err != nil {
+		return fmt.Errorf("failed to unmarshal the placement: %w", err)
+	}
+
+	return nil
+}
+
+// EtcdPlacement represents where Outposts etcd instances are placed.
+type EtcdPlacement struct {
+	SpreadLevel string `json:"spreadLevel,omitempty"`
+}
+
+// AccessConfig represents the access configuration of a cluster.
+type AccessConfig struct {
 	BootstrapClusterCreatorAdminPermissions *bool  `json:"bootstrapClusterCreatorAdminPermissions,omitempty"`
 	AuthenticationMode                      string `json:"authenticationMode,omitempty"`
 }
 
-// UpgradePolicyResponse represents the upgrade policy response.
-type UpgradePolicyResponse struct {
+// UpgradePolicy represents the upgrade policy of a cluster.
+type UpgradePolicy struct {
 	SupportType string `json:"supportType,omitempty"`
 }
 
-// ZonalShiftConfigResponse represents the zonal shift configuration response.
-type ZonalShiftConfigResponse struct {
+// ZonalShiftConfig represents the zonal shift configuration.
+type ZonalShiftConfig struct {
 	Enabled *bool `json:"enabled,omitempty"`
 }
 
-// RemoteNetworkConfigResult represents the remote network configuration result.
-type RemoteNetworkConfigResult struct {
-	RemoteNodeNetworks []RemoteNodeNetwork `json:"remoteNodeNetworks,omitempty"`
-	RemotePodNetworks  []RemotePodNetwork  `json:"remotePodNetworks,omitempty"`
+// RemoteNetworkConfig represents the networks of hybrid nodes.
+type RemoteNetworkConfig struct {
+	RemoteNodeNetworks []RemoteNetwork `json:"remoteNodeNetworks,omitempty"`
+	RemotePodNetworks  []RemoteNetwork `json:"remotePodNetworks,omitempty"`
 }
 
-// RemoteNodeNetwork represents a remote node network.
-type RemoteNodeNetwork struct {
+// RemoteNetwork represents one remote node or pod network.
+type RemoteNetwork struct {
 	Cidrs []string `json:"cidrs,omitempty"`
 }
 
-// RemotePodNetwork represents a remote pod network.
-type RemotePodNetwork struct {
-	Cidrs []string `json:"cidrs,omitempty"`
-}
-
-// ComputeConfigResponse represents the compute configuration response.
-type ComputeConfigResponse struct {
+// ComputeConfig represents the compute configuration of EKS Auto Mode.
+type ComputeConfig struct {
 	Enabled     *bool    `json:"enabled,omitempty"`
 	NodePools   []string `json:"nodePools,omitempty"`
 	NodeRoleArn string   `json:"nodeRoleArn,omitempty"`
 }
 
-// StorageConfigResponse represents the storage configuration response.
-type StorageConfigResponse struct {
+// StorageConfig represents the storage configuration of EKS Auto Mode.
+type StorageConfig struct {
 	BlockStorage *BlockStorage `json:"blockStorage,omitempty"`
 }
 
@@ -181,31 +208,41 @@ type BlockStorage struct {
 	Enabled *bool `json:"enabled,omitempty"`
 }
 
+// ControlPlaneScalingConfig represents the provisioned control plane tier.
+type ControlPlaneScalingConfig struct {
+	Tier string `json:"tier,omitempty"`
+}
+
 // Nodegroup represents an EKS node group.
 type Nodegroup struct {
-	NodegroupName  string              `json:"nodegroupName"`
-	NodegroupArn   string              `json:"nodegroupArn"`
-	ClusterName    string              `json:"clusterName"`
-	Version        string              `json:"version,omitempty"`
-	ReleaseVersion string              `json:"releaseVersion,omitempty"`
-	CreatedAt      *EpochTime          `json:"createdAt,omitempty"`
-	ModifiedAt     *EpochTime          `json:"modifiedAt,omitempty"`
-	Status         string              `json:"status"`
-	CapacityType   string              `json:"capacityType,omitempty"`
-	ScalingConfig  *NodegroupScaling   `json:"scalingConfig,omitempty"`
-	InstanceTypes  []string            `json:"instanceTypes,omitempty"`
-	Subnets        []string            `json:"subnets,omitempty"`
-	RemoteAccess   *RemoteAccessConfig `json:"remoteAccess,omitempty"`
-	AmiType        string              `json:"amiType,omitempty"`
-	NodeRole       string              `json:"nodeRole,omitempty"`
-	Labels         map[string]string   `json:"labels,omitempty"`
-	Taints         []Taint             `json:"taints,omitempty"`
-	Resources      *NodegroupResources `json:"resources,omitempty"`
-	DiskSize       *int                `json:"diskSize,omitempty"`
-	Health         *NodegroupHealth    `json:"health,omitempty"`
-	UpdateConfig   *NodegroupUpdate    `json:"updateConfig,omitempty"`
-	LaunchTemplate *LaunchTemplate     `json:"launchTemplate,omitempty"`
-	Tags           map[string]string   `json:"tags,omitempty"`
+	NodegroupName    string              `json:"nodegroupName"`
+	NodegroupArn     string              `json:"nodegroupArn"`
+	ClusterName      string              `json:"clusterName"`
+	Version          string              `json:"version,omitempty"`
+	ReleaseVersion   string              `json:"releaseVersion,omitempty"`
+	CreatedAt        *EpochTime          `json:"createdAt,omitempty"`
+	ModifiedAt       *EpochTime          `json:"modifiedAt,omitempty"`
+	Status           string              `json:"status"`
+	CapacityType     string              `json:"capacityType,omitempty"`
+	ScalingConfig    *NodegroupScaling   `json:"scalingConfig,omitempty"`
+	InstanceTypes    []string            `json:"instanceTypes,omitempty"`
+	Subnets          []string            `json:"subnets,omitempty"`
+	RemoteAccess     *RemoteAccessConfig `json:"remoteAccess,omitempty"`
+	AmiType          string              `json:"amiType,omitempty"`
+	NodeRole         string              `json:"nodeRole,omitempty"`
+	Labels           map[string]string   `json:"labels,omitempty"`
+	Taints           []Taint             `json:"taints,omitempty"`
+	Resources        *NodegroupResources `json:"resources,omitempty"`
+	DiskSize         *int                `json:"diskSize,omitempty"`
+	Health           *NodegroupHealth    `json:"health,omitempty"`
+	UpdateConfig     *NodegroupUpdate    `json:"updateConfig,omitempty"`
+	LaunchTemplate   *LaunchTemplate     `json:"launchTemplate,omitempty"`
+	NodeRepairConfig *NodeRepairConfig   `json:"nodeRepairConfig,omitempty"`
+	WarmPoolConfig   *WarmPoolConfig     `json:"warmPoolConfig,omitempty"`
+	Tags             map[string]string   `json:"tags,omitempty"`
+
+	// replayed marks the answer to a retried create.
+	replayed bool
 }
 
 // NodegroupScaling represents the scaling configuration for a node group.
@@ -244,7 +281,7 @@ type NodegroupHealth struct {
 	Issues []Issue `json:"issues,omitempty"`
 }
 
-// Issue represents a node group issue.
+// Issue represents a health issue of a cluster or node group.
 type Issue struct {
 	Code        string   `json:"code,omitempty"`
 	Message     string   `json:"message,omitempty"`
@@ -253,8 +290,9 @@ type Issue struct {
 
 // NodegroupUpdate represents the update configuration for a node group.
 type NodegroupUpdate struct {
-	MaxUnavailable           *int `json:"maxUnavailable,omitempty"`
-	MaxUnavailablePercentage *int `json:"maxUnavailablePercentage,omitempty"`
+	MaxUnavailable           *int   `json:"maxUnavailable,omitempty"`
+	MaxUnavailablePercentage *int   `json:"maxUnavailablePercentage,omitempty"`
+	UpdateStrategy           string `json:"updateStrategy,omitempty"`
 }
 
 // LaunchTemplate represents a launch template specification.
@@ -264,61 +302,62 @@ type LaunchTemplate struct {
 	ID      string `json:"id,omitempty"`
 }
 
+// NodeRepairConfig represents the node auto repair configuration.
+type NodeRepairConfig struct {
+	Enabled                             *bool                `json:"enabled,omitempty"`
+	MaxParallelNodesRepairedCount       *int                 `json:"maxParallelNodesRepairedCount,omitempty"`
+	MaxParallelNodesRepairedPercentage  *int                 `json:"maxParallelNodesRepairedPercentage,omitempty"`
+	MaxUnhealthyNodeThresholdCount      *int                 `json:"maxUnhealthyNodeThresholdCount,omitempty"`
+	MaxUnhealthyNodeThresholdPercentage *int                 `json:"maxUnhealthyNodeThresholdPercentage,omitempty"`
+	NodeRepairConfigOverrides           []NodeRepairOverride `json:"nodeRepairConfigOverrides,omitempty"`
+}
+
+// NodeRepairOverride represents the repair rule of one node condition.
+type NodeRepairOverride struct {
+	MinRepairWaitTimeMins   *int   `json:"minRepairWaitTimeMins,omitempty"`
+	NodeMonitoringCondition string `json:"nodeMonitoringCondition,omitempty"`
+	NodeUnhealthyReason     string `json:"nodeUnhealthyReason,omitempty"`
+	RepairAction            string `json:"repairAction,omitempty"`
+}
+
+// WarmPoolConfig represents the warm pool of a node group.
+type WarmPoolConfig struct {
+	Enabled                  *bool  `json:"enabled,omitempty"`
+	MaxGroupPreparedCapacity *int   `json:"maxGroupPreparedCapacity,omitempty"`
+	MinSize                  *int   `json:"minSize,omitempty"`
+	PoolState                string `json:"poolState,omitempty"`
+	ReuseOnScaleIn           *bool  `json:"reuseOnScaleIn,omitempty"`
+}
+
 // Request types.
 
 // CreateClusterRequest represents a CreateCluster request.
 type CreateClusterRequest struct {
-	Name                       string                   `json:"name"`
-	Version                    string                   `json:"version,omitempty"`
-	RoleArn                    string                   `json:"roleArn"`
-	ResourcesVpcConfig         *VpcConfigRequest        `json:"resourcesVpcConfig"`
-	KubernetesNetworkConfig    *KubernetesNetworkConfig `json:"kubernetesNetworkConfig,omitempty"`
-	Logging                    *Logging                 `json:"logging,omitempty"`
-	ClientRequestToken         string                   `json:"clientRequestToken,omitempty"`
-	Tags                       map[string]string        `json:"tags,omitempty"`
-	EncryptionConfig           []EncryptionConfig       `json:"encryptionConfig,omitempty"`
-	OutpostConfig              *OutpostConfig           `json:"outpostConfig,omitempty"`
-	AccessConfig               *AccessConfigRequest     `json:"accessConfig,omitempty"`
-	BootstrapSelfManagedAddons *bool                    `json:"bootstrapSelfManagedAddons,omitempty"`
-	UpgradePolicy              *UpgradePolicyRequest    `json:"upgradePolicy,omitempty"`
-	ZonalShiftConfig           *ZonalShiftConfigRequest `json:"zonalShiftConfig,omitempty"`
-	RemoteNetworkConfig        *RemoteNetworkConfig     `json:"remoteNetworkConfig,omitempty"`
-	ComputeConfig              *ComputeConfigRequest    `json:"computeConfig,omitempty"`
-	StorageConfig              *StorageConfigRequest    `json:"storageConfig,omitempty"`
-}
+	Name                        string                     `json:"name"`
+	Version                     string                     `json:"version,omitempty"`
+	RoleArn                     string                     `json:"roleArn"`
+	ResourcesVpcConfig          *VpcConfigRequest          `json:"resourcesVpcConfig"`
+	KubernetesNetworkConfig     *KubernetesNetworkConfig   `json:"kubernetesNetworkConfig,omitempty"`
+	Logging                     *Logging                   `json:"logging,omitempty"`
+	ClientRequestToken          string                     `json:"clientRequestToken,omitempty"`
+	Tags                        map[string]string          `json:"tags,omitempty"`
+	EncryptionConfig            []EncryptionConfig         `json:"encryptionConfig,omitempty"`
+	OutpostConfig               *OutpostConfig             `json:"outpostConfig,omitempty"`
+	AccessConfig                *AccessConfig              `json:"accessConfig,omitempty"`
+	UpgradePolicy               *UpgradePolicy             `json:"upgradePolicy,omitempty"`
+	ZonalShiftConfig            *ZonalShiftConfig          `json:"zonalShiftConfig,omitempty"`
+	RemoteNetworkConfig         *RemoteNetworkConfig       `json:"remoteNetworkConfig,omitempty"`
+	ComputeConfig               *ComputeConfig             `json:"computeConfig,omitempty"`
+	StorageConfig               *StorageConfig             `json:"storageConfig,omitempty"`
+	ControlPlaneScalingConfig   *ControlPlaneScalingConfig `json:"controlPlaneScalingConfig,omitempty"`
+	DeletionProtection          bool                       `json:"deletionProtection,omitempty"`
+	KubeAPIServerConfig         json.RawMessage            `json:"kubeApiServerConfig,omitempty"`
+	KubeControllerManagerConfig json.RawMessage            `json:"kubeControllerManagerConfig,omitempty"`
+	KubeSchedulerConfig         json.RawMessage            `json:"kubeSchedulerConfig,omitempty"`
 
-// AccessConfigRequest represents the access configuration request.
-type AccessConfigRequest struct {
-	BootstrapClusterCreatorAdminPermissions *bool  `json:"bootstrapClusterCreatorAdminPermissions,omitempty"`
-	AuthenticationMode                      string `json:"authenticationMode,omitempty"`
-}
-
-// UpgradePolicyRequest represents the upgrade policy request.
-type UpgradePolicyRequest struct {
-	SupportType string `json:"supportType,omitempty"`
-}
-
-// ZonalShiftConfigRequest represents the zonal shift configuration request.
-type ZonalShiftConfigRequest struct {
-	Enabled *bool `json:"enabled,omitempty"`
-}
-
-// RemoteNetworkConfig represents the remote network configuration.
-type RemoteNetworkConfig struct {
-	RemoteNodeNetworks []RemoteNodeNetwork `json:"remoteNodeNetworks,omitempty"`
-	RemotePodNetworks  []RemotePodNetwork  `json:"remotePodNetworks,omitempty"`
-}
-
-// ComputeConfigRequest represents the compute configuration request.
-type ComputeConfigRequest struct {
-	Enabled     *bool    `json:"enabled,omitempty"`
-	NodePools   []string `json:"nodePools,omitempty"`
-	NodeRoleArn string   `json:"nodeRoleArn,omitempty"`
-}
-
-// StorageConfigRequest represents the storage configuration request.
-type StorageConfigRequest struct {
-	BlockStorage *BlockStorage `json:"blockStorage,omitempty"`
+	// What the service found and made in EC2 for the cluster.
+	vpcID                  string
+	clusterSecurityGroupID string
 }
 
 // CreateNodegroupRequest represents a CreateNodegroup request.
@@ -341,6 +380,12 @@ type CreateNodegroupRequest struct {
 	CapacityType       string              `json:"capacityType,omitempty"`
 	Version            string              `json:"version,omitempty"`
 	ReleaseVersion     string              `json:"releaseVersion,omitempty"`
+	NodeRepairConfig   *NodeRepairConfig   `json:"nodeRepairConfig,omitempty"`
+	WarmPoolConfig     *WarmPoolConfig     `json:"warmPoolConfig,omitempty"`
+
+	// What the service found in EC2 and Auto Scaling for the node group.
+	template         *Template
+	autoScalingGroup string
 }
 
 // Response types.
