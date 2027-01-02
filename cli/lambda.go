@@ -113,7 +113,7 @@ type lambdaCreateFunctionParams struct {
 func buildLambdaCreateFunctionBody(p *lambdaCreateFunctionParams) (map[string]any, error) {
 	var code lambdaTypes.FunctionCode
 	if p.codeJSON != "" {
-		if err := json.Unmarshal([]byte(p.codeJSON), &code); err != nil {
+		if err := cligen.UnmarshalJSONWithBlobs([]byte(p.codeJSON), &code, decodeBlob); err != nil {
 			return nil, fmt.Errorf("invalid --code JSON: %w", err)
 		}
 	}
@@ -441,7 +441,7 @@ func newLambdaInvokeCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&p.functionName, "function-name", "", "Function name")
-	cmd.Flags().StringVar(&p.payload, "payload", "", "Base64-encoded JSON payload to send to the function")
+	cmd.Flags().StringVar(&p.payload, "payload", "", "JSON payload to send to the function (binary, see --cli-binary-format)")
 	cmd.Flags().StringVar(&p.invocationType, "invocation-type", "", "Invocation type (Event, RequestResponse, or DryRun)")
 	cmd.Flags().StringVar(&p.logType, "log-type", "", "Set to Tail to include the execution log in the response")
 	cmd.Flags().StringVar(&p.clientContext, "client-context", "", "Base64-encoded client context data")

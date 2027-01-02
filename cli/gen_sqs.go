@@ -930,7 +930,7 @@ func newSQSSendMessageCmd() *cobra.Command {
 			}
 
 			if messageAttributes != "" {
-				if err := json.Unmarshal([]byte(messageAttributes), &input.MessageAttributes); err != nil {
+				if err := cligen.UnmarshalJSONWithBlobs([]byte(messageAttributes), &input.MessageAttributes, decodeBlob); err != nil {
 					return fmt.Errorf("send-message: parse --message-attributes: %w", err)
 				}
 			}
@@ -944,7 +944,7 @@ func newSQSSendMessageCmd() *cobra.Command {
 			}
 
 			if messageSystemAttributes != "" {
-				if err := json.Unmarshal([]byte(messageSystemAttributes), &input.MessageSystemAttributes); err != nil {
+				if err := cligen.UnmarshalJSONWithBlobs([]byte(messageSystemAttributes), &input.MessageSystemAttributes, decodeBlob); err != nil {
 					return fmt.Errorf("send-message: parse --message-system-attributes: %w", err)
 				}
 			}
@@ -999,7 +999,7 @@ func newSQSSendMessageBatchCmd() *cobra.Command {
 			input := &sqs.SendMessageBatchInput{}
 
 			if entries != "" {
-				if err := json.Unmarshal([]byte(entries), &input.Entries); err != nil {
+				if err := cligen.UnmarshalJSONWithBlobs([]byte(entries), &input.Entries, decodeBlob); err != nil {
 					return fmt.Errorf("send-message-batch: parse --entries: %w", err)
 				}
 			}

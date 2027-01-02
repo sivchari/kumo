@@ -479,7 +479,7 @@ func newFirehosePutRecordCmd() *cobra.Command {
 
 			if record != "" {
 				var val types.Record
-				if err := cligen.SetFieldsFromKV(reflect.ValueOf(&val).Elem(), record); err != nil {
+				if err := cligen.SetFieldsFromKVWithBlobs(reflect.ValueOf(&val).Elem(), record, decodeBlob); err != nil {
 					return fmt.Errorf("put-record: parse --record: %w", err)
 				}
 				input.Record = &val
@@ -530,7 +530,7 @@ func newFirehosePutRecordBatchCmd() *cobra.Command {
 
 			for _, raw := range records {
 				var val types.Record
-				if err := cligen.SetFieldsFromKV(reflect.ValueOf(&val).Elem(), raw); err != nil {
+				if err := cligen.SetFieldsFromKVWithBlobs(reflect.ValueOf(&val).Elem(), raw, decodeBlob); err != nil {
 					return fmt.Errorf("put-record-batch: parse --records: %w", err)
 				}
 				input.Records = append(input.Records, val)

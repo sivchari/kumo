@@ -118,6 +118,9 @@ type FieldFlag struct {
 	// Pointer reports whether the struct field's Go type is a pointer
 	// (e.g. *string vs string).
 	Pointer bool
+	// Blobs reports whether the field is or holds a binary value, which is
+	// read as --cli-binary-format says.
+	Blobs bool
 }
 
 // FieldsResult is the outcome of deriving flags for one action's Input type.

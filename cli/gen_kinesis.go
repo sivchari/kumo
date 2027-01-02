@@ -3,7 +3,6 @@
 package cli
 
 import (
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"reflect"
@@ -623,7 +622,7 @@ func newKinesisPutRecordCmd() *cobra.Command {
 			input := &kinesis.PutRecordInput{}
 
 			if cmd.Flags().Changed("data") {
-				decoded, err := base64.StdEncoding.DecodeString(data)
+				decoded, err := decodeBlob(data)
 				if err != nil {
 					return fmt.Errorf("put-record: decode --data: %w", err)
 				}
@@ -667,7 +666,7 @@ func newKinesisPutRecordCmd() *cobra.Command {
 		},
 	}
 
-	cmd.Flags().StringVar(&data, "data", "", "Data (base64-encoded)")
+	cmd.Flags().StringVar(&data, "data", "", "Data (binary, see --cli-binary-format)")
 
 	cmd.Flags().StringVar(&partitionKey, "partition-key", "", "Partition key")
 
@@ -707,7 +706,7 @@ func newKinesisPutRecordsCmd() *cobra.Command {
 
 			for _, raw := range records {
 				var val types.PutRecordsRequestEntry
-				if err := cligen.SetFieldsFromKV(reflect.ValueOf(&val).Elem(), raw); err != nil {
+				if err := cligen.SetFieldsFromKVWithBlobs(reflect.ValueOf(&val).Elem(), raw, decodeBlob); err != nil {
 					return fmt.Errorf("put-records: parse --records: %w", err)
 				}
 				input.Records = append(input.Records, val)

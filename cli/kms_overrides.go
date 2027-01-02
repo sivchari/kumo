@@ -13,7 +13,7 @@ import (
 
 // KMSOverrideCommands returns the KMS commands cli-gen does not generate, Sign
 // and Verify (see internal/cligen/overrides.go's skipAutoGeneration). Their
-// binary flags are base64, as in AWS CLI v2.
+// binary flags are read as --cli-binary-format says.
 func KMSOverrideCommands() []*cobra.Command {
 	return []*cobra.Command{
 		newKMSSignCmd(),
@@ -65,7 +65,7 @@ func newKMSSignCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&keyID, "key-id", "", "Key ID, ARN, or alias")
-	cmd.Flags().StringVar(&message, "message", "", "Base64-encoded message to sign")
+	cmd.Flags().StringVar(&message, "message", "", "Message to sign (binary, see --cli-binary-format)")
 	cmd.Flags().StringVar(&messageType, "message-type", "", "Message type (RAW or DIGEST)")
 	cmd.Flags().StringVar(&signingAlgorithm, "signing-algorithm", "", "Signing algorithm (e.g. RSASSA_PKCS1_V1_5_SHA_256)")
 
@@ -122,8 +122,8 @@ func newKMSVerifyCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&keyID, "key-id", "", "Key ID, ARN, or alias")
-	cmd.Flags().StringVar(&message, "message", "", "Base64-encoded message that was signed")
-	cmd.Flags().StringVar(&signature, "signature", "", "Base64-encoded signature")
+	cmd.Flags().StringVar(&message, "message", "", "Message that was signed (binary, see --cli-binary-format)")
+	cmd.Flags().StringVar(&signature, "signature", "", "Signature (binary, see --cli-binary-format)")
 	cmd.Flags().StringVar(&messageType, "message-type", "", "Message type (RAW or DIGEST)")
 	cmd.Flags().StringVar(&signingAlgorithm, "signing-algorithm", "", "Signing algorithm (e.g. RSASSA_PKCS1_V1_5_SHA_256)")
 

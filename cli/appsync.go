@@ -315,7 +315,7 @@ func newAppSyncStartSchemaCreationCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&apiID, "api-id", "", "API ID")
-	cmd.Flags().StringVar(&definition, "definition", "", "Base64-encoded schema definition (SDL)")
+	cmd.Flags().StringVar(&definition, "definition", "", "Schema definition in SDL (binary, see --cli-binary-format)")
 
 	return cmd
 }

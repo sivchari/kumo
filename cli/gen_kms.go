@@ -3,7 +3,6 @@
 package cli
 
 import (
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"reflect"
@@ -405,7 +404,7 @@ func newKMSDecryptCmd() *cobra.Command {
 			input := &kms.DecryptInput{}
 
 			if cmd.Flags().Changed("ciphertext-blob") {
-				decoded, err := base64.StdEncoding.DecodeString(ciphertextBlob)
+				decoded, err := decodeBlob(ciphertextBlob)
 				if err != nil {
 					return fmt.Errorf("decrypt: decode --ciphertext-blob: %w", err)
 				}
@@ -444,7 +443,7 @@ func newKMSDecryptCmd() *cobra.Command {
 
 			if recipient != "" {
 				var val types.RecipientInfo
-				if err := cligen.SetFieldsFromKV(reflect.ValueOf(&val).Elem(), recipient); err != nil {
+				if err := cligen.SetFieldsFromKVWithBlobs(reflect.ValueOf(&val).Elem(), recipient, decodeBlob); err != nil {
 					return fmt.Errorf("decrypt: parse --recipient: %w", err)
 				}
 				input.Recipient = &val
@@ -463,7 +462,7 @@ func newKMSDecryptCmd() *cobra.Command {
 		},
 	}
 
-	cmd.Flags().StringVar(&ciphertextBlob, "ciphertext-blob", "", "Ciphertext blob (base64-encoded)")
+	cmd.Flags().StringVar(&ciphertextBlob, "ciphertext-blob", "", "Ciphertext blob (binary, see --cli-binary-format)")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
 	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
@@ -794,7 +793,7 @@ func newKMSEncryptCmd() *cobra.Command {
 			}
 
 			if cmd.Flags().Changed("plaintext") {
-				decoded, err := base64.StdEncoding.DecodeString(plaintext)
+				decoded, err := decodeBlob(plaintext)
 				if err != nil {
 					return fmt.Errorf("encrypt: decode --plaintext: %w", err)
 				}
@@ -838,7 +837,7 @@ func newKMSEncryptCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&keyId, "key-id", "", "Key id")
 
-	cmd.Flags().StringVar(&plaintext, "plaintext", "", "Plaintext (base64-encoded)")
+	cmd.Flags().StringVar(&plaintext, "plaintext", "", "Plaintext (binary, see --cli-binary-format)")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
 	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
@@ -910,7 +909,7 @@ func newKMSGenerateDataKeyCmd() *cobra.Command {
 
 			if recipient != "" {
 				var val types.RecipientInfo
-				if err := cligen.SetFieldsFromKV(reflect.ValueOf(&val).Elem(), recipient); err != nil {
+				if err := cligen.SetFieldsFromKVWithBlobs(reflect.ValueOf(&val).Elem(), recipient, decodeBlob); err != nil {
 					return fmt.Errorf("generate-data-key: parse --recipient: %w", err)
 				}
 				input.Recipient = &val
@@ -1062,7 +1061,7 @@ func newKMSGenerateRandomCmd() *cobra.Command {
 
 			if recipient != "" {
 				var val types.RecipientInfo
-				if err := cligen.SetFieldsFromKV(reflect.ValueOf(&val).Elem(), recipient); err != nil {
+				if err := cligen.SetFieldsFromKVWithBlobs(reflect.ValueOf(&val).Elem(), recipient, decodeBlob); err != nil {
 					return fmt.Errorf("generate-random: parse --recipient: %w", err)
 				}
 				input.Recipient = &val
@@ -1304,7 +1303,7 @@ func newKMSImportKeyMaterialCmd() *cobra.Command {
 			input := &kms.ImportKeyMaterialInput{}
 
 			if cmd.Flags().Changed("encrypted-key-material") {
-				decoded, err := base64.StdEncoding.DecodeString(encryptedKeyMaterial)
+				decoded, err := decodeBlob(encryptedKeyMaterial)
 				if err != nil {
 					return fmt.Errorf("import-key-material: decode --encrypted-key-material: %w", err)
 				}
@@ -1312,7 +1311,7 @@ func newKMSImportKeyMaterialCmd() *cobra.Command {
 			}
 
 			if cmd.Flags().Changed("import-token") {
-				decoded, err := base64.StdEncoding.DecodeString(importToken)
+				decoded, err := decodeBlob(importToken)
 				if err != nil {
 					return fmt.Errorf("import-key-material: decode --import-token: %w", err)
 				}
@@ -1360,9 +1359,9 @@ func newKMSImportKeyMaterialCmd() *cobra.Command {
 		},
 	}
 
-	cmd.Flags().StringVar(&encryptedKeyMaterial, "encrypted-key-material", "", "Encrypted key material (base64-encoded)")
+	cmd.Flags().StringVar(&encryptedKeyMaterial, "encrypted-key-material", "", "Encrypted key material (binary, see --cli-binary-format)")
 
-	cmd.Flags().StringVar(&importToken, "import-token", "", "Import token (base64-encoded)")
+	cmd.Flags().StringVar(&importToken, "import-token", "", "Import token (binary, see --cli-binary-format)")
 
 	cmd.Flags().StringVar(&keyId, "key-id", "", "Key id")
 
@@ -1868,7 +1867,7 @@ func newKMSReEncryptCmd() *cobra.Command {
 			}
 
 			if cmd.Flags().Changed("ciphertext-blob") {
-				decoded, err := base64.StdEncoding.DecodeString(ciphertextBlob)
+				decoded, err := decodeBlob(ciphertextBlob)
 				if err != nil {
 					return fmt.Errorf("re-encrypt: decode --ciphertext-blob: %w", err)
 				}
@@ -1930,7 +1929,7 @@ func newKMSReEncryptCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&destinationKeyId, "destination-key-id", "", "Destination key id")
 
-	cmd.Flags().StringVar(&ciphertextBlob, "ciphertext-blob", "", "Ciphertext blob (base64-encoded)")
+	cmd.Flags().StringVar(&ciphertextBlob, "ciphertext-blob", "", "Ciphertext blob (binary, see --cli-binary-format)")
 
 	cmd.Flags().StringVar(&destinationEncryptionAlgorithm, "destination-encryption-algorithm", "", "Destination encryption algorithm")
 

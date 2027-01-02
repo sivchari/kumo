@@ -921,7 +921,8 @@ func TestCLI_Lambda_InvokeWithEndpoint(t *testing.T) {
 
 	metadataOut := runCLI(t, "lambda", "invoke",
 		"--function-name", functionName,
-		"--payload", base64.StdEncoding.EncodeToString([]byte(`{"key":"value"}`)),
+		"--cli-binary-format", "raw-in-base64-out",
+		"--payload", `{"key":"value"}`,
 		outfile,
 	)
 

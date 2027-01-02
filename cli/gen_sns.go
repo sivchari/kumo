@@ -966,7 +966,7 @@ func newSNSPublishCmd() *cobra.Command {
 			}
 
 			if messageAttributes != "" {
-				if err := json.Unmarshal([]byte(messageAttributes), &input.MessageAttributes); err != nil {
+				if err := cligen.UnmarshalJSONWithBlobs([]byte(messageAttributes), &input.MessageAttributes, decodeBlob); err != nil {
 					return fmt.Errorf("publish: parse --message-attributes: %w", err)
 				}
 			}
@@ -1053,7 +1053,7 @@ func newSNSPublishBatchCmd() *cobra.Command {
 			input := &sns.PublishBatchInput{}
 
 			if publishBatchRequestEntries != "" {
-				if err := json.Unmarshal([]byte(publishBatchRequestEntries), &input.PublishBatchRequestEntries); err != nil {
+				if err := cligen.UnmarshalJSONWithBlobs([]byte(publishBatchRequestEntries), &input.PublishBatchRequestEntries, decodeBlob); err != nil {
 					return fmt.Errorf("publish-batch: parse --publish-batch-request-entries: %w", err)
 				}
 			}

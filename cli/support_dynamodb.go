@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 
@@ -125,7 +124,7 @@ func decodeAttributeValueB(value json.RawMessage) (ddbtypes.AttributeValue, erro
 		return nil, err
 	}
 
-	decoded, err := base64.StdEncoding.DecodeString(encoded)
+	decoded, err := decodeBlob(encoded)
 	if err != nil {
 		return nil, fmt.Errorf("decode B: %w", err)
 	}
@@ -178,7 +177,7 @@ func decodeAttributeValueBS(value json.RawMessage) (ddbtypes.AttributeValue, err
 	decoded := make([][]byte, len(encoded))
 
 	for i, s := range encoded {
-		b, err := base64.StdEncoding.DecodeString(s)
+		b, err := decodeBlob(s)
 		if err != nil {
 			return nil, fmt.Errorf("decode BS element %d: %w", i, err)
 		}
