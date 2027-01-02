@@ -243,16 +243,13 @@ func (s *MemoryStorage) SetSNSPublisher(publisher SNSPublisher) {
 // PutMetricData stores metric data, refusing the whole request if any datum is
 // invalid.
 func (s *MemoryStorage) PutMetricData(_ context.Context, namespace string, metricData []MetricDatum) error {
-	for i := range metricData {
-		if err := validateDatum(fmt.Sprintf("MetricData.member.%d", i+1), &metricData[i]); err != nil {
-			return err
-		}
+	now := time.Now()
+	if err := validateMetricData(metricData, now); err != nil {
+		return err
 	}
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
-
-	now := time.Now()
 
 	for i := range metricData {
 		datum := &metricData[i]

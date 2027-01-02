@@ -738,6 +738,16 @@ func TestCloudWatch_RefusedRequests(t *testing.T) {
 		return refusalFrom(t, err)
 	}
 
+	tooMany := make([]types.MetricDatum, 1001)
+	for i := range tooMany {
+		tooMany[i] = types.MetricDatum{MetricName: aws.String("Refused"), Value: aws.Float64(1)}
+	}
+
+	_, tooManyErr := client.PutMetricData(t.Context(), &cloudwatch.PutMetricDataInput{
+		Namespace:  aws.String("Kumo/Refused"),
+		MetricData: tooMany,
+	})
+
 	now := time.Now()
 	statistics := func(change func(*cloudwatch.GetMetricStatisticsInput)) refusal {
 		input := &cloudwatch.GetMetricStatisticsInput{
@@ -781,7 +791,21 @@ func TestCloudWatch_RefusedRequests(t *testing.T) {
 		"emptyStatisticSet": put(types.MetricDatum{StatisticValues: &types.StatisticSet{
 			SampleCount: aws.Float64(0), Sum: aws.Float64(0), Minimum: aws.Float64(0), Maximum: aws.Float64(0),
 		}}),
-		"countsOfOtherSize": put(types.MetricDatum{Values: []float64{1, 2}, Counts: []float64{1}}),
+		"countsOfOtherSize":   put(types.MetricDatum{Values: []float64{1, 2}, Counts: []float64{1}}),
+		"tooManyData":         refusalFrom(t, tooManyErr),
+		"countsWithoutValues": put(types.MetricDatum{Value: aws.Float64(1), Counts: []float64{1}}),
+		"valueAndValues":      put(types.MetricDatum{Value: aws.Float64(1), Values: []float64{1}}),
+		"tooManyValues":       put(types.MetricDatum{Values: make([]float64, 151)}),
+		"tooOld": put(types.MetricDatum{
+			Value: aws.Float64(1), Timestamp: aws.Time(now.Add(-15 * 24 * time.Hour)),
+		}),
+		"tooFarAhead": put(types.MetricDatum{
+			Value: aws.Float64(1), Timestamp: aws.Time(now.Add(3 * time.Hour)),
+		}),
+		"unit":              put(types.MetricDatum{Value: aws.Float64(1), Unit: "Parsecs"}),
+		"storageResolution": put(types.MetricDatum{Value: aws.Float64(1), StorageResolution: aws.Int32(30)}),
+		"repeatedDimension": put(types.MetricDatum{Value: aws.Float64(1), Dimensions: dimensions("Host", "a", "Host", "b")}),
+		"emptyDimension":    put(types.MetricDatum{Value: aws.Float64(1), Dimensions: dimensions("Host", "")}),
 		"noStatistics": statistics(func(input *cloudwatch.GetMetricStatisticsInput) {
 			input.Statistics = nil
 		}),

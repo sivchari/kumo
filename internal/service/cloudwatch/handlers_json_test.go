@@ -75,6 +75,16 @@ func TestJSONTimestamp_Parses(t *testing.T) {
 	}
 }
 
+// The SDKs refuse such a datum themselves, so only other clients can send it.
+func TestJSONProtocol_DatumWithoutNameIsRejected(t *testing.T) {
+	svc := New(NewMemoryStorage(""))
+
+	code, body := postJSON(t, svc, actionPutMetricData, `{"Namespace": "Kumo/Test", "MetricData": [{"Value": 1}]}`)
+	if code != http.StatusBadRequest || !strings.Contains(body, `"MissingParameter"`) {
+		t.Errorf("code = %d, body = %s, want 400 MissingParameter", code, body)
+	}
+}
+
 func TestJSONProtocol_NullListEntriesAreRejected(t *testing.T) {
 	tests := []struct {
 		action string
