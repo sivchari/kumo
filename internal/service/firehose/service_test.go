@@ -234,6 +234,39 @@ func TestCreateDeliveryStream_Members(t *testing.T) {
 	}
 }
 
+// The AWS SDK has no field for a secret in a description, so only the wire shows
+// whether one is described.
+func TestDescribeDeliveryStream_Secrets(t *testing.T) {
+	t.Parallel()
+
+	const (
+		role   = `"RoleARN":"arn:aws:iam::000000000000:role/firehose"`
+		backup = `"S3Configuration":{"BucketARN":"arn:aws:s3:::bucket",` + role + `}`
+	)
+
+	destinations := map[string]string{
+		"HttpEndpoint": `"EndpointConfiguration":{"Url":"http://localhost:1","AccessKey":"hidden"},` + backup,
+		"Redshift": role + `,"ClusterJDBCURL":"jdbc:redshift://localhost:1/dev",` +
+			`"CopyCommand":{"DataTableName":"t"},"Password":"hidden",` + backup,
+		"Snowflake": role + `,"AccountUrl":"http://localhost:1","Database":"d","Schema":"s","Table":"t",` +
+			`"PrivateKey":"hidden","KeyPassphrase":"hidden",` + backup,
+	}
+
+	for kind, destination := range destinations {
+		t.Run(kind, func(t *testing.T) {
+			t.Parallel()
+
+			svc := New(NewMemoryStorage())
+			call(t, svc, createStream, `{"DeliveryStreamName":"s","`+kind+`DestinationConfiguration":{`+destination+`}}`)
+
+			body := call(t, svc, "DescribeDeliveryStream", `{"DeliveryStreamName":"s"}`)
+			if strings.Contains(string(body), "hidden") {
+				t.Fatalf("a secret is described: %s", body)
+			}
+		})
+	}
+}
+
 // earlierSnapshot was written by an earlier version: an S3 destination under
 // its own member, which an update of the other member left partly empty, a
 // start time that is a string, and no defaults.
