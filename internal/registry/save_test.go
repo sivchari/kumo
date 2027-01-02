@@ -49,7 +49,7 @@ func TestMemoryStorages_SaveWhatTheyChange(t *testing.T) {
 		"eventbridge.SetSNSPublisher",
 		"eventbridge.SetStateMachineStarter",
 		"eventbridge.stopDeliveries",
-		"kms.stopExpiries",
+		"kms.stopTimers",
 		"sfn.attachCancel",
 		"sfn.executionDone",
 		// Message move tasks are not persisted.

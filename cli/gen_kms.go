@@ -24,6 +24,7 @@ func newKMSCmd() *cobra.Command {
 	}
 
 	cmd.AddCommand(
+		newKMSCancelKeyDeletionCmd(),
 		newKMSCreateAliasCmd(),
 		newKMSCreateGrantCmd(),
 		newKMSCreateKeyCmd(),
@@ -64,6 +65,46 @@ func newKMSCmd() *cobra.Command {
 	)
 
 	cmd.AddCommand(KMSOverrideCommands()...)
+
+	return cmd
+}
+
+func newKMSCancelKeyDeletionCmd() *cobra.Command {
+	var keyId string
+
+	cmd := &cobra.Command{
+		Use:   "cancel-key-deletion",
+		Short: "CancelKeyDeletion",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := kms.NewFromConfig(cfg, func(o *kms.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &kms.CancelKeyDeletionInput{}
+
+			if cmd.Flags().Changed("key-id") {
+				input.KeyId = aws.String(keyId)
+			}
+
+			out, err := client.CancelKeyDeletion(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("cancel-key-deletion failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&keyId, "key-id", "", "Key id")
 
 	return cmd
 }

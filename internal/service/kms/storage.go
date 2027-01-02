@@ -128,6 +128,7 @@ type Storage interface {
 	EnableKey(ctx context.Context, keyID string) error
 	DisableKey(ctx context.Context, keyID string) error
 	ScheduleKeyDeletion(ctx context.Context, keyID string, pendingWindowInDays int32) (*Key, error)
+	CancelKeyDeletion(ctx context.Context, keyID string) (*Key, error)
 
 	// Cryptographic operations.
 	Encrypt(ctx context.Context, keyID string, plaintext []byte, encryptionContext map[string]string) ([]byte, error)
@@ -215,6 +216,9 @@ type MemoryStorage struct {
 	// expiry holds the timer that ends each expiring imported key material.
 	// Guarded by mu.
 	expiry map[expiryKey]*time.Timer
+	// deletions holds the timer that removes each key pending deletion, by key
+	// ID. Guarded by mu.
+	deletions map[string]*time.Timer
 }
 
 // NewMemoryStorage creates a new in-memory storage.
@@ -230,6 +234,7 @@ func NewMemoryStorage(opts ...Option) *MemoryStorage {
 		ImportTokens: make(map[string]*ImportToken),
 		region:       region,
 		expiry:       make(map[expiryKey]*time.Timer),
+		deletions:    make(map[string]*time.Timer),
 	}
 	for _, o := range opts {
 		o(s)
@@ -239,6 +244,7 @@ func NewMemoryStorage(opts ...Option) *MemoryStorage {
 		_ = storage.Load(s.dataDir, "kms", s)
 	}
 
+	s.armLoadedDeletions()
 	s.armLoadedExpiries()
 
 	return s
@@ -334,7 +340,7 @@ func (s *MemoryStorage) saveLocked() {
 
 // Close saves the storage state to disk if persistence is enabled.
 func (s *MemoryStorage) Close() error {
-	s.stopExpiries()
+	s.stopTimers()
 
 	if s.dataDir == "" {
 		return nil
@@ -614,35 +620,6 @@ func (s *MemoryStorage) DisableKey(_ context.Context, keyID string) error {
 	s.saveLocked()
 
 	return nil
-}
-
-// ScheduleKeyDeletion schedules a key for deletion.
-func (s *MemoryStorage) ScheduleKeyDeletion(_ context.Context, keyID string, pendingWindowInDays int32) (*Key, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	key, err := s.getKeyByIDLocked(keyID)
-	if err != nil {
-		return nil, err
-	}
-
-	if err := rejectPendingDeletion(key); err != nil {
-		return nil, err
-	}
-
-	if pendingWindowInDays < 7 || pendingWindowInDays > 30 {
-		pendingWindowInDays = 30
-	}
-
-	deletionDate := time.Now().AddDate(0, 0, int(pendingWindowInDays))
-	key.KeyState = KeyStatePendingDeletion
-	key.Enabled = false
-	key.DeletionDate = &deletionDate
-	key.PendingDeletionWindow = pendingWindowInDays
-
-	s.saveLocked()
-
-	return key.snapshot(), nil
 }
 
 // Encrypt encrypts plaintext using a key, binding the ciphertext to encryptionContext.

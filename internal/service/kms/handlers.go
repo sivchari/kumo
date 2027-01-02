@@ -39,6 +39,7 @@ func (s *Service) getActionHandlers() map[string]handlerFunc {
 		"EnableKey":           s.EnableKey,
 		"DisableKey":          s.DisableKey,
 		"ScheduleKeyDeletion": s.ScheduleKeyDeletion,
+		"CancelKeyDeletion":   s.CancelKeyDeletion,
 		"Encrypt":             s.Encrypt,
 		"Decrypt":             s.Decrypt,
 		"GenerateDataKey":     s.GenerateDataKey,
@@ -206,7 +207,18 @@ func (s *Service) ScheduleKeyDeletion(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	key, err := s.storage.ScheduleKeyDeletion(r.Context(), req.KeyID, req.PendingWindowInDays)
+	window := maxPendingWindowDays
+	if req.PendingWindowInDays != nil {
+		window = *req.PendingWindowInDays
+	}
+
+	if window < minPendingWindowDays || window > maxPendingWindowDays {
+		writeKMSError(w, errValidation, fmt.Sprintf("PendingWindowInDays must be between %d and %d.", minPendingWindowDays, maxPendingWindowDays), http.StatusBadRequest)
+
+		return
+	}
+
+	key, err := s.storage.ScheduleKeyDeletion(r.Context(), req.KeyID, window)
 	if err != nil {
 		handleKMSError(w, err)
 
@@ -214,13 +226,30 @@ func (s *Service) ScheduleKeyDeletion(w http.ResponseWriter, r *http.Request) {
 	}
 
 	resp := &ScheduleKeyDeletionResponse{
-		KeyID:               key.KeyID,
+		KeyID:               key.Arn,
 		DeletionDate:        float64(key.DeletionDate.Unix()),
 		KeyState:            string(key.KeyState),
 		PendingWindowInDays: key.PendingDeletionWindow,
 	}
 
 	writeKMSResponse(w, resp)
+}
+
+// CancelKeyDeletion handles the CancelKeyDeletion API.
+func (s *Service) CancelKeyDeletion(w http.ResponseWriter, r *http.Request) {
+	var req CancelKeyDeletionRequest
+	if !decodeKMSRequest(w, r, &req) || !requireKMSKeyID(w, nil, req.KeyID) {
+		return
+	}
+
+	key, err := s.storage.CancelKeyDeletion(r.Context(), req.KeyID)
+	if err != nil {
+		handleKMSError(w, err)
+
+		return
+	}
+
+	writeKMSResponse(w, &CancelKeyDeletionResponse{KeyID: key.Arn})
 }
 
 // Encrypt handles the Encrypt API.

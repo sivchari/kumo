@@ -360,9 +360,10 @@ type DisableKeyRequest struct {
 type DisableKeyResponse struct{}
 
 // ScheduleKeyDeletionRequest is the request for ScheduleKeyDeletion.
+// PendingWindowInDays is a pointer so an explicit 0 can be rejected.
 type ScheduleKeyDeletionRequest struct {
 	KeyID               string `json:"KeyId"`
-	PendingWindowInDays int32  `json:"PendingWindowInDays,omitempty"`
+	PendingWindowInDays *int32 `json:"PendingWindowInDays,omitempty"`
 }
 
 // ScheduleKeyDeletionResponse is the response for ScheduleKeyDeletion.
@@ -371,6 +372,16 @@ type ScheduleKeyDeletionResponse struct {
 	DeletionDate        float64 `json:"DeletionDate"`
 	KeyState            string  `json:"KeyState"`
 	PendingWindowInDays int32   `json:"PendingWindowInDays,omitempty"`
+}
+
+// CancelKeyDeletionRequest is the request for CancelKeyDeletion.
+type CancelKeyDeletionRequest struct {
+	KeyID string `json:"KeyId"`
+}
+
+// CancelKeyDeletionResponse is the response for CancelKeyDeletion.
+type CancelKeyDeletionResponse struct {
+	KeyID string `json:"KeyId"`
 }
 
 // EncryptRequest is the request for Encrypt.
