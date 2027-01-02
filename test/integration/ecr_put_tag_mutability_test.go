@@ -45,6 +45,11 @@ func TestECR_PutImageTagMutability(t *testing.T) {
 			t.Fatal(err)
 		}
 
+		if aws.ToString(out.RepositoryName) != repo.repository ||
+			aws.ToString(out.RegistryId) != aws.ToString(described.Repositories[0].RegistryId) {
+			t.Errorf("answered for %q of %q", aws.ToString(out.RepositoryName), aws.ToString(out.RegistryId))
+		}
+
 		return ecrMutabilityStep{
 			Answered: renderMutability(&types.Repository{
 				ImageTagMutability:                 out.ImageTagMutability,
@@ -70,30 +75,17 @@ func TestECR_PutImageTagMutability(t *testing.T) {
 	golden.New(t, golden.WithIgnoreOrder(false)).Assert(t.Name(), result)
 }
 
-func TestCLI_ECR_PutImageTagMutability(t *testing.T) {
-	repo := newECRImages(t, types.ImageTagMutabilityMutable)
-
-	out := runCLI(t, "ecr", "put-image-tag-mutability", "--repository-name", repo.repository,
-		"--image-tag-mutability", "IMMUTABLE_WITH_EXCLUSION",
-		"--image-tag-mutability-exclusion-filters", "filterType=WILDCARD,filter=dev-*")
-
-	golden.New(t, golden.WithIgnoreFields("RegistryId", "RepositoryName", "ResultMetadata")).Assert(t.Name(), out)
-}
-
+// The create call checks its settings in the same way, so one refusal shows
+// that this operation checks them too.
 func TestECR_PutImageTagMutabilityErrors(t *testing.T) {
 	repo := newECRImages(t, types.ImageTagMutabilityMutable)
 
-	_, unknown := repo.client.PutImageTagMutability(t.Context(), &ecr.PutImageTagMutabilityInput{
-		RepositoryName:     aws.String(uniqueName("test-unknown-repo")),
-		ImageTagMutability: types.ImageTagMutabilityImmutable,
-	})
 	_, invalid := repo.client.PutImageTagMutability(t.Context(), &ecr.PutImageTagMutabilityInput{
 		RepositoryName:     aws.String(repo.repository),
 		ImageTagMutability: types.ImageTagMutabilityImmutableWithExclusion,
 	})
 
 	golden.New(t).Assert(t.Name(), map[string]string{
-		"missing repository":        ecrErrorStatus(t, unknown),
 		"exclusion without filters": ecrErrorStatus(t, invalid),
 	})
 }

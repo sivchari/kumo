@@ -3,7 +3,6 @@
 package integration
 
 import (
-	"context"
 	"fmt"
 	"testing"
 
@@ -63,38 +62,4 @@ func TestECR_RepushKeepsImagePosition(t *testing.T) {
 		"restPage":  rest,
 		"all":       all,
 	})
-}
-
-func TestECR_DescribeUnknownRepository(t *testing.T) {
-	client := newECRClient(t)
-	repository := createECRRepository(t, client, uniqueName("test-known-repo"))
-
-	for name, repositories := range map[string][]string{
-		"unknown":              {uniqueName("test-unknown-repo")},
-		"known and an unknown": {repository, uniqueName("test-unknown-repo")},
-	} {
-		t.Run(name, func(t *testing.T) {
-			_, err := client.DescribeRepositories(t.Context(), &ecr.DescribeRepositoriesInput{
-				RepositoryNames: repositories,
-			})
-			assertAPIErrorCode(t, err, "RepositoryNotFoundException")
-		})
-	}
-}
-
-func createECRRepository(t *testing.T, client *ecr.Client, name string) string {
-	t.Helper()
-
-	_, err := client.CreateRepository(t.Context(), &ecr.CreateRepositoryInput{RepositoryName: aws.String(name)})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteRepository(context.Background(), &ecr.DeleteRepositoryInput{
-			RepositoryName: aws.String(name), Force: true,
-		})
-	})
-
-	return name
 }

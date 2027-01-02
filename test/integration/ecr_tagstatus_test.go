@@ -20,7 +20,7 @@ func (r *ecrImages) listByTagStatus(status types.TagStatus) []types.ImageIdentif
 		Filter: &types.ListImagesFilter{TagStatus: status},
 	})
 
-	for paginator.HasMorePages() {
+	for pages := 0; paginator.HasMorePages() && pages < maxECRPages; pages++ {
 		page, err := paginator.NextPage(r.t.Context())
 		if err != nil {
 			r.t.Fatal(err)

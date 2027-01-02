@@ -1,5 +1,0 @@
-{
-  "ImageDetails": [],
-  "NextToken": null,
-  "ResultMetadata": {}
-}
