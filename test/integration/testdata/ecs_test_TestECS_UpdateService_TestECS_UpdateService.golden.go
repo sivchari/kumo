@@ -1,74 +1,16 @@
 {
-  "Service": {
-    "AvailabilityZoneRebalancing": "",
-    "CapacityProviderStrategy": null,
-    "ClusterArn": "arn:aws:ecs:us-east-1:000000000000:cluster/test-cluster-update-service",
-    "CreatedAt": null,
-    "CreatedBy": null,
-    "CurrentServiceDeployment": null,
-    "CurrentServiceRevisions": null,
-    "DeploymentConfiguration": {
-      "Alarms": null,
-      "BakeTimeInMinutes": null,
-      "CanaryConfiguration": null,
-      "DeploymentCircuitBreaker": null,
-      "LifecycleHooks": null,
-      "LinearConfiguration": null,
-      "MaximumPercent": 200,
-      "MinimumHealthyPercent": 100,
-      "Strategy": ""
-    },
-    "DeploymentController": null,
-    "Deployments": [
-      {
-        "CapacityProviderStrategy": null,
-        "CreatedAt": "2027-01-02T14:53:25.729Z",
-        "DesiredCount": 3,
-        "FailedTasks": 0,
-        "FargateEphemeralStorage": null,
-        "Id": "ecs-svc/29955f3c",
-        "LaunchType": "",
-        "NetworkConfiguration": null,
-        "PendingCount": 0,
-        "PlatformFamily": null,
-        "PlatformVersion": null,
-        "RolloutState": "",
-        "RolloutStateReason": null,
-        "RunningCount": 1,
-        "ServiceConnectConfiguration": null,
-        "ServiceConnectResources": null,
-        "Status": "PRIMARY",
-        "TaskDefinition": "arn:aws:ecs:us-east-1:000000000000:task-definition/test-task-update-service:1",
-        "UpdatedAt": "2027-01-02T14:53:25.73Z",
-        "VolumeConfigurations": null,
-        "VpcLatticeConfigurations": null
-      }
-    ],
-    "DesiredCount": 3,
-    "EnableECSManagedTags": false,
-    "EnableExecuteCommand": false,
-    "Events": null,
-    "HealthCheckGracePeriodSeconds": null,
-    "LaunchType": "EC2",
-    "LoadBalancers": [],
-    "NetworkConfiguration": null,
-    "PendingCount": 2,
-    "PlacementConstraints": null,
-    "PlacementStrategy": null,
-    "PlatformFamily": null,
-    "PlatformVersion": null,
-    "PropagateTags": "NONE",
-    "ResourceManagementType": "",
-    "RoleArn": null,
-    "RunningCount": 1,
-    "SchedulingStrategy": "REPLICA",
-    "ServiceArn": "arn:aws:ecs:us-east-1:000000000000:service/test-cluster-update-service/test-service-update",
-    "ServiceName": "test-service-update",
-    "ServiceRegistries": null,
-    "Status": "ACTIVE",
-    "Tags": null,
-    "TaskDefinition": "arn:aws:ecs:us-east-1:000000000000:task-definition/test-task-update-service:1",
-    "TaskSets": null
+  "1 created": {
+    "launch type": "EC2",
+    "task definition": ":1",
+    "tasks": [
+      ":1"
+    ]
   },
-  "ResultMetadata": {}
+  "2 updated": {
+    "launch type": "EC2",
+    "task definition": ":2",
+    "tasks": [
+      ":2"
+    ]
+  }
 }

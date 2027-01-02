@@ -3,7 +3,8 @@
 package integration
 
 import (
-	"context"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -20,479 +21,273 @@ func newECSClient(t *testing.T) *ecs.Client {
 	})
 }
 
-func TestECS_CreateAndDeleteCluster(t *testing.T) {
-	client := newECSClient(t)
-	ctx := t.Context()
-	clusterName := "test-cluster-create-delete"
+// revisionOf returns the ":n" that ends the ARN of a task definition.
+func revisionOf(arn *string) string {
+	s := aws.ToString(arn)
 
-	// Create cluster.
-	createOutput, err := client.CreateCluster(ctx, &ecs.CreateClusterInput{
-		ClusterName: aws.String(clusterName),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	golden.New(t, golden.WithIgnoreFields("ClusterArn", "ResultMetadata")).Assert(t.Name()+"_create", createOutput)
-
-	// Delete cluster.
-	deleteOutput, err := client.DeleteCluster(ctx, &ecs.DeleteClusterInput{
-		Cluster: aws.String(clusterName),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	golden.New(t, golden.WithIgnoreFields("ClusterArn", "ResultMetadata")).Assert(t.Name()+"_delete", deleteOutput)
+	return s[strings.LastIndex(s, ":"):]
 }
 
-func TestECS_ListClusters(t *testing.T) {
+// A cluster is listed and described from its creation until it is deleted,
+// which its services prevent.
+func TestECS_ClusterLifecycle(t *testing.T) {
 	client := newECSClient(t)
 	ctx := t.Context()
-	clusterName := "test-cluster-list"
+	name := aws.String(uniqueECSName("lifecycle"))
+	got := map[string]any{}
 
-	// Create cluster.
-	_, err := client.CreateCluster(ctx, &ecs.CreateClusterInput{
-		ClusterName: aws.String(clusterName),
-	})
-	if err != nil {
-		t.Fatalf("failed to create cluster: %v", err)
-	}
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteCluster(context.Background(), &ecs.DeleteClusterInput{
-			Cluster: aws.String(clusterName),
-		})
-	})
-
-	// List clusters - dynamic list, skip golden test.
-	_, err = client.ListClusters(ctx, &ecs.ListClustersInput{})
+	unnamed, err := client.CreateCluster(ctx, &ecs.CreateClusterInput{})
 	if err != nil {
 		t.Fatal(err)
 	}
-}
 
-func TestECS_DescribeClusters(t *testing.T) {
-	client := newECSClient(t)
-	ctx := t.Context()
-	clusterName := "test-cluster-describe"
+	got["1 created without a name"] = aws.ToString(unnamed.Cluster.ClusterName)
 
-	// Create cluster.
-	_, err := client.CreateCluster(ctx, &ecs.CreateClusterInput{
-		ClusterName: aws.String(clusterName),
-	})
-	if err != nil {
-		t.Fatalf("failed to create cluster: %v", err)
+	createECSCluster(t, client, *name)
+
+	task := registerECSTask(t, client, &ecs.RegisterTaskDefinitionInput{Family: aws.String("lifecycle")})
+	if _, err := client.CreateService(ctx, &ecs.CreateServiceInput{
+		Cluster: name, ServiceName: aws.String("web"), TaskDefinition: task.TaskDefinitionArn,
+	}); err != nil {
+		t.Fatal(err)
 	}
 
-	t.Cleanup(func() {
-		_, _ = client.DeleteCluster(context.Background(), &ecs.DeleteClusterInput{
-			Cluster: aws.String(clusterName),
-		})
-	})
+	describe := func(step string) {
+		t.Helper()
 
-	// Describe clusters.
-	descOutput, err := client.DescribeClusters(ctx, &ecs.DescribeClustersInput{
-		Clusters: []string{clusterName},
-	})
+		out, err := client.DescribeClusters(ctx, &ecs.DescribeClustersInput{Clusters: []string{*name}})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		listed := false
+
+		paginator := ecs.NewListClustersPaginator(client, &ecs.ListClustersInput{})
+		for paginator.HasMorePages() {
+			page, err := paginator.NextPage(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			listed = listed || slices.ContainsFunc(page.ClusterArns, func(arn string) bool {
+				return strings.HasSuffix(arn, "/"+*name)
+			})
+		}
+
+		state := map[string]any{"listed": listed}
+		for _, cluster := range out.Clusters {
+			state["status"], state["services"] = aws.ToString(cluster.Status), cluster.ActiveServicesCount
+		}
+
+		for _, failure := range out.Failures {
+			state["failure"] = aws.ToString(failure.Reason)
+		}
+
+		got[step] = state
+	}
+
+	describe("2 with a service")
+
+	_, err = client.DeleteCluster(ctx, &ecs.DeleteClusterInput{Cluster: name})
+	got["3 delete with a service"] = ecsCodeOf(t, err)
+
+	if _, err := client.DeleteService(ctx, &ecs.DeleteServiceInput{Cluster: name, Service: aws.String("web")}); err != nil {
+		t.Fatal(err)
+	}
+
+	describe("4 service deleted")
+
+	deleted, err := client.DeleteCluster(ctx, &ecs.DeleteClusterInput{Cluster: name})
 	if err != nil {
 		t.Fatal(err)
 	}
-	golden.New(t, golden.WithIgnoreFields("ClusterArn", "ResultMetadata")).Assert(t.Name(), descOutput)
+
+	got["5 deleted"] = aws.ToString(deleted.Cluster.Status)
+	describe("6 after deletion")
+
+	golden.New(t).Assert(t.Name(), got)
 }
 
+// Registering and deregistering answer with the revision they are about.
 func TestECS_RegisterAndDeregisterTaskDefinition(t *testing.T) {
 	client := newECSClient(t)
 	ctx := t.Context()
-	family := "test-task-definition"
+	family := aws.String(uniqueECSName("registered"))
+	got := map[string]any{}
+	report := func(step string, definition *types.TaskDefinition, tags []types.Tag) {
+		got[step] = map[string]any{
+			"revision": definition.Revision, "arn": revisionOf(definition.TaskDefinitionArn), "status": definition.Status,
+			"tags": ecsTagStrings(tags), "deregistered": definition.DeregisteredAt != nil,
+		}
+	}
+	register := func(step string, tags []types.Tag) {
+		t.Helper()
 
-	// Register task definition.
-	registerOutput, err := client.RegisterTaskDefinition(ctx, &ecs.RegisterTaskDefinitionInput{
-		Family: aws.String(family),
-		ContainerDefinitions: []types.ContainerDefinition{
-			{
-				Name:      aws.String("test-container"),
-				Image:     aws.String("nginx:latest"),
-				Essential: aws.Bool(true),
-				Memory:    aws.Int32(512),
-				PortMappings: []types.PortMapping{
-					{
-						ContainerPort: aws.Int32(80),
-						HostPort:      aws.Int32(8080),
-						Protocol:      types.TransportProtocolTcp,
-					},
-				},
-			},
-		},
-		Cpu:         aws.String("256"),
-		Memory:      aws.String("512"),
-		NetworkMode: types.NetworkModeAwsvpc,
-		RequiresCompatibilities: []types.Compatibility{
-			types.CompatibilityFargate,
-		},
+		out, err := client.RegisterTaskDefinition(ctx, &ecs.RegisterTaskDefinitionInput{
+			Family: family, Tags: tags,
+			ContainerDefinitions: []types.ContainerDefinition{{
+				Name: aws.String("web"), Image: aws.String("nginx"), Memory: aws.Int32(128),
+			}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		report(step, out.TaskDefinition, out.Tags)
+	}
+
+	register("1 first", nil)
+	register("2 second, with a tag", []types.Tag{ecsTag("env", "test")})
+
+	out, err := client.DeregisterTaskDefinition(ctx, &ecs.DeregisterTaskDefinitionInput{
+		TaskDefinition: aws.String(*family + ":1"),
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	golden.New(t, golden.WithIgnoreFields("TaskDefinitionArn", "RegisteredAt", "ResultMetadata")).Assert(t.Name()+"_register", registerOutput)
 
-	taskDefArn := *registerOutput.TaskDefinition.TaskDefinitionArn
+	report("3 first deregistered", out.TaskDefinition, nil)
 
-	// Deregister task definition.
-	deregisterOutput, err := client.DeregisterTaskDefinition(ctx, &ecs.DeregisterTaskDefinitionInput{
-		TaskDefinition: aws.String(taskDefArn),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	golden.New(t, golden.WithIgnoreFields("TaskDefinitionArn", "RegisteredAt", "DeregisteredAt", "ResultMetadata")).Assert(t.Name()+"_deregister", deregisterOutput)
+	golden.New(t).Assert(t.Name(), got)
 }
 
+// A task runs the containers of its definition until it is stopped, and is
+// found by its family.
 func TestECS_RunAndStopTask(t *testing.T) {
 	client := newECSClient(t)
 	ctx := t.Context()
-	clusterName := "test-cluster-run-task"
-	family := "test-task-run"
+	cluster := aws.String(uniqueECSName("run"))
+	createECSCluster(t, client, *cluster)
 
-	// Create cluster.
-	_, err := client.CreateCluster(ctx, &ecs.CreateClusterInput{
-		ClusterName: aws.String(clusterName),
-	})
-	if err != nil {
-		t.Fatalf("failed to create cluster: %v", err)
-	}
+	run := func(family string) string {
+		t.Helper()
 
-	t.Cleanup(func() {
-		_, _ = client.DeleteCluster(context.Background(), &ecs.DeleteClusterInput{
-			Cluster: aws.String(clusterName),
-		})
-	})
-
-	// Register task definition.
-	registerOutput, err := client.RegisterTaskDefinition(ctx, &ecs.RegisterTaskDefinitionInput{
-		Family: aws.String(family),
-		ContainerDefinitions: []types.ContainerDefinition{
-			{
-				Name:      aws.String("test-container"),
-				Image:     aws.String("nginx:latest"),
-				Essential: aws.Bool(true),
-				Memory:    aws.Int32(512),
+		registered, err := client.RegisterTaskDefinition(ctx, &ecs.RegisterTaskDefinitionInput{
+			Family: aws.String(family),
+			ContainerDefinitions: []types.ContainerDefinition{
+				{Name: aws.String("web"), Image: aws.String("nginx"), Memory: aws.Int32(128)},
+				{Name: aws.String("log"), Image: aws.String("fluentd"), Memory: aws.Int32(128)},
 			},
-		},
-		Cpu:    aws.String("256"),
-		Memory: aws.String("512"),
-	})
-	if err != nil {
-		t.Fatalf("failed to register task definition: %v", err)
-	}
-
-	taskDefArn := *registerOutput.TaskDefinition.TaskDefinitionArn
-
-	t.Cleanup(func() {
-		_, _ = client.DeregisterTaskDefinition(context.Background(), &ecs.DeregisterTaskDefinitionInput{
-			TaskDefinition: aws.String(taskDefArn),
 		})
-	})
+		if err != nil {
+			t.Fatal(err)
+		}
 
-	// Run task.
-	runOutput, err := client.RunTask(ctx, &ecs.RunTaskInput{
-		Cluster:        aws.String(clusterName),
-		TaskDefinition: aws.String(taskDefArn),
-		Count:          aws.Int32(1),
-		LaunchType:     types.LaunchTypeFargate,
-	})
+		out, err := client.RunTask(ctx, &ecs.RunTaskInput{Cluster: cluster, TaskDefinition: registered.TaskDefinition.TaskDefinitionArn})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return aws.ToString(out.Tasks[0].TaskArn)
+	}
+	family := uniqueECSName("run-one")
+	one, other := run(family), run(uniqueECSName("run-other"))
+	got := map[string]any{}
+	state := func(step string, task types.Task) {
+		containers := []string{}
+		for _, c := range task.Containers {
+			containers = append(containers, aws.ToString(c.Name)+" "+aws.ToString(c.Image)+" "+aws.ToString(c.LastStatus))
+		}
+
+		got[step] = map[string]any{
+			"last": aws.ToString(task.LastStatus), "desired": aws.ToString(task.DesiredStatus),
+			"reason": aws.ToString(task.StoppedReason), "stopped": task.StoppedAt != nil, "containers": containers,
+		}
+	}
+
+	described, err := client.DescribeTasks(ctx, &ecs.DescribeTasksInput{Cluster: cluster, Tasks: []string{one, "none"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	golden.New(t, golden.WithIgnoreFields("TaskArn", "ClusterArn", "TaskDefinitionArn", "CreatedAt", "StartedAt", "PullStartedAt", "PullStoppedAt", "ContainerArn", "ResultMetadata")).Assert(t.Name()+"_run", runOutput)
 
-	taskArn := *runOutput.Tasks[0].TaskArn
+	state("1 running", described.Tasks[0])
 
-	// Stop task.
-	stopOutput, err := client.StopTask(ctx, &ecs.StopTaskInput{
-		Cluster: aws.String(clusterName),
-		Task:    aws.String(taskArn),
-		Reason:  aws.String("Test stop"),
-	})
+	failures := []string{}
+	for _, f := range described.Failures {
+		failures = append(failures, aws.ToString(f.Arn)+" "+aws.ToString(f.Reason))
+	}
+
+	got["2 failures"] = failures
+
+	listed := func(step string, in ecs.ListTasksInput) {
+		t.Helper()
+
+		in.Cluster = cluster
+
+		out, err := client.ListTasks(ctx, &in)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		got[step] = map[string]bool{"one": slices.Contains(out.TaskArns, one), "other": slices.Contains(out.TaskArns, other)}
+	}
+
+	listed("3 of the family", ecs.ListTasksInput{Family: &family})
+
+	stopped, err := client.StopTask(ctx, &ecs.StopTaskInput{Cluster: cluster, Task: &one, Reason: aws.String("Test stop")})
 	if err != nil {
 		t.Fatal(err)
 	}
-	golden.New(t, golden.WithIgnoreFields("TaskArn", "ClusterArn", "TaskDefinitionArn", "ContainerArn", "CreatedAt", "StartedAt", "StoppedAt", "StoppingAt", "PullStartedAt", "PullStoppedAt", "ResultMetadata")).Assert(t.Name()+"_stop", stopOutput)
+
+	state("4 stopped", *stopped.Task)
+	listed("5 running ones", ecs.ListTasksInput{})
+	listed("6 stopped ones", ecs.ListTasksInput{DesiredStatus: types.DesiredStatusStopped})
+
+	golden.New(t).Assert(t.Name(), got)
 }
 
-func TestECS_DescribeTasks(t *testing.T) {
-	client := newECSClient(t)
-	ctx := t.Context()
-	clusterName := "test-cluster-describe-tasks"
-	family := "test-task-describe"
-
-	// Create cluster.
-	_, err := client.CreateCluster(ctx, &ecs.CreateClusterInput{
-		ClusterName: aws.String(clusterName),
-	})
-	if err != nil {
-		t.Fatalf("failed to create cluster: %v", err)
-	}
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteCluster(context.Background(), &ecs.DeleteClusterInput{
-			Cluster: aws.String(clusterName),
-		})
-	})
-
-	// Register task definition.
-	registerOutput, err := client.RegisterTaskDefinition(ctx, &ecs.RegisterTaskDefinitionInput{
-		Family: aws.String(family),
-		ContainerDefinitions: []types.ContainerDefinition{
-			{
-				Name:      aws.String("test-container"),
-				Image:     aws.String("nginx:latest"),
-				Essential: aws.Bool(true),
-				Memory:    aws.Int32(512),
-			},
-		},
-		Cpu:    aws.String("256"),
-		Memory: aws.String("512"),
-	})
-	if err != nil {
-		t.Fatalf("failed to register task definition: %v", err)
-	}
-
-	taskDefArn := *registerOutput.TaskDefinition.TaskDefinitionArn
-
-	t.Cleanup(func() {
-		_, _ = client.DeregisterTaskDefinition(context.Background(), &ecs.DeregisterTaskDefinitionInput{
-			TaskDefinition: aws.String(taskDefArn),
-		})
-	})
-
-	// Run task.
-	runOutput, err := client.RunTask(ctx, &ecs.RunTaskInput{
-		Cluster:        aws.String(clusterName),
-		TaskDefinition: aws.String(taskDefArn),
-		Count:          aws.Int32(1),
-	})
-	if err != nil {
-		t.Fatalf("failed to run task: %v", err)
-	}
-
-	taskArn := *runOutput.Tasks[0].TaskArn
-
-	t.Cleanup(func() {
-		_, _ = client.StopTask(context.Background(), &ecs.StopTaskInput{
-			Cluster: aws.String(clusterName),
-			Task:    aws.String(taskArn),
-		})
-	})
-
-	// Describe tasks.
-	descOutput, err := client.DescribeTasks(ctx, &ecs.DescribeTasksInput{
-		Cluster: aws.String(clusterName),
-		Tasks:   []string{taskArn},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	golden.New(t, golden.WithIgnoreFields("TaskArn", "ClusterArn", "TaskDefinitionArn", "CreatedAt", "StartedAt", "PullStartedAt", "PullStoppedAt", "ContainerArn", "ResultMetadata")).Assert(t.Name(), descOutput)
-}
-
-func TestECS_CreateAndDeleteService(t *testing.T) {
-	client := newECSClient(t)
-	ctx := t.Context()
-	clusterName := "test-cluster-service"
-	serviceName := "test-service"
-	family := "test-task-service"
-
-	// Create cluster.
-	_, err := client.CreateCluster(ctx, &ecs.CreateClusterInput{
-		ClusterName: aws.String(clusterName),
-	})
-	if err != nil {
-		t.Fatalf("failed to create cluster: %v", err)
-	}
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteCluster(context.Background(), &ecs.DeleteClusterInput{
-			Cluster: aws.String(clusterName),
-		})
-	})
-
-	// Register task definition.
-	registerOutput, err := client.RegisterTaskDefinition(ctx, &ecs.RegisterTaskDefinitionInput{
-		Family: aws.String(family),
-		ContainerDefinitions: []types.ContainerDefinition{
-			{
-				Name:      aws.String("test-container"),
-				Image:     aws.String("nginx:latest"),
-				Essential: aws.Bool(true),
-				Memory:    aws.Int32(512),
-			},
-		},
-		Cpu:    aws.String("256"),
-		Memory: aws.String("512"),
-	})
-	if err != nil {
-		t.Fatalf("failed to register task definition: %v", err)
-	}
-
-	taskDefArn := *registerOutput.TaskDefinition.TaskDefinitionArn
-
-	t.Cleanup(func() {
-		_, _ = client.DeregisterTaskDefinition(context.Background(), &ecs.DeregisterTaskDefinitionInput{
-			TaskDefinition: aws.String(taskDefArn),
-		})
-	})
-
-	// Create service.
-	createOutput, err := client.CreateService(ctx, &ecs.CreateServiceInput{
-		Cluster:        aws.String(clusterName),
-		ServiceName:    aws.String(serviceName),
-		TaskDefinition: aws.String(taskDefArn),
-		DesiredCount:   aws.Int32(2),
-		LaunchType:     types.LaunchTypeFargate,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	golden.New(t, golden.WithIgnoreFields("ServiceArn", "ClusterArn", "TaskDefinition", "CreatedAt", "UpdatedAt", "Id", "ResultMetadata")).Assert(t.Name()+"_create", createOutput)
-
-	// Delete service.
-	deleteOutput, err := client.DeleteService(ctx, &ecs.DeleteServiceInput{
-		Cluster: aws.String(clusterName),
-		Service: aws.String(serviceName),
-		Force:   aws.Bool(true),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	golden.New(t, golden.WithIgnoreFields("ServiceArn", "ClusterArn", "TaskDefinition", "CreatedAt", "UpdatedAt", "Id", "ResultMetadata")).Assert(t.Name()+"_delete", deleteOutput)
-}
-
+// A service updated to another task definition runs that one.
 func TestECS_UpdateService(t *testing.T) {
 	client := newECSClient(t)
 	ctx := t.Context()
-	clusterName := "test-cluster-update-service"
-	serviceName := "test-service-update"
-	family := "test-task-update-service"
+	cluster := aws.String(uniqueECSName("update"))
+	createECSCluster(t, client, *cluster)
 
-	// Create cluster.
-	_, err := client.CreateCluster(ctx, &ecs.CreateClusterInput{
-		ClusterName: aws.String(clusterName),
-	})
-	if err != nil {
-		t.Fatalf("failed to create cluster: %v", err)
+	family := aws.String(uniqueECSName("update"))
+	first := registerECSTask(t, client, &ecs.RegisterTaskDefinitionInput{Family: family})
+	second := registerECSTask(t, client, &ecs.RegisterTaskDefinitionInput{Family: family})
+	got := map[string]any{}
+	report := func(step string, service *types.Service) {
+		t.Helper()
+
+		listed, err := client.ListTasks(ctx, &ecs.ListTasksInput{Cluster: cluster, ServiceName: aws.String("web")})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		tasks, err := client.DescribeTasks(ctx, &ecs.DescribeTasksInput{Cluster: cluster, Tasks: listed.TaskArns})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		running := []string{}
+		for _, task := range tasks.Tasks {
+			running = append(running, revisionOf(task.TaskDefinitionArn))
+		}
+
+		got[step] = map[string]any{
+			"launch type": service.LaunchType, "task definition": revisionOf(service.TaskDefinition), "tasks": running,
+		}
 	}
 
-	t.Cleanup(func() {
-		_, _ = client.DeleteCluster(context.Background(), &ecs.DeleteClusterInput{
-			Cluster: aws.String(clusterName),
-		})
-	})
-
-	// Register task definition.
-	registerOutput, err := client.RegisterTaskDefinition(ctx, &ecs.RegisterTaskDefinitionInput{
-		Family: aws.String(family),
-		ContainerDefinitions: []types.ContainerDefinition{
-			{
-				Name:      aws.String("test-container"),
-				Image:     aws.String("nginx:latest"),
-				Essential: aws.Bool(true),
-				Memory:    aws.Int32(512),
-			},
-		},
-		Cpu:    aws.String("256"),
-		Memory: aws.String("512"),
-	})
-	if err != nil {
-		t.Fatalf("failed to register task definition: %v", err)
-	}
-
-	taskDefArn := *registerOutput.TaskDefinition.TaskDefinitionArn
-
-	t.Cleanup(func() {
-		_, _ = client.DeregisterTaskDefinition(context.Background(), &ecs.DeregisterTaskDefinitionInput{
-			TaskDefinition: aws.String(taskDefArn),
-		})
-	})
-
-	// Create service.
-	_, err = client.CreateService(ctx, &ecs.CreateServiceInput{
-		Cluster:        aws.String(clusterName),
-		ServiceName:    aws.String(serviceName),
-		TaskDefinition: aws.String(taskDefArn),
-		DesiredCount:   aws.Int32(1),
-	})
-	if err != nil {
-		t.Fatalf("failed to create service: %v", err)
-	}
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteService(context.Background(), &ecs.DeleteServiceInput{
-			Cluster: aws.String(clusterName),
-			Service: aws.String(serviceName),
-			Force:   aws.Bool(true),
-		})
-	})
-
-	// Update service.
-	updateOutput, err := client.UpdateService(ctx, &ecs.UpdateServiceInput{
-		Cluster:      aws.String(clusterName),
-		Service:      aws.String(serviceName),
-		DesiredCount: aws.Int32(3),
+	created, err := client.CreateService(ctx, &ecs.CreateServiceInput{
+		Cluster: cluster, ServiceName: aws.String("web"), TaskDefinition: first.TaskDefinitionArn,
+		DesiredCount: aws.Int32(1),
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	golden.New(t, golden.WithIgnoreFields("ServiceArn", "ClusterArn", "TaskDefinition", "CreatedAt", "UpdatedAt", "Id", "ResultMetadata")).Assert(t.Name(), updateOutput)
-}
 
-func TestECS_TaskDefinitionRevision(t *testing.T) {
-	client := newECSClient(t)
-	ctx := t.Context()
-	family := "test-task-revision"
+	report("1 created", created.Service)
 
-	var taskDefArns []string
-
-	// Register first task definition.
-	registerOutput1, err := client.RegisterTaskDefinition(ctx, &ecs.RegisterTaskDefinitionInput{
-		Family: aws.String(family),
-		ContainerDefinitions: []types.ContainerDefinition{
-			{
-				Name:      aws.String("container-v1"),
-				Image:     aws.String("nginx:1.0"),
-				Essential: aws.Bool(true),
-				Memory:    aws.Int32(256),
-			},
-		},
+	updated, err := client.UpdateService(ctx, &ecs.UpdateServiceInput{
+		Cluster: cluster, Service: aws.String("web"), TaskDefinition: second.TaskDefinitionArn,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	golden.New(t, golden.WithIgnoreFields("TaskDefinitionArn", "RegisteredAt", "ResultMetadata")).Assert(t.Name()+"_register_v1", registerOutput1)
 
-	taskDefArns = append(taskDefArns, *registerOutput1.TaskDefinition.TaskDefinitionArn)
+	report("2 updated", updated.Service)
 
-	// Register second task definition with same family.
-	registerOutput2, err := client.RegisterTaskDefinition(ctx, &ecs.RegisterTaskDefinitionInput{
-		Family: aws.String(family),
-		ContainerDefinitions: []types.ContainerDefinition{
-			{
-				Name:      aws.String("container-v2"),
-				Image:     aws.String("nginx:2.0"),
-				Essential: aws.Bool(true),
-				Memory:    aws.Int32(512),
-			},
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	golden.New(t, golden.WithIgnoreFields("TaskDefinitionArn", "RegisteredAt", "ResultMetadata")).Assert(t.Name()+"_register_v2", registerOutput2)
-
-	taskDefArns = append(taskDefArns, *registerOutput2.TaskDefinition.TaskDefinitionArn)
-
-	// Cleanup.
-	for _, arn := range taskDefArns {
-		_, _ = client.DeregisterTaskDefinition(ctx, &ecs.DeregisterTaskDefinitionInput{
-			TaskDefinition: aws.String(arn),
-		})
-	}
+	golden.New(t).Assert(t.Name(), got)
 }

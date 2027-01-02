@@ -24,19 +24,33 @@ func newECSCmd() *cobra.Command {
 	cmd.AddCommand(
 		newECSCreateClusterCmd(),
 		newECSCreateServiceCmd(),
+		newECSDeleteAccountSettingCmd(),
 		newECSDeleteClusterCmd(),
 		newECSDeleteServiceCmd(),
+		newECSDeleteTaskDefinitionsCmd(),
 		newECSDeregisterTaskDefinitionCmd(),
 		newECSDescribeClustersCmd(),
+		newECSDescribeServiceDeploymentsCmd(),
 		newECSDescribeServicesCmd(),
 		newECSDescribeTaskDefinitionCmd(),
 		newECSDescribeTasksCmd(),
+		newECSListAccountSettingsCmd(),
 		newECSListClustersCmd(),
+		newECSListServiceDeploymentsCmd(),
 		newECSListServicesCmd(),
+		newECSListTagsForResourceCmd(),
+		newECSListTaskDefinitionFamiliesCmd(),
+		newECSListTaskDefinitionsCmd(),
 		newECSListTasksCmd(),
+		newECSPutAccountSettingCmd(),
+		newECSPutAccountSettingDefaultCmd(),
+		newECSPutClusterCapacityProvidersCmd(),
 		newECSRegisterTaskDefinitionCmd(),
 		newECSRunTaskCmd(),
 		newECSStopTaskCmd(),
+		newECSTagResourceCmd(),
+		newECSUntagResourceCmd(),
+		newECSUpdateClusterCmd(),
 		newECSUpdateServiceCmd(),
 	)
 
@@ -423,6 +437,53 @@ func newECSCreateServiceCmd() *cobra.Command {
 	return cmd
 }
 
+func newECSDeleteAccountSettingCmd() *cobra.Command {
+	var name string
+	var principalArn string
+
+	cmd := &cobra.Command{
+		Use:   "delete-account-setting",
+		Short: "DeleteAccountSetting",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ecs.NewFromConfig(cfg, func(o *ecs.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ecs.DeleteAccountSettingInput{}
+
+			if cmd.Flags().Changed("name") {
+				input.Name = types.SettingName(name)
+			}
+
+			if cmd.Flags().Changed("principal-arn") {
+				input.PrincipalArn = aws.String(principalArn)
+			}
+
+			out, err := client.DeleteAccountSetting(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("delete-account-setting failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&name, "name", "", "Name")
+
+	cmd.Flags().StringVar(&principalArn, "principal-arn", "", "Principal arn")
+
+	return cmd
+}
+
 func newECSDeleteClusterCmd() *cobra.Command {
 	var cluster string
 
@@ -524,6 +585,46 @@ func newECSDeleteServiceCmd() *cobra.Command {
 	return cmd
 }
 
+func newECSDeleteTaskDefinitionsCmd() *cobra.Command {
+	var taskDefinitions []string
+
+	cmd := &cobra.Command{
+		Use:   "delete-task-definitions",
+		Short: "DeleteTaskDefinitions",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ecs.NewFromConfig(cfg, func(o *ecs.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ecs.DeleteTaskDefinitionsInput{}
+
+			if len(taskDefinitions) > 0 {
+				input.TaskDefinitions = taskDefinitions
+			}
+
+			out, err := client.DeleteTaskDefinitions(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("delete-task-definitions failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringArrayVar(&taskDefinitions, "task-definitions", nil, "Task definitions")
+
+	return cmd
+}
+
 func newECSDeregisterTaskDefinitionCmd() *cobra.Command {
 	var taskDefinition string
 
@@ -607,6 +708,46 @@ func newECSDescribeClustersCmd() *cobra.Command {
 	cmd.Flags().StringArrayVar(&clusters, "clusters", nil, "Clusters")
 
 	cmd.Flags().StringArrayVar(&include, "include", nil, "Include")
+
+	return cmd
+}
+
+func newECSDescribeServiceDeploymentsCmd() *cobra.Command {
+	var serviceDeploymentArns []string
+
+	cmd := &cobra.Command{
+		Use:   "describe-service-deployments",
+		Short: "DescribeServiceDeployments",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ecs.NewFromConfig(cfg, func(o *ecs.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ecs.DescribeServiceDeploymentsInput{}
+
+			if len(serviceDeploymentArns) > 0 {
+				input.ServiceDeploymentArns = serviceDeploymentArns
+			}
+
+			out, err := client.DescribeServiceDeployments(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("describe-service-deployments failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringArrayVar(&serviceDeploymentArns, "service-deployment-arns", nil, "Service deployment arns")
 
 	return cmd
 }
@@ -766,6 +907,88 @@ func newECSDescribeTasksCmd() *cobra.Command {
 	return cmd
 }
 
+func newECSListAccountSettingsCmd() *cobra.Command {
+	var effectiveSettings bool
+	var noEffectiveSettings bool
+	var maxResults int32
+	var name string
+	var nextToken string
+	var principalArn string
+	var value string
+
+	cmd := &cobra.Command{
+		Use:   "list-account-settings",
+		Short: "ListAccountSettings",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ecs.NewFromConfig(cfg, func(o *ecs.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ecs.ListAccountSettingsInput{}
+
+			if cmd.Flags().Changed("effective-settings") {
+				input.EffectiveSettings = effectiveSettings
+			}
+
+			if cmd.Flags().Changed("no-effective-settings") {
+				input.EffectiveSettings = !noEffectiveSettings
+			}
+
+			if cmd.Flags().Changed("max-results") {
+				input.MaxResults = maxResults
+			}
+
+			if cmd.Flags().Changed("name") {
+				input.Name = types.SettingName(name)
+			}
+
+			if cmd.Flags().Changed("next-token") {
+				input.NextToken = aws.String(nextToken)
+			}
+
+			if cmd.Flags().Changed("principal-arn") {
+				input.PrincipalArn = aws.String(principalArn)
+			}
+
+			if cmd.Flags().Changed("value") {
+				input.Value = aws.String(value)
+			}
+
+			out, err := client.ListAccountSettings(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("list-account-settings failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().BoolVar(&effectiveSettings, "effective-settings", false, "Effective settings")
+	cmd.Flags().BoolVar(&noEffectiveSettings, "no-effective-settings", false, "No effective settings")
+	cmd.MarkFlagsMutuallyExclusive("effective-settings", "no-effective-settings")
+
+	cmd.Flags().Int32Var(&maxResults, "max-results", 0, "Max results")
+
+	cmd.Flags().StringVar(&name, "name", "", "Name")
+
+	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
+
+	cmd.Flags().StringVar(&principalArn, "principal-arn", "", "Principal arn")
+
+	cmd.Flags().StringVar(&value, "value", "", "Value")
+
+	return cmd
+}
+
 func newECSListClustersCmd() *cobra.Command {
 	var maxResults int32
 	var nextToken string
@@ -809,6 +1032,83 @@ func newECSListClustersCmd() *cobra.Command {
 	cmd.Flags().Int32Var(&maxResults, "max-results", 0, "Max results")
 
 	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
+
+	return cmd
+}
+
+func newECSListServiceDeploymentsCmd() *cobra.Command {
+	var service string
+	var cluster string
+	var createdAt string
+	var maxResults int32
+	var nextToken string
+	var status []string
+
+	cmd := &cobra.Command{
+		Use:   "list-service-deployments",
+		Short: "ListServiceDeployments",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ecs.NewFromConfig(cfg, func(o *ecs.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ecs.ListServiceDeploymentsInput{}
+
+			if cmd.Flags().Changed("service") {
+				input.Service = aws.String(service)
+			}
+
+			if cmd.Flags().Changed("cluster") {
+				input.Cluster = aws.String(cluster)
+			}
+
+			if createdAt != "" {
+				if err := json.Unmarshal([]byte(createdAt), &input.CreatedAt); err != nil {
+					return fmt.Errorf("list-service-deployments: parse --created-at: %w", err)
+				}
+			}
+
+			if cmd.Flags().Changed("max-results") {
+				input.MaxResults = aws.Int32(maxResults)
+			}
+
+			if cmd.Flags().Changed("next-token") {
+				input.NextToken = aws.String(nextToken)
+			}
+
+			for _, s := range status {
+				input.Status = append(input.Status, types.ServiceDeploymentStatus(s))
+			}
+
+			out, err := client.ListServiceDeployments(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("list-service-deployments failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&service, "service", "", "Service")
+
+	cmd.Flags().StringVar(&cluster, "cluster", "", "Cluster")
+
+	cmd.Flags().StringVar(&createdAt, "created-at", "", "Created at (JSON)")
+
+	cmd.Flags().Int32Var(&maxResults, "max-results", 0, "Max results")
+
+	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
+
+	cmd.Flags().StringArrayVar(&status, "status", nil, "Status")
 
 	return cmd
 }
@@ -884,6 +1184,175 @@ func newECSListServicesCmd() *cobra.Command {
 	cmd.Flags().StringVar(&resourceManagementType, "resource-management-type", "", "Resource management type")
 
 	cmd.Flags().StringVar(&schedulingStrategy, "scheduling-strategy", "", "Scheduling strategy")
+
+	return cmd
+}
+
+func newECSListTagsForResourceCmd() *cobra.Command {
+	var resourceArn string
+
+	cmd := &cobra.Command{
+		Use:   "list-tags-for-resource",
+		Short: "ListTagsForResource",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ecs.NewFromConfig(cfg, func(o *ecs.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ecs.ListTagsForResourceInput{}
+
+			if cmd.Flags().Changed("resource-arn") {
+				input.ResourceArn = aws.String(resourceArn)
+			}
+
+			out, err := client.ListTagsForResource(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("list-tags-for-resource failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&resourceArn, "resource-arn", "", "Resource arn")
+
+	return cmd
+}
+
+func newECSListTaskDefinitionFamiliesCmd() *cobra.Command {
+	var familyPrefix string
+	var maxResults int32
+	var nextToken string
+	var status string
+
+	cmd := &cobra.Command{
+		Use:   "list-task-definition-families",
+		Short: "ListTaskDefinitionFamilies",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ecs.NewFromConfig(cfg, func(o *ecs.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ecs.ListTaskDefinitionFamiliesInput{}
+
+			if cmd.Flags().Changed("family-prefix") {
+				input.FamilyPrefix = aws.String(familyPrefix)
+			}
+
+			if cmd.Flags().Changed("max-results") {
+				input.MaxResults = aws.Int32(maxResults)
+			}
+
+			if cmd.Flags().Changed("next-token") {
+				input.NextToken = aws.String(nextToken)
+			}
+
+			if cmd.Flags().Changed("status") {
+				input.Status = types.TaskDefinitionFamilyStatus(status)
+			}
+
+			out, err := client.ListTaskDefinitionFamilies(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("list-task-definition-families failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&familyPrefix, "family-prefix", "", "Family prefix")
+
+	cmd.Flags().Int32Var(&maxResults, "max-results", 0, "Max results")
+
+	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
+
+	cmd.Flags().StringVar(&status, "status", "", "Status")
+
+	return cmd
+}
+
+func newECSListTaskDefinitionsCmd() *cobra.Command {
+	var familyPrefix string
+	var maxResults int32
+	var nextToken string
+	var sort string
+	var status string
+
+	cmd := &cobra.Command{
+		Use:   "list-task-definitions",
+		Short: "ListTaskDefinitions",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ecs.NewFromConfig(cfg, func(o *ecs.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ecs.ListTaskDefinitionsInput{}
+
+			if cmd.Flags().Changed("family-prefix") {
+				input.FamilyPrefix = aws.String(familyPrefix)
+			}
+
+			if cmd.Flags().Changed("max-results") {
+				input.MaxResults = aws.Int32(maxResults)
+			}
+
+			if cmd.Flags().Changed("next-token") {
+				input.NextToken = aws.String(nextToken)
+			}
+
+			if cmd.Flags().Changed("sort") {
+				input.Sort = types.SortOrder(sort)
+			}
+
+			if cmd.Flags().Changed("status") {
+				input.Status = types.TaskDefinitionStatus(status)
+			}
+
+			out, err := client.ListTaskDefinitions(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("list-task-definitions failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&familyPrefix, "family-prefix", "", "Family prefix")
+
+	cmd.Flags().Int32Var(&maxResults, "max-results", 0, "Max results")
+
+	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
+
+	cmd.Flags().StringVar(&sort, "sort", "", "Sort")
+
+	cmd.Flags().StringVar(&status, "status", "", "Status")
 
 	return cmd
 }
@@ -987,6 +1456,165 @@ func newECSListTasksCmd() *cobra.Command {
 	cmd.Flags().StringVar(&serviceName, "service-name", "", "Service name")
 
 	cmd.Flags().StringVar(&startedBy, "started-by", "", "Started by")
+
+	return cmd
+}
+
+func newECSPutAccountSettingCmd() *cobra.Command {
+	var name string
+	var value string
+	var principalArn string
+
+	cmd := &cobra.Command{
+		Use:   "put-account-setting",
+		Short: "PutAccountSetting",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ecs.NewFromConfig(cfg, func(o *ecs.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ecs.PutAccountSettingInput{}
+
+			if cmd.Flags().Changed("name") {
+				input.Name = types.SettingName(name)
+			}
+
+			if cmd.Flags().Changed("value") {
+				input.Value = aws.String(value)
+			}
+
+			if cmd.Flags().Changed("principal-arn") {
+				input.PrincipalArn = aws.String(principalArn)
+			}
+
+			out, err := client.PutAccountSetting(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("put-account-setting failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&name, "name", "", "Name")
+
+	cmd.Flags().StringVar(&value, "value", "", "Value")
+
+	cmd.Flags().StringVar(&principalArn, "principal-arn", "", "Principal arn")
+
+	return cmd
+}
+
+func newECSPutAccountSettingDefaultCmd() *cobra.Command {
+	var name string
+	var value string
+
+	cmd := &cobra.Command{
+		Use:   "put-account-setting-default",
+		Short: "PutAccountSettingDefault",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ecs.NewFromConfig(cfg, func(o *ecs.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ecs.PutAccountSettingDefaultInput{}
+
+			if cmd.Flags().Changed("name") {
+				input.Name = types.SettingName(name)
+			}
+
+			if cmd.Flags().Changed("value") {
+				input.Value = aws.String(value)
+			}
+
+			out, err := client.PutAccountSettingDefault(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("put-account-setting-default failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&name, "name", "", "Name")
+
+	cmd.Flags().StringVar(&value, "value", "", "Value")
+
+	return cmd
+}
+
+func newECSPutClusterCapacityProvidersCmd() *cobra.Command {
+	var capacityProviders []string
+	var cluster string
+	var defaultCapacityProviderStrategy []string
+
+	cmd := &cobra.Command{
+		Use:   "put-cluster-capacity-providers",
+		Short: "PutClusterCapacityProviders",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ecs.NewFromConfig(cfg, func(o *ecs.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ecs.PutClusterCapacityProvidersInput{}
+
+			if len(capacityProviders) > 0 {
+				input.CapacityProviders = capacityProviders
+			}
+
+			if cmd.Flags().Changed("cluster") {
+				input.Cluster = aws.String(cluster)
+			}
+
+			for _, raw := range defaultCapacityProviderStrategy {
+				var val types.CapacityProviderStrategyItem
+				if err := cligen.SetFieldsFromKV(reflect.ValueOf(&val).Elem(), raw); err != nil {
+					return fmt.Errorf("put-cluster-capacity-providers: parse --default-capacity-provider-strategy: %w", err)
+				}
+				input.DefaultCapacityProviderStrategy = append(input.DefaultCapacityProviderStrategy, val)
+			}
+
+			out, err := client.PutClusterCapacityProviders(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("put-cluster-capacity-providers failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringArrayVar(&capacityProviders, "capacity-providers", nil, "Capacity providers")
+
+	cmd.Flags().StringVar(&cluster, "cluster", "", "Cluster")
+
+	cmd.Flags().StringArrayVar(&defaultCapacityProviderStrategy, "default-capacity-provider-strategy", nil, "Default capacity provider strategy (key=value,key2=value2, repeatable)")
 
 	return cmd
 }
@@ -1439,6 +2067,167 @@ func newECSStopTaskCmd() *cobra.Command {
 	cmd.Flags().StringVar(&cluster, "cluster", "", "Cluster")
 
 	cmd.Flags().StringVar(&reason, "reason", "", "Reason")
+
+	return cmd
+}
+
+func newECSTagResourceCmd() *cobra.Command {
+	var resourceArn string
+	var tags []string
+
+	cmd := &cobra.Command{
+		Use:   "tag-resource",
+		Short: "TagResource",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ecs.NewFromConfig(cfg, func(o *ecs.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ecs.TagResourceInput{}
+
+			if cmd.Flags().Changed("resource-arn") {
+				input.ResourceArn = aws.String(resourceArn)
+			}
+
+			for _, raw := range tags {
+				var val types.Tag
+				if err := cligen.SetFieldsFromKV(reflect.ValueOf(&val).Elem(), raw); err != nil {
+					return fmt.Errorf("tag-resource: parse --tags: %w", err)
+				}
+				input.Tags = append(input.Tags, val)
+			}
+
+			_, err = client.TagResource(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("tag-resource failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&resourceArn, "resource-arn", "", "Resource arn")
+
+	cmd.Flags().StringArrayVar(&tags, "tags", nil, "Tags (key=value,key2=value2, repeatable)")
+
+	return cmd
+}
+
+func newECSUntagResourceCmd() *cobra.Command {
+	var resourceArn string
+	var tagKeys []string
+
+	cmd := &cobra.Command{
+		Use:   "untag-resource",
+		Short: "UntagResource",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ecs.NewFromConfig(cfg, func(o *ecs.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ecs.UntagResourceInput{}
+
+			if cmd.Flags().Changed("resource-arn") {
+				input.ResourceArn = aws.String(resourceArn)
+			}
+
+			if len(tagKeys) > 0 {
+				input.TagKeys = tagKeys
+			}
+
+			_, err = client.UntagResource(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("untag-resource failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&resourceArn, "resource-arn", "", "Resource arn")
+
+	cmd.Flags().StringArrayVar(&tagKeys, "tag-keys", nil, "Tag keys")
+
+	return cmd
+}
+
+func newECSUpdateClusterCmd() *cobra.Command {
+	var cluster string
+	var configuration string
+	var serviceConnectDefaults string
+	var settings []string
+
+	cmd := &cobra.Command{
+		Use:   "update-cluster",
+		Short: "UpdateCluster",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ecs.NewFromConfig(cfg, func(o *ecs.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ecs.UpdateClusterInput{}
+
+			if cmd.Flags().Changed("cluster") {
+				input.Cluster = aws.String(cluster)
+			}
+
+			if configuration != "" {
+				if err := json.Unmarshal([]byte(configuration), &input.Configuration); err != nil {
+					return fmt.Errorf("update-cluster: parse --configuration: %w", err)
+				}
+			}
+
+			if serviceConnectDefaults != "" {
+				var val types.ClusterServiceConnectDefaultsRequest
+				if err := cligen.SetFieldsFromKV(reflect.ValueOf(&val).Elem(), serviceConnectDefaults); err != nil {
+					return fmt.Errorf("update-cluster: parse --service-connect-defaults: %w", err)
+				}
+				input.ServiceConnectDefaults = &val
+			}
+
+			for _, raw := range settings {
+				var val types.ClusterSetting
+				if err := cligen.SetFieldsFromKV(reflect.ValueOf(&val).Elem(), raw); err != nil {
+					return fmt.Errorf("update-cluster: parse --settings: %w", err)
+				}
+				input.Settings = append(input.Settings, val)
+			}
+
+			out, err := client.UpdateCluster(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("update-cluster failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&cluster, "cluster", "", "Cluster")
+
+	cmd.Flags().StringVar(&configuration, "configuration", "", "Configuration (JSON)")
+
+	cmd.Flags().StringVar(&serviceConnectDefaults, "service-connect-defaults", "", "Service connect defaults (key=value,key2=value2)")
+
+	cmd.Flags().StringArrayVar(&settings, "settings", nil, "Settings (key=value,key2=value2, repeatable)")
 
 	return cmd
 }

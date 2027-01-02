@@ -49,14 +49,21 @@ type Cluster struct {
 	PendingTasksCount                 int    `json:"pendingTasksCount"`
 	ActiveServicesCount               int    `json:"activeServicesCount"`
 	Tags                              []Tag  `json:"tags,omitempty"`
+
+	Settings          []ClusterSetting `json:"settings,omitempty"`
+	CapacityProviders []string         `json:"capacityProviders"`
+	// These are kept and reported as they were given.
+	Configuration                   json.RawMessage `json:"configuration,omitempty"`
+	ServiceConnectDefaults          json.RawMessage `json:"serviceConnectDefaults,omitempty"`
+	DefaultCapacityProviderStrategy json.RawMessage `json:"defaultCapacityProviderStrategy,omitempty"`
 }
 
 // TaskDefinition represents an ECS task definition.
 type TaskDefinition struct {
-	TaskDefinitionArn       string                `json:"taskDefinitionArn"`
+	TaskDefinitionArn       string                `json:"taskDefinitionArn,omitempty"`
 	Family                  string                `json:"family"`
-	Revision                int                   `json:"revision"`
-	Status                  string                `json:"status"`
+	Revision                int                   `json:"revision,omitempty"`
+	Status                  string                `json:"status,omitempty"`
 	ContainerDefinitions    []ContainerDefinition `json:"containerDefinitions"`
 	CPU                     string                `json:"cpu,omitempty"`
 	Memory                  string                `json:"memory,omitempty"`
@@ -65,26 +72,13 @@ type TaskDefinition struct {
 	ExecutionRoleArn        string                `json:"executionRoleArn,omitempty"`
 	TaskRoleArn             string                `json:"taskRoleArn,omitempty"`
 	Tags                    []Tag                 `json:"tags,omitempty"`
-}
-
-// ContainerDefinition represents a container in a task definition.
-type ContainerDefinition struct {
-	Name         string         `json:"name"`
-	Image        string         `json:"image"`
-	CPU          int            `json:"cpu,omitempty"`
-	Memory       int            `json:"memory,omitempty"`
-	Essential    bool           `json:"essential"`
-	PortMappings []PortMapping  `json:"portMappings,omitempty"`
-	Environment  []KeyValuePair `json:"environment,omitempty"`
-	Command      []string       `json:"command,omitempty"`
-	EntryPoint   []string       `json:"entryPoint,omitempty"`
-}
-
-// PortMapping represents a port mapping.
-type PortMapping struct {
-	ContainerPort int    `json:"containerPort"`
-	HostPort      int    `json:"hostPort,omitempty"`
-	Protocol      string `json:"protocol,omitempty"`
+	Compatibilities         []string              `json:"compatibilities,omitempty"`
+	RegisteredAt            *Timestamp            `json:"registeredAt,omitempty"`
+	RegisteredBy            string                `json:"registeredBy,omitempty"`
+	DeregisteredAt          *Timestamp            `json:"deregisteredAt,omitempty"`
+	DeleteRequestedAt       *Timestamp            `json:"deleteRequestedAt,omitempty"`
+	// Members are the others, such as volumes and runtimePlatform.
+	Members Members `json:"-"`
 }
 
 // KeyValuePair represents a key-value pair.
@@ -188,10 +182,12 @@ type ServiceResource struct {
 	LoadBalancers        []LoadBalancer        `json:"loadBalancers"`
 	NetworkConfiguration *NetworkConfiguration `json:"networkConfiguration,omitempty"`
 	SchedulingStrategy   string                `json:"schedulingStrategy,omitempty"`
-	// DeploymentController is reported only when the request named one: with
-	// it, Terraform follows deployments through actions kumo does not have.
 	DeploymentController *DeploymentController `json:"deploymentController,omitempty"`
 	RoleArn              string                `json:"roleArn,omitempty"`
+	CreatedAt            *Timestamp            `json:"createdAt,omitempty"`
+	CreatedBy            string                `json:"createdBy,omitempty"`
+	// Events are what happened to the tasks of the service, newest first.
+	Events []ServiceEvent `json:"events"`
 	ServiceSettings
 }
 
@@ -202,12 +198,9 @@ type ServiceSettings struct {
 	HealthCheckGracePeriodSeconds *int            `json:"healthCheckGracePeriodSeconds,omitempty"`
 	PlatformVersion               string          `json:"platformVersion,omitempty"`
 	PropagateTags                 string          `json:"propagateTags,omitempty"`
-	EnableExecuteCommand          *bool           `json:"enableExecuteCommand,omitempty"`
-	AvailabilityZoneRebalancing   string          `json:"availabilityZoneRebalancing,omitempty"`
 	CapacityProviderStrategy      json.RawMessage `json:"capacityProviderStrategy,omitempty"`
-	PlacementConstraints          json.RawMessage `json:"placementConstraints,omitempty"`
-	PlacementStrategy             json.RawMessage `json:"placementStrategy,omitempty"`
-	ServiceRegistries             json.RawMessage `json:"serviceRegistries,omitempty"`
+	// Members are those of keptServiceMembers that were given.
+	Members Members `json:"-"`
 }
 
 // LoadBalancer is the container of a service that a load balancer sends to.
@@ -245,6 +238,9 @@ type Deployment struct {
 	PendingCount   int        `json:"pendingCount"`
 	CreatedAt      *Timestamp `json:"createdAt,omitempty"`
 	UpdatedAt      *Timestamp `json:"updatedAt,omitempty"`
+	// RolloutState is how far a deployment of the ECS controller has got.
+	RolloutState       string `json:"rolloutState,omitempty"`
+	RolloutStateReason string `json:"rolloutStateReason,omitempty"`
 }
 
 // Tag represents a resource tag.
@@ -257,8 +253,26 @@ type Tag struct {
 
 // CreateClusterRequest represents a CreateCluster request.
 type CreateClusterRequest struct {
-	ClusterName string `json:"clusterName"`
-	Tags        []Tag  `json:"tags,omitempty"`
+	ClusterName                     string           `json:"clusterName"`
+	Tags                            []Tag            `json:"tags,omitempty"`
+	Settings                        []ClusterSetting `json:"settings,omitempty"`
+	Configuration                   json.RawMessage  `json:"configuration,omitempty"`
+	ServiceConnectDefaults          json.RawMessage  `json:"serviceConnectDefaults,omitempty"`
+	CapacityProviders               []string         `json:"capacityProviders,omitempty"`
+	DefaultCapacityProviderStrategy json.RawMessage  `json:"defaultCapacityProviderStrategy,omitempty"`
+}
+
+// validate fails if no cluster can be created as the request asks.
+func (r *CreateClusterRequest) validate() error {
+	if err := checkTags(r.Tags); err != nil {
+		return err
+	}
+
+	if err := checkClusterSettings(r.Settings); err != nil {
+		return err
+	}
+
+	return checkCapacityProviders(r.CapacityProviders, r.DefaultCapacityProviderStrategy)
 }
 
 // DeleteClusterRequest represents a DeleteCluster request.
@@ -269,6 +283,7 @@ type DeleteClusterRequest struct {
 // DescribeClustersRequest represents a DescribeClusters request.
 type DescribeClustersRequest struct {
 	Clusters []string `json:"clusters,omitempty"`
+	Include  []string `json:"include,omitempty"`
 }
 
 // ListClustersRequest represents a ListClusters request.
@@ -277,17 +292,10 @@ type ListClustersRequest struct {
 	NextToken  string `json:"nextToken,omitempty"`
 }
 
-// RegisterTaskDefinitionRequest represents a RegisterTaskDefinition request.
+// RegisterTaskDefinitionRequest represents a RegisterTaskDefinition request,
+// which has the members of the task definition it asks for.
 type RegisterTaskDefinitionRequest struct {
-	Family                  string                `json:"family"`
-	ContainerDefinitions    []ContainerDefinition `json:"containerDefinitions"`
-	CPU                     string                `json:"cpu,omitempty"`
-	Memory                  string                `json:"memory,omitempty"`
-	NetworkMode             string                `json:"networkMode,omitempty"`
-	RequiresCompatibilities []string              `json:"requiresCompatibilities,omitempty"`
-	ExecutionRoleArn        string                `json:"executionRoleArn,omitempty"`
-	TaskRoleArn             string                `json:"taskRoleArn,omitempty"`
-	Tags                    []Tag                 `json:"tags,omitempty"`
+	TaskDefinition
 }
 
 // DeregisterTaskDefinitionRequest represents a DeregisterTaskDefinition request.
@@ -304,6 +312,11 @@ type RunTaskRequest struct {
 	Group          string `json:"group,omitempty"`
 	StartedBy      string `json:"startedBy,omitempty"`
 	Tags           []Tag  `json:"tags,omitempty"`
+	PropagateTags  string `json:"propagateTags,omitempty"`
+	// NetworkConfiguration is required by tasks of the awsvpc mode.
+	NetworkConfiguration *NetworkConfiguration `json:"networkConfiguration,omitempty"`
+	// subnetBlocks are the blocks of those subnets, which the service looks up.
+	subnetBlocks map[string]string
 }
 
 // StopTaskRequest represents a StopTask request.
@@ -317,6 +330,7 @@ type StopTaskRequest struct {
 type DescribeTasksRequest struct {
 	Cluster string   `json:"cluster,omitempty"`
 	Tasks   []string `json:"tasks"`
+	Include []string `json:"include,omitempty"`
 }
 
 // CreateServiceRequest represents a CreateService request.

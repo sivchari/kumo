@@ -4,6 +4,7 @@ package ecs
 import (
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/sivchari/kumo/internal/service"
@@ -28,22 +29,37 @@ func (s *Service) DispatchAction(w http.ResponseWriter, r *http.Request) {
 // actions returns the handlers by the name of their action.
 func (s *Service) actions() map[string]http.HandlerFunc {
 	return map[string]http.HandlerFunc{
-		"CreateCluster":            s.CreateCluster,
-		"DeleteCluster":            s.DeleteCluster,
-		"DescribeClusters":         s.DescribeClusters,
-		"ListClusters":             s.ListClusters,
-		"RegisterTaskDefinition":   s.RegisterTaskDefinition,
-		"DeregisterTaskDefinition": s.DeregisterTaskDefinition,
-		"DescribeTaskDefinition":   s.DescribeTaskDefinition,
-		"RunTask":                  s.RunTask,
-		"StopTask":                 s.StopTask,
-		"DescribeTasks":            s.DescribeTasks,
-		"CreateService":            s.CreateService,
-		"DeleteService":            s.DeleteService,
-		"UpdateService":            s.UpdateService,
-		"DescribeServices":         s.DescribeServices,
-		"ListServices":             s.ListServices,
-		"ListTasks":                s.ListTasks,
+		"PutAccountSetting":           s.PutAccountSetting,
+		"PutAccountSettingDefault":    s.PutAccountSettingDefault,
+		"DeleteAccountSetting":        s.DeleteAccountSetting,
+		"ListAccountSettings":         s.ListAccountSettings,
+		"CreateCluster":               s.CreateCluster,
+		"DeleteCluster":               s.DeleteCluster,
+		"DescribeClusters":            s.DescribeClusters,
+		"ListClusters":                s.ListClusters,
+		"UpdateCluster":               s.UpdateCluster,
+		"UpdateClusterSettings":       s.UpdateCluster,
+		"PutClusterCapacityProviders": s.PutClusterCapacityProviders,
+		"RegisterTaskDefinition":      s.RegisterTaskDefinition,
+		"DeregisterTaskDefinition":    s.DeregisterTaskDefinition,
+		"DescribeTaskDefinition":      s.DescribeTaskDefinition,
+		"DeleteTaskDefinitions":       s.DeleteTaskDefinitions,
+		"ListTaskDefinitions":         s.ListTaskDefinitions,
+		"ListTaskDefinitionFamilies":  s.ListTaskDefinitionFamilies,
+		"RunTask":                     s.RunTask,
+		"StopTask":                    s.StopTask,
+		"DescribeTasks":               s.DescribeTasks,
+		"ListServiceDeployments":      s.ListServiceDeployments,
+		"DescribeServiceDeployments":  s.DescribeServiceDeployments,
+		"TagResource":                 s.TagResource,
+		"UntagResource":               s.UntagResource,
+		"ListTagsForResource":         s.ListTagsForResource,
+		"CreateService":               s.CreateService,
+		"DeleteService":               s.DeleteService,
+		"UpdateService":               s.UpdateService,
+		"DescribeServices":            s.DescribeServices,
+		"ListServices":                s.ListServices,
+		"ListTasks":                   s.ListTasks,
 	}
 }
 
@@ -52,6 +68,12 @@ func (s *Service) CreateCluster(w http.ResponseWriter, r *http.Request) {
 	var req CreateClusterRequest
 	if err := service.ReadJSONRequest(r, &req); err != nil {
 		writeECSError(w, "SerializationException", "Failed to parse request body", http.StatusBadRequest)
+
+		return
+	}
+
+	if err := req.validate(); err != nil {
+		handleECSError(w, err)
 
 		return
 	}
@@ -125,6 +147,10 @@ func (s *Service) DescribeClusters(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	for i := range clusters {
+		clusters[i].onlyIncluded(req.Include)
+	}
+
 	writeJSONResponse(w, DescribeClustersResponse{
 		Clusters: clusters,
 		Failures: failures,
@@ -140,22 +166,25 @@ func (s *Service) ListClusters(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if req.MaxResults != 0 && (req.MaxResults < 1 || req.MaxResults > 100) {
-		writeECSError(w, "InvalidParameterException", "maxResults must be between 1 and 100", http.StatusBadRequest)
-
-		return
-	}
-
-	clusterArns, nextToken, err := s.storage.ListClusters(r.Context(), req.MaxResults, req.NextToken)
+	clusterArns, _, err := s.storage.ListClusters(r.Context(), req.MaxResults, req.NextToken)
 	if err != nil {
 		writeECSError(w, "InternalServerError", "Internal server error", http.StatusInternalServerError)
 
 		return
 	}
 
+	slices.Sort(clusterArns)
+
+	page, next, err := pageOfArns(clusterArns, req.MaxResults, req.NextToken, maxListed)
+	if err != nil {
+		handleECSError(w, err)
+
+		return
+	}
+
 	writeJSONResponse(w, ListClustersResponse{
-		ClusterArns: clusterArns,
-		NextToken:   nextToken,
+		ClusterArns: page,
+		NextToken:   next,
 	})
 }
 
@@ -180,6 +209,12 @@ func (s *Service) RegisterTaskDefinition(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
+	if err := checkTags(req.Tags); err != nil {
+		handleECSError(w, err)
+
+		return
+	}
+
 	taskDef, err := s.storage.RegisterTaskDefinition(r.Context(), &req)
 	if err != nil {
 		var ecsErr *Error
@@ -195,7 +230,7 @@ func (s *Service) RegisterTaskDefinition(w http.ResponseWriter, r *http.Request)
 	}
 
 	writeJSONResponse(w, RegisterTaskDefinitionResponse{
-		TaskDefinition: taskDef,
+		TaskDefinition: taskDef.reported(),
 		Tags:           taskDef.Tags,
 	})
 }
@@ -230,7 +265,7 @@ func (s *Service) DeregisterTaskDefinition(w http.ResponseWriter, r *http.Reques
 	}
 
 	writeJSONResponse(w, DeregisterTaskDefinitionResponse{
-		TaskDefinition: taskDef,
+		TaskDefinition: taskDef.reported(),
 	})
 }
 
@@ -249,7 +284,17 @@ func (s *Service) RunTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	tasks, failures, err := s.storage.RunTask(r.Context(), &req)
+	if err := req.validate(); err != nil {
+		handleECSError(w, err)
+
+		return
+	}
+
+	// The addresses of tasks are handed out one request at a time.
+	s.scheduling.Lock()
+	defer s.scheduling.Unlock()
+
+	tasks, failures, err := s.runTasks(r.Context(), &req)
 	if err != nil {
 		var ecsErr *Error
 		if errors.As(err, &ecsErr) {
@@ -333,6 +378,12 @@ func (s *Service) DescribeTasks(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !slices.Contains(req.Include, includeTags) {
+		for i := range tasks {
+			tasks[i].Tags = nil
+		}
+	}
+
 	writeJSONResponse(w, DescribeTasksResponse{
 		Tasks:    tasks,
 		Failures: failures,
@@ -360,8 +411,8 @@ func (s *Service) CreateService(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if req.DesiredCount < 0 {
-		writeECSError(w, errInvalidParameter, "desiredCount must not be negative", http.StatusBadRequest)
+	if err := req.validate(); err != nil {
+		handleECSError(w, err)
 
 		return
 	}
@@ -446,8 +497,8 @@ func (s *Service) UpdateService(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if req.DesiredCount != nil && *req.DesiredCount < 0 {
-		writeECSError(w, errInvalidParameter, "desiredCount must not be negative", http.StatusBadRequest)
+	if req.DesiredCount != nil && !validDesiredCount(*req.DesiredCount) {
+		writeECSError(w, errInvalidParameter, msgDesiredCount, http.StatusBadRequest)
 
 		return
 	}

@@ -127,6 +127,10 @@ func TestECS_ServiceLoadBalancer(t *testing.T) {
 	// The task of a known address, as which one stops says which ones a scale-in
 	// keeps.
 	running := ecsServiceTasks(t, client, *cluster, "web", types.DesiredStatusRunning)
+	if len(running) == 0 {
+		t.Fatal("the service runs no task")
+	}
+
 	first := slices.MinFunc(running, func(a, b types.Task) int {
 		return strings.Compare(ecsTaskAddress(a), ecsTaskAddress(b))
 	})

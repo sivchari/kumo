@@ -39,10 +39,14 @@ type Storage interface {
 	CreateCluster(ctx context.Context, req *CreateClusterRequest) (*Cluster, error)
 	DeleteCluster(ctx context.Context, cluster string) (*Cluster, error)
 	DescribeClusters(ctx context.Context, clusters []string) ([]Cluster, []Failure, error)
+	EditCluster(ctx context.Context, cluster string, edit func(*Cluster)) (*Cluster, error)
 	ListClusters(ctx context.Context, maxResults int, nextToken string) ([]string, string, error)
 
 	RegisterTaskDefinition(ctx context.Context, req *RegisterTaskDefinitionRequest) (*TaskDefinition, error)
 	DeregisterTaskDefinition(ctx context.Context, taskDefinition string) (*TaskDefinition, error)
+	DeleteTaskDefinitions(ctx context.Context, taskDefinitions []string) ([]*TaskDefinition, []Failure)
+	ListTaskDefinitions(ctx context.Context, family, status string) []string
+	ListTaskDefinitionFamilies(ctx context.Context, prefix, status string) []string
 
 	RunTask(ctx context.Context, req *RunTaskRequest) ([]Task, []Failure, error)
 	StopTask(ctx context.Context, cluster, task, reason string) (*Task, error)
@@ -58,6 +62,13 @@ type Storage interface {
 	ServiceOfTask(ctx context.Context, taskArn string) (*ServiceResource, bool)
 	ReconcileService(ctx context.Context, serviceArn string, blocks map[string]string) error
 	SwapServiceTargets(ctx context.Context, serviceArn string) (current, gone []TaskTarget)
+	ListServiceDeployments(ctx context.Context, cluster, service string) ([]ServiceDeployment, error)
+	DescribeServiceDeployments(ctx context.Context, arns []string) ([]ServiceDeployment, []Failure)
+	PutAccountSetting(ctx context.Context, principal, name, value string)
+	DeleteAccountSetting(ctx context.Context, principal, name string) string
+	AccountSettings(ctx context.Context, principal string, effective bool) map[string]string
+	ListTags(ctx context.Context, arn string) ([]Tag, error)
+	EditTags(ctx context.Context, arn string, edit func([]Tag) ([]Tag, error)) error
 }
 
 // Option is a configuration option for MemoryStorage.
@@ -88,8 +99,12 @@ type MemoryStorage struct {
 	ServiceTasks map[string][]string `json:"serviceTasks,omitempty"`
 	// ServiceTargets are what each service has registered with target groups.
 	ServiceTargets map[string][]TaskTarget `json:"serviceTargets,omitempty"`
-	region         string
-	dataDir        string
+	// ServiceHistory are the deployments of each service, oldest first.
+	ServiceHistory map[string][]ServiceDeployment `json:"serviceHistory,omitempty"`
+	// Settings are the account settings that were put, by principal.
+	Settings map[string]map[string]string `json:"settings,omitempty"`
+	region   string
+	dataDir  string
 }
 
 // NewMemoryStorage creates a new in-memory storage.
@@ -107,6 +122,8 @@ func NewMemoryStorage(opts ...Option) *MemoryStorage {
 		Services:        make(map[string]*ServiceResource),
 		ServiceTasks:    make(map[string][]string),
 		ServiceTargets:  make(map[string][]TaskTarget),
+		ServiceHistory:  make(map[string][]ServiceDeployment),
+		Settings:        make(map[string]map[string]string),
 		region:          region,
 	}
 	for _, o := range opts {
@@ -176,6 +193,14 @@ func (m *MemoryStorage) UnmarshalJSON(data []byte) error {
 		m.ServiceTargets = make(map[string][]TaskTarget)
 	}
 
+	if m.ServiceHistory == nil {
+		m.ServiceHistory = make(map[string][]ServiceDeployment)
+	}
+
+	if m.Settings == nil {
+		m.Settings = make(map[string]map[string]string)
+	}
+
 	return nil
 }
 
@@ -238,21 +263,31 @@ func (m *MemoryStorage) CreateCluster(_ context.Context, req *CreateClusterReque
 	arn := m.clusterArn(name)
 
 	if existing, ok := m.Clusters[arn]; ok {
-		return existing, nil
+		out := *existing
+
+		return &out, nil
 	}
 
 	cluster := &Cluster{
-		ClusterArn:  arn,
-		ClusterName: name,
-		Status:      statusActive,
-		Tags:        req.Tags,
+		ClusterArn:                      arn,
+		ClusterName:                     name,
+		Status:                          statusActive,
+		Tags:                            req.Tags,
+		Settings:                        req.Settings,
+		CapacityProviders:               req.CapacityProviders,
+		Configuration:                   req.Configuration,
+		ServiceConnectDefaults:          req.ServiceConnectDefaults,
+		DefaultCapacityProviderStrategy: req.DefaultCapacityProviderStrategy,
 	}
+	cluster.applyDefaults(m.settingLocked(rootArn(), settingContainerInsights))
 
 	m.Clusters[arn] = cluster
 
 	m.saveLocked()
 
-	return cluster, nil
+	out := *cluster
+
+	return &out, nil
 }
 
 // DeleteCluster deletes an ECS cluster.
@@ -289,7 +324,15 @@ func (m *MemoryStorage) DeleteCluster(_ context.Context, cluster string) (*Clust
 	delete(m.Clusters, arn)
 	// Only deleted services and stopped tasks are left; a cluster of the same
 	// name starts without them.
-	maps.DeleteFunc(m.Services, func(_ string, svc *ServiceResource) bool { return svc.ClusterArn == arn })
+	maps.DeleteFunc(m.Services, func(serviceArn string, svc *ServiceResource) bool {
+		if svc.ClusterArn != arn {
+			return false
+		}
+
+		delete(m.ServiceHistory, serviceArn)
+
+		return true
+	})
 	maps.DeleteFunc(m.Tasks, func(_ string, task *Task) bool { return task.ClusterArn == arn })
 
 	m.saveLocked()
@@ -344,63 +387,6 @@ func (m *MemoryStorage) ListClusters(_ context.Context, _ int, _ string) ([]stri
 	return arns, "", nil
 }
 
-// RegisterTaskDefinition registers a new task definition.
-func (m *MemoryStorage) RegisterTaskDefinition(_ context.Context, req *RegisterTaskDefinitionRequest) (*TaskDefinition, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	revision := 1
-	if existing, ok := m.TaskDefFamilies[req.Family]; ok {
-		revision = len(existing) + 1
-	}
-
-	arn := m.taskDefinitionArn(req.Family, revision)
-
-	td := &TaskDefinition{
-		TaskDefinitionArn:       arn,
-		Family:                  req.Family,
-		Revision:                revision,
-		Status:                  statusActive,
-		ContainerDefinitions:    req.ContainerDefinitions,
-		CPU:                     req.CPU,
-		Memory:                  req.Memory,
-		NetworkMode:             req.NetworkMode,
-		RequiresCompatibilities: req.RequiresCompatibilities,
-		ExecutionRoleArn:        req.ExecutionRoleArn,
-		TaskRoleArn:             req.TaskRoleArn,
-		Tags:                    req.Tags,
-	}
-
-	m.TaskDefinitions[arn] = td
-	m.TaskDefFamilies[req.Family] = append(m.TaskDefFamilies[req.Family], arn)
-
-	m.saveLocked()
-
-	return td, nil
-}
-
-// DeregisterTaskDefinition deregisters a task definition.
-func (m *MemoryStorage) DeregisterTaskDefinition(_ context.Context, taskDefinition string) (*TaskDefinition, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	arn := m.resolveTaskDefinitionArn(taskDefinition)
-
-	td, ok := m.TaskDefinitions[arn]
-	if !ok {
-		return nil, &Error{
-			Code:    "ClientException",
-			Message: "The specified task definition was not found",
-		}
-	}
-
-	td.Status = statusInactive
-
-	m.saveLocked()
-
-	return td, nil
-}
-
 // RunTask runs a task.
 func (m *MemoryStorage) RunTask(_ context.Context, req *RunTaskRequest) ([]Task, []Failure, error) {
 	m.mu.Lock()
@@ -413,9 +399,13 @@ func (m *MemoryStorage) RunTask(_ context.Context, req *RunTaskRequest) ([]Task,
 		return nil, nil, err
 	}
 
-	td, err := m.getTaskDefinitionForRun(req.TaskDefinition)
+	td, err := m.runnableDefinitionLocked(req)
 	if err != nil {
 		return nil, nil, err
+	}
+
+	if req.PropagateTags == propagateDefinition {
+		req.Tags = mergeTags(td.Tags, req.Tags)
 	}
 
 	count := req.Count
@@ -425,7 +415,7 @@ func (m *MemoryStorage) RunTask(_ context.Context, req *RunTaskRequest) ([]Task,
 
 	launchType := req.LaunchType
 	if launchType == "" {
-		launchType = "EC2"
+		launchType = launchTypeEC2
 	}
 
 	tasks := m.createTasks(clusterArn, td, req, count, launchType)
@@ -448,6 +438,7 @@ func (m *MemoryStorage) getOrCreateCluster(clusterArn, clusterName string) (*Clu
 			ClusterName: defaultClusterName,
 			Status:      statusActive,
 		}
+		cluster.applyDefaults(m.settingLocked(rootArn(), settingContainerInsights))
 		m.Clusters[clusterArn] = cluster
 
 		return cluster, nil
@@ -459,15 +450,21 @@ func (m *MemoryStorage) getOrCreateCluster(clusterArn, clusterName string) (*Clu
 	}
 }
 
-func (m *MemoryStorage) getTaskDefinitionForRun(taskDef string) (*TaskDefinition, error) {
-	tdArn := m.resolveTaskDefinitionArn(taskDef)
+// runnableDefinitionLocked returns the task definition of a RunTask request,
+// failing if its tasks cannot run as asked. The caller must hold the lock.
+func (m *MemoryStorage) runnableDefinitionLocked(req *RunTaskRequest) (*TaskDefinition, error) {
+	arn, err := m.activeDefinitionLocked(req.TaskDefinition)
+	if err != nil {
+		return nil, err
+	}
 
-	td, ok := m.TaskDefinitions[tdArn]
-	if !ok {
-		return nil, &Error{
-			Code:    "ClientException",
-			Message: "The specified task definition was not found",
-		}
+	td := m.TaskDefinitions[arn]
+	if req.LaunchType == launchTypeFargate && checkFargate(td) != nil {
+		return nil, &Error{Code: errInvalidParameter, Message: errIncompatibleFargate}
+	}
+
+	if td.NetworkMode == networkModeAwsvpc && len(req.NetworkConfiguration.subnets()) == 0 {
+		return nil, &Error{Code: errInvalidParameter, Message: msgNetworkRequired}
 	}
 
 	return td, nil
@@ -476,9 +473,14 @@ func (m *MemoryStorage) getTaskDefinitionForRun(taskDef string) (*TaskDefinition
 func (m *MemoryStorage) createTasks(clusterArn string, td *TaskDefinition, req *RunTaskRequest, count int, launchType string) []Task {
 	tasks := make([]Task, 0, count)
 	tdArn := td.TaskDefinitionArn
+	network := m.addressesLocked(req.NetworkConfiguration, req.subnetBlocks)
 
-	for range count {
+	for number := range count {
 		task := m.createSingleTask(clusterArn, td, tdArn, req, launchType)
+		if td.NetworkMode == networkModeAwsvpc {
+			network.connect(&task, number)
+		}
+
 		m.Tasks[task.TaskArn] = &task
 		tasks = append(tasks, task)
 	}
@@ -514,8 +516,8 @@ func (m *MemoryStorage) createContainersFromDefinitions(defs []ContainerDefiniti
 	for i := range defs {
 		containers = append(containers, Container{
 			ContainerArn: fmt.Sprintf("arn:aws:ecs:%s:%s:container/%s", m.region, service.AccountID(), generateID()),
-			Name:         defs[i].Name,
-			Image:        defs[i].Image,
+			Name:         defs[i].Name(),
+			Image:        defs[i].Image(),
 			LastStatus:   statusRunning,
 		})
 	}
@@ -630,6 +632,9 @@ func (m *MemoryStorage) CreateService(_ context.Context, req *CreateServiceReque
 
 	svc := newServiceResource(arn, clusterArn, taskDefinition, req)
 	m.Services[arn] = svc
+	// The history is that of this service, not of a deleted one of its name.
+	delete(m.ServiceHistory, arn)
+
 	cluster.ActiveServicesCount++
 
 	m.saveLocked()

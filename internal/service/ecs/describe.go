@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"strings"
 
 	"github.com/sivchari/kumo/internal/service"
 )
@@ -121,14 +122,17 @@ func (s *Service) DescribeTaskDefinition(w http.ResponseWriter, r *http.Request)
 		tags = definition.Tags
 	}
 
-	definition.Tags = nil
-
-	writeJSONResponse(w, DescribeTaskDefinitionResponse{TaskDefinition: definition, Tags: tags})
+	writeJSONResponse(w, DescribeTaskDefinitionResponse{TaskDefinition: definition.reported(), Tags: tags})
 }
 
 // pageOfArns returns the page of the sorted ARNs after the token, and the token
 // of the next one.
 func pageOfArns(arns []string, maxResults int, token string, size int) ([]string, string, error) {
+	return pageOf(arns, maxResults, token, size, strings.Compare)
+}
+
+// pageOf is pageOfArns for names in the order of compare.
+func pageOf(arns []string, maxResults int, token string, size int, compare func(a, b string) int) ([]string, string, error) {
 	if maxResults < 0 || maxResults > maxListed {
 		return nil, "", &Error{Code: errInvalidParameter, Message: "maxResults must be between 1 and 100"}
 	}
@@ -138,7 +142,7 @@ func pageOfArns(arns []string, maxResults int, token string, size int) ([]string
 	}
 
 	if token != "" {
-		start, found := slices.BinarySearch(arns, token)
+		start, found := slices.BinarySearchFunc(arns, token, compare)
 		if found {
 			start++
 		}

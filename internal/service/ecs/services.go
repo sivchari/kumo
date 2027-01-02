@@ -3,10 +3,13 @@ package ecs
 import (
 	"cmp"
 	"context"
+	"fmt"
 	"maps"
 	"reflect"
 	"slices"
 	"strings"
+
+	"github.com/sivchari/kumo/internal/service"
 )
 
 const (
@@ -26,7 +29,43 @@ const (
 
 	// failureMissing is why a describe action has nothing for a name.
 	failureMissing = "MISSING"
+
+	// The quotas of Amazon ECS on the tasks of one service and of one RunTask
+	// request. They also keep a mistyped count from filling the memory.
+	maxTasksPerService = 5000
+	maxTasksPerRun     = 10
+
+	msgDesiredCount = "desiredCount must be between 0 and 5000"
+	msgRunCount     = "count must be between 1 and 10"
 )
+
+// validDesiredCount reports whether a service may have count tasks.
+func validDesiredCount(count int) bool {
+	return count >= 0 && count <= maxTasksPerService
+}
+
+// validate fails if no service can be created as the request asks.
+func (r *CreateServiceRequest) validate() error {
+	if !validDesiredCount(r.DesiredCount) {
+		return &Error{Code: errInvalidParameter, Message: msgDesiredCount}
+	}
+
+	return checkTags(r.Tags)
+}
+
+// validate fails if no task can be run as the request asks.
+func (r *RunTaskRequest) validate() error {
+	if r.Count < 0 || r.Count > maxTasksPerRun {
+		return &Error{Code: errInvalidParameter, Message: msgRunCount}
+	}
+
+	// The tasks of RunTask have no service to take tags from.
+	if r.PropagateTags == propagateService {
+		return &Error{Code: errInvalidParameter, Message: "propagateTags cannot be SERVICE in RunTask."}
+	}
+
+	return checkTags(r.Tags)
+}
 
 // clone returns a copy that no later update changes.
 func (s *ServiceResource) clone() *ServiceResource {
@@ -42,6 +81,7 @@ func (s *ServiceResource) clone() *ServiceResource {
 func (s *ServiceResource) applyDefaults() {
 	s.SchedulingStrategy = cmp.Or(s.SchedulingStrategy, schedulingReplica)
 	s.PropagateTags = cmp.Or(s.PropagateTags, propagateNone)
+	s.DeploymentController = cmp.Or(s.DeploymentController, &DeploymentController{Type: controllerECS})
 
 	if s.LoadBalancers == nil {
 		s.LoadBalancers = []LoadBalancer{}
@@ -95,9 +135,13 @@ func newServiceResource(arn, clusterArn, taskDefinition string, req *CreateServi
 		SchedulingStrategy:   req.SchedulingStrategy,
 		DeploymentController: req.DeploymentController,
 		RoleArn:              req.Role,
+		CreatedAt:            ts,
+		CreatedBy:            fmt.Sprintf("arn:aws:iam::%s:root", service.AccountID()),
+		Events:               []ServiceEvent{},
 		ServiceSettings:      req.ServiceSettings,
 	}
 	svc.applyDefaults()
+	svc.beginRollout(&svc.Deployments[0])
 
 	return svc
 }
@@ -115,19 +159,16 @@ func (s *ServiceSettings) merge(update *ServiceSettings) {
 	s.HealthCheckGracePeriodSeconds = cmp.Or(update.HealthCheckGracePeriodSeconds, s.HealthCheckGracePeriodSeconds)
 	s.PlatformVersion = cmp.Or(update.PlatformVersion, s.PlatformVersion)
 	s.PropagateTags = cmp.Or(update.PropagateTags, s.PropagateTags)
-	s.EnableExecuteCommand = cmp.Or(update.EnableExecuteCommand, s.EnableExecuteCommand)
-	s.AvailabilityZoneRebalancing = cmp.Or(update.AvailabilityZoneRebalancing, s.AvailabilityZoneRebalancing)
 
-	for _, member := range []struct{ kept, given *[]byte }{
-		{(*[]byte)(&s.CapacityProviderStrategy), (*[]byte)(&update.CapacityProviderStrategy)},
-		{(*[]byte)(&s.PlacementConstraints), (*[]byte)(&update.PlacementConstraints)},
-		{(*[]byte)(&s.PlacementStrategy), (*[]byte)(&update.PlacementStrategy)},
-		{(*[]byte)(&s.ServiceRegistries), (*[]byte)(&update.ServiceRegistries)},
-	} {
-		if len(*member.given) > 0 {
-			*member.kept = *member.given
-		}
+	if len(update.CapacityProviderStrategy) > 0 {
+		s.CapacityProviderStrategy = update.CapacityProviderStrategy
 	}
+
+	// A response may hold the old map still.
+	members := Members{}
+	maps.Copy(members, s.Members)
+	maps.Copy(members, update.Members)
+	s.Members = members
 }
 
 // findServiceLocked returns the service of the cluster that the name or ARN
@@ -245,6 +286,7 @@ func (s *ServiceResource) update(req *UpdateServiceRequest, taskDefinition strin
 
 	if s.redeploys(req, taskDefinition) {
 		deployment = Deployment{ID: newDeploymentID(), Status: statusPrimary, CreatedAt: ts}
+		s.beginRollout(&deployment)
 	}
 
 	s.TaskDefinition = taskDefinition
