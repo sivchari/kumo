@@ -271,11 +271,11 @@ func pageSize(w http.ResponseWriter, requested *int, maxSize int) (int, bool) {
 }
 
 // parameterToValue converts a Parameter to ParameterValue.
-// For SecureString parameters, the value is masked when withDecryption is false.
+// A SecureString read without decryption answers an opaque value.
 func parameterToValue(p *Parameter, withDecryption bool) *ParameterValue {
 	value := p.Value
 	if p.Type == ParameterTypeSecureString && !withDecryption {
-		value = "kms:alias/aws/ssm:" + value
+		value = p.opaqueValue()
 	}
 
 	return &ParameterValue{

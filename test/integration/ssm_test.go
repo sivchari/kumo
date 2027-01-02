@@ -4,6 +4,7 @@ package integration
 
 import (
 	"context"
+	"encoding/base64"
 	"fmt"
 	"strings"
 	"testing"
@@ -134,7 +135,8 @@ func TestSSM_SecureString(t *testing.T) {
 	client := newSSMClient(t)
 	ctx := t.Context()
 	name := aws.String("/zz-secure/param")
-	value := "SECURE"
+	// The "!" is not in the base64 alphabet, so an opaque value cannot hold it.
+	value := "s3cret!"
 
 	ssmDelete(t, client, *name)
 
@@ -168,10 +170,39 @@ func TestSSM_SecureString(t *testing.T) {
 		for read, got := range map[string]types.Parameter{
 			"GetParameter": *one.Parameter, "GetParameters": many.Parameters[0], "GetParametersByPath": byPath.Parameters[0],
 		} {
-			if decrypted := aws.ToString(got.Value) == value; decrypted != decrypt {
+			plain := aws.ToString(got.Value) == value
+			if plain != decrypt || (!decrypt && strings.Contains(aws.ToString(got.Value), value)) {
 				t.Errorf("%s with decryption %v: value %q", read, decrypt, aws.ToString(got.Value))
 			}
 		}
+	}
+
+	// opaque is what a read without decryption answers, decoded.
+	opaque := func() string {
+		t.Helper()
+
+		out, err := client.GetParameter(ctx, &ssm.GetParameterInput{Name: name})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		data, err := base64.StdEncoding.DecodeString(aws.ToString(out.Parameter.Value))
+		if err != nil || strings.Contains(string(data), value) {
+			t.Fatalf("value without decryption = %q: %v", aws.ToString(out.Parameter.Value), err)
+		}
+
+		return string(data)
+	}
+	first := opaque()
+
+	if again := opaque(); again != first || !strings.HasPrefix(first, "alias/aws/ssm") {
+		t.Errorf("opaque value = %q then %q, want one that names the default key", first, again)
+	}
+
+	put(&ssm.PutParameterInput{Overwrite: aws.Bool(true)})
+
+	if got := opaque(); got == first {
+		t.Errorf("opaque value of a new version = %q, want another one", got)
 	}
 
 	// keyID is the KMS key DescribeParameters reports.
@@ -202,6 +233,12 @@ func TestSSM_SecureString(t *testing.T) {
 	}
 
 	golden.New(t, golden.WithIgnoreOrder(false)).Assert(t.Name()+"_keys", keys)
+
+	put(&ssm.PutParameterInput{Overwrite: aws.Bool(true), KeyId: aws.String("alias/zz-own")})
+
+	if got := opaque(); !strings.HasPrefix(got, "alias/zz-own") {
+		t.Errorf("opaque value = %q, want one that names the parameter's key", got)
+	}
 }
 
 func TestSSM_GetParameters(t *testing.T) {
