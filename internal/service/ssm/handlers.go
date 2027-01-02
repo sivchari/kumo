@@ -310,6 +310,7 @@ func parameterToMetadata(p *Parameter) *ParameterMetadata {
 		LastModifiedDate: toUnixTimestamp(p.LastModifiedDate),
 		Tier:             p.Tier,
 		DataType:         p.DataType,
+		ARN:              p.ARN,
 	}
 }
 
