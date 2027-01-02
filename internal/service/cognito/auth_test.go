@@ -64,6 +64,28 @@ func TestRefreshAuth_Lifetime(t *testing.T) {
 	}
 }
 
+// Earlier versions marked a temporary password RESET_REQUIRED, and such a user
+// still has to choose their own.
+func TestAuthenticate_SavedResetRequired(t *testing.T) {
+	t.Parallel()
+
+	store := restored(t, `{
+		"userPools": {"us-east-1_pool": {"ID": "us-east-1_pool"}},
+		"userPoolClients": {"client": {"ClientID": "client", "UserPoolID": "us-east-1_pool"}},
+		"users": {"us-east-1_pool": {"bob": {"Username": "bob", "UserPoolID": "us-east-1_pool",
+			"Password": "Passw0rd!", "UserStatus": "RESET_REQUIRED"}}}
+	}`)
+
+	authCtx, err := store.Authenticate(t.Context(), testClientName, secondUsername, testPassword)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if authCtx.Challenge == nil || authCtx.Challenge.Name != ChallengeNewPasswordRequired {
+		t.Errorf("challenge = %+v, want NEW_PASSWORD_REQUIRED", authCtx.Challenge)
+	}
+}
+
 // Earlier versions saved the users whom an administrator created without a
 // temporary password with none.
 func TestAuthenticate_SavedWithoutPassword(t *testing.T) {

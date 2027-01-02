@@ -206,6 +206,15 @@ func (s *MemoryStorage) UnmarshalJSON(data []byte) error {
 		client.adoptEarlierTokenValidity()
 	}
 
+	// Earlier versions marked a temporary password RESET_REQUIRED.
+	for _, users := range s.Users {
+		for _, user := range users {
+			if user.UserStatus == UserStatusResetRequired {
+				user.UserStatus = UserStatusForceChangePassword
+			}
+		}
+	}
+
 	return nil
 }
 
@@ -625,7 +634,7 @@ func (s *MemoryStorage) AdminSetUserPassword(_ context.Context, req *AdminSetUse
 	if req.Permanent {
 		user.UserStatus = UserStatusConfirmed
 	} else {
-		user.UserStatus = UserStatusResetRequired
+		user.UserStatus = UserStatusForceChangePassword
 	}
 
 	user.UserLastModified = time.Now()
@@ -840,7 +849,8 @@ func (s *MemoryStorage) signInLocked(client *UserPoolClient, pool *UserPool, use
 		return nil, &ServiceError{Code: errNotAuthorized, Message: "User is not confirmed"}
 	}
 
-	if user.mustChangePassword() {
+	// A temporary password signs a user in only to choose their own.
+	if user.UserStatus == UserStatusForceChangePassword {
 		return s.challengeNewPasswordLocked(client, pool, user)
 	}
 
