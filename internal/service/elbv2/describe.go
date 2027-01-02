@@ -38,8 +38,11 @@ func (s *Service) requireLoadBalancer(ctx context.Context, arn string) error {
 
 // loadBalancerPage returns the page of load balancers that a
 // DescribeLoadBalancers request asks for, and its NextMarker.
-func (s *Service) loadBalancerPage(ctx context.Context, form url.Values, req *DescribeLoadBalancersRequest) ([]*LoadBalancer, string, error) {
-	lbs, err := s.storage.DescribeLoadBalancers(ctx, req.LoadBalancerArns, req.Names)
+func (s *Service) loadBalancerPage(ctx context.Context, form url.Values) ([]*LoadBalancer, string, error) {
+	arns := stringList(form, "LoadBalancerArns")
+	names := stringList(form, "Names")
+
+	lbs, err := s.storage.DescribeLoadBalancers(ctx, arns, names)
 	if err != nil {
 		return nil, "", fmt.Errorf("failed to describe load balancers: %w", err)
 	}
@@ -47,12 +50,12 @@ func (s *Service) loadBalancerPage(ctx context.Context, form url.Values, req *De
 	const kind = "Load balancer"
 
 	arn := func(lb *LoadBalancer) string { return lb.LoadBalancerArn }
-	if err := requireDescribed(req.LoadBalancerArns, lbs, arn, errLoadBalancerNotFound, kind); err != nil {
+	if err := requireDescribed(arns, lbs, arn, errLoadBalancerNotFound, kind); err != nil {
 		return nil, "", err
 	}
 
 	name := func(lb *LoadBalancer) string { return lb.LoadBalancerName }
-	if err := requireDescribed(req.Names, lbs, name, errLoadBalancerNotFound, kind); err != nil {
+	if err := requireDescribed(names, lbs, name, errLoadBalancerNotFound, kind); err != nil {
 		return nil, "", err
 	}
 
@@ -61,12 +64,16 @@ func (s *Service) loadBalancerPage(ctx context.Context, form url.Values, req *De
 
 // targetGroupPage returns the page of target groups that a DescribeTargetGroups
 // request asks for, and its NextMarker.
-func (s *Service) targetGroupPage(ctx context.Context, form url.Values, req *DescribeTargetGroupsRequest) ([]*TargetGroup, string, error) {
-	if err := s.requireLoadBalancer(ctx, req.LoadBalancerArn); err != nil {
+func (s *Service) targetGroupPage(ctx context.Context, form url.Values) ([]*TargetGroup, string, error) {
+	arns := stringList(form, "TargetGroupArns")
+	names := stringList(form, "Names")
+	lbArn := form.Get("LoadBalancerArn")
+
+	if err := s.requireLoadBalancer(ctx, lbArn); err != nil {
 		return nil, "", err
 	}
 
-	tgs, err := s.storage.DescribeTargetGroups(ctx, req.TargetGroupArns, req.Names, req.LoadBalancerArn)
+	tgs, err := s.storage.DescribeTargetGroups(ctx, arns, names, lbArn)
 	if err != nil {
 		return nil, "", fmt.Errorf("failed to describe target groups: %w", err)
 	}
@@ -74,12 +81,12 @@ func (s *Service) targetGroupPage(ctx context.Context, form url.Values, req *Des
 	const kind = "Target group"
 
 	arn := func(tg *TargetGroup) string { return tg.TargetGroupArn }
-	if err := requireDescribed(req.TargetGroupArns, tgs, arn, errTargetGroupNotFound, kind); err != nil {
+	if err := requireDescribed(arns, tgs, arn, errTargetGroupNotFound, kind); err != nil {
 		return nil, "", err
 	}
 
 	name := func(tg *TargetGroup) string { return tg.TargetGroupName }
-	if err := requireDescribed(req.Names, tgs, name, errTargetGroupNotFound, kind); err != nil {
+	if err := requireDescribed(names, tgs, name, errTargetGroupNotFound, kind); err != nil {
 		return nil, "", err
 	}
 
@@ -90,7 +97,7 @@ func (s *Service) targetGroupPage(ctx context.Context, form url.Values, req *Des
 // asks for, and its NextMarker. The listeners of a load balancer are in the
 // order of their ports.
 func (s *Service) listenerPage(ctx context.Context, form url.Values) ([]*Listener, string, error) {
-	listenerArns := parseELBMemberListFromForm(form, "ListenerArns")
+	listenerArns := stringList(form, "ListenerArns")
 	lbArn := form.Get("LoadBalancerArn")
 
 	if len(listenerArns) == 0 && lbArn == "" {
@@ -115,7 +122,7 @@ func (s *Service) listenerPage(ctx context.Context, form url.Values) ([]*Listene
 // its NextMarker.
 func (s *Service) rulePage(ctx context.Context, form url.Values) ([]Rule, string, error) {
 	listenerArn := form.Get("ListenerArn")
-	ruleArns := parseMemberListFromForm(form, "RuleArns")
+	ruleArns := stringList(form, "RuleArns")
 
 	if listenerArn == "" && len(ruleArns) == 0 {
 		return nil, "", &Error{Code: errValidation, Message: "You must specify either a listener or rules"}
