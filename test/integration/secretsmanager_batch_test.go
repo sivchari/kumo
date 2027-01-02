@@ -15,6 +15,118 @@ import (
 	"github.com/sivchari/golden"
 )
 
+// A NextToken resumes after what its page ended with, whatever has left the
+// listing since.
+func TestSecretsManager_PageTokensAfterDeletion(t *testing.T) {
+	client := newSecretsManagerClient(t)
+	ctx := t.Context()
+	scope := []types.Filter{{Key: types.FilterNameStringTypeName, Values: []string{"sm-pages/"}}}
+
+	for _, name := range []string{"sm-pages/a", "sm-pages/b", "sm-pages/c", "sm-pages/d", "sm-pages/e"} {
+		smCreateSecret(t, client, name, "value")
+	}
+
+	remove := func(names ...string) {
+		t.Helper()
+
+		for _, name := range names {
+			if _, err := client.DeleteSecret(ctx, &secretsmanager.DeleteSecretInput{
+				SecretId: aws.String(name), ForceDeleteWithoutRecovery: aws.Bool(true),
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	list := func(order types.SortOrderType, token *string) ([]string, *string) {
+		t.Helper()
+
+		out, err := client.ListSecrets(ctx, &secretsmanager.ListSecretsInput{
+			Filters: scope, SortBy: types.SortByTypeName, SortOrder: order, MaxResults: aws.Int32(2), NextToken: token,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		var names []string
+		for _, s := range out.SecretList {
+			names = append(names, aws.ToString(s.Name))
+		}
+
+		return names, out.NextToken
+	}
+	batch := func(token *string) ([]string, *string) {
+		t.Helper()
+
+		out, err := client.BatchGetSecretValue(ctx, &secretsmanager.BatchGetSecretValueInput{
+			Filters: scope, MaxResults: aws.Int32(2), NextToken: token,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		var names []string
+		for _, s := range out.SecretValues {
+			names = append(names, aws.ToString(s.Name))
+		}
+
+		slices.Sort(names)
+
+		return names, out.NextToken
+	}
+
+	_, descending := list(types.SortOrderTypeDesc, nil)
+	first, ascending := list(types.SortOrderTypeAsc, nil)
+	_, batched := batch(nil)
+
+	// Both ends of the first ascending page leave, the one its token follows
+	// included.
+	remove(first...)
+
+	pages := map[string][]string{}
+	pages["ascending"], _ = list(types.SortOrderTypeAsc, ascending)
+	pages["descending"], _ = list(types.SortOrderTypeDesc, descending)
+	pages["batch"], _ = batch(batched)
+
+	golden.New(t, golden.WithIgnoreOrder(false)).Assert(t.Name()+"_secrets", pages)
+
+	// A version that loses its last label leaves the listing of versions.
+	name := "sm-pages-versions"
+	aliases := map[string]string{smCreateSecret(t, client, name, "one"): "v1"}
+	second := smPutValue(t, client, name, "two", "two")
+	aliases[second] = "v2"
+	aliases[smPutValue(t, client, name, "three", "three")] = "v3"
+	aliases[smPutValue(t, client, name, "four", "four")] = "v4"
+
+	versions := func(token *string) ([]string, *string) {
+		t.Helper()
+
+		out, err := client.ListSecretVersionIds(ctx, &secretsmanager.ListSecretVersionIdsInput{
+			SecretId: aws.String(name), MaxResults: aws.Int32(2), NextToken: token,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		var page []string
+		for _, v := range out.Versions {
+			page = append(page, aliases[aws.ToString(v.VersionId)])
+		}
+
+		return page, out.NextToken
+	}
+
+	_, token := versions(nil)
+
+	if _, err := client.UpdateSecretVersionStage(ctx, &secretsmanager.UpdateSecretVersionStageInput{
+		SecretId: aws.String(name), VersionStage: aws.String("two"), RemoveFromVersionId: aws.String(second),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	next, _ := versions(token)
+	golden.New(t, golden.WithIgnoreOrder(false)).Assert(t.Name()+"_versions", next)
+}
+
 // smBatchEntry is one retrieved secret of a BatchGetSecretValue call.
 type smBatchEntry struct {
 	Name          string

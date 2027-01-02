@@ -36,19 +36,21 @@ func (m *MemoryStorage) ListSecretVersionIDs(_ context.Context, secretID string,
 		}
 	}
 
-	slices.SortFunc(versions, compareByCreation)
-
 	if maxResults <= 0 {
 		maxResults = maxVersionsPerPage
 	}
 
-	start, end, next, err := paginate(len(versions), maxResults, nextToken)
+	byCreation := pageOrder[*SecretVersion]{cursor: func(v *SecretVersion) pageCursor {
+		return pageCursor{at: v.CreatedDate, name: v.VersionID}
+	}}
+
+	found, next, err := paginate(versions, byCreation, maxResults, nextToken)
 	if err != nil {
 		return nil, nil, "", err
 	}
 
-	page := make([]*SecretVersion, 0, end-start)
-	for _, v := range versions[start:end] {
+	page := make([]*SecretVersion, 0, len(found))
+	for _, v := range found {
 		page = append(page, v.clone())
 	}
 
