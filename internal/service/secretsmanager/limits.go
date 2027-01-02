@@ -60,8 +60,13 @@ func validateKmsKeyID(kmsKeyID string) error {
 	return nil
 }
 
-// validateSecretValue checks the size of a secret value.
+// validateSecretValue checks that a secret value is of one kind and within its
+// size.
 func validateSecretValue(secretString string, secretBinary []byte) error {
+	if secretString != "" && len(secretBinary) > 0 {
+		return newError(errInvalidParameter, "You can't specify both SecretString and SecretBinary.")
+	}
+
 	if longerThan(secretString, maxSecretValueLength) {
 		return newError(errInvalidParameter, "SecretString must be at most %d characters.", maxSecretValueLength)
 	}

@@ -125,12 +125,6 @@ func (s *Service) CreateSecret(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if req.SecretString != "" && len(req.SecretBinary) > 0 {
-		writeSecretsManagerError(w, errInvalidParameter, "You can't specify both SecretString and SecretBinary.", http.StatusBadRequest)
-
-		return
-	}
-
 	if err := validateSettings(req.Description, req.KmsKeyID, req.SecretString, req.SecretBinary); err != nil {
 		writeStorageError(w, err)
 
@@ -192,12 +186,6 @@ func (s *Service) GetSecretValue(w http.ResponseWriter, r *http.Request) {
 func (s *Service) PutSecretValue(w http.ResponseWriter, r *http.Request) {
 	var req PutSecretValueRequest
 	if !decodeRequest(w, r, &req) || !requireSecretID(w, req.SecretID) || !validToken(w, req.ClientRequestToken) {
-		return
-	}
-
-	if req.SecretString != "" && len(req.SecretBinary) > 0 {
-		writeSecretsManagerError(w, errInvalidParameter, "You can't specify both SecretString and SecretBinary.", http.StatusBadRequest)
-
 		return
 	}
 
@@ -367,12 +355,6 @@ func secretAttributes(secret *Secret) SecretAttributes {
 func (s *Service) UpdateSecret(w http.ResponseWriter, r *http.Request) {
 	var req UpdateSecretRequest
 	if !decodeRequest(w, r, &req) || !requireSecretID(w, req.SecretID) || !validToken(w, req.ClientRequestToken) {
-		return
-	}
-
-	if req.SecretString != "" && len(req.SecretBinary) > 0 {
-		writeSecretsManagerError(w, errInvalidParameter, "You can't specify both SecretString and SecretBinary.", http.StatusBadRequest)
-
 		return
 	}
 
