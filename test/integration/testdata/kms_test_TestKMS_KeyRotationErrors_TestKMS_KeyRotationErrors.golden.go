@@ -46,9 +46,5 @@
   "get_status_not_found": {
     "Code": "NotFoundException",
     "Message": "Key 00000000-0000-0000-0000-000000000000 is not found."
-  },
-  "get_status_pending_deletion_key": {
-    "Code": "KMSInvalidStateException",
-    "Message": "\u003cKEY_ARN\u003e is pending deletion."
   }
 }

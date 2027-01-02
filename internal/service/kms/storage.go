@@ -573,11 +573,8 @@ func (s *MemoryStorage) EnableKey(_ context.Context, keyID string) error {
 		return err
 	}
 
-	if key.KeyState == KeyStatePendingDeletion {
-		return &ServiceError{
-			Code:    errInvalidKeyState,
-			Message: "Key " + keyID + " is pending deletion.",
-		}
+	if err := rejectPendingDeletion(key); err != nil {
+		return err
 	}
 
 	if err := rejectPendingImport(key); err != nil {
@@ -602,11 +599,8 @@ func (s *MemoryStorage) DisableKey(_ context.Context, keyID string) error {
 		return err
 	}
 
-	if key.KeyState == KeyStatePendingDeletion {
-		return &ServiceError{
-			Code:    errInvalidKeyState,
-			Message: "Key " + keyID + " is pending deletion.",
-		}
+	if err := rejectPendingDeletion(key); err != nil {
+		return err
 	}
 
 	if err := rejectPendingImport(key); err != nil {
@@ -631,11 +625,8 @@ func (s *MemoryStorage) ScheduleKeyDeletion(_ context.Context, keyID string, pen
 		return nil, err
 	}
 
-	if key.KeyState == KeyStatePendingDeletion {
-		return nil, &ServiceError{
-			Code:    errInvalidKeyState,
-			Message: "Key " + keyID + " is pending deletion.",
-		}
+	if err := rejectPendingDeletion(key); err != nil {
+		return nil, err
 	}
 
 	if pendingWindowInDays < 7 || pendingWindowInDays > 30 {
@@ -667,22 +658,8 @@ func (s *MemoryStorage) Encrypt(_ context.Context, keyID string, plaintext []byt
 		return nil, err
 	}
 
-	if err := rejectPendingImport(key); err != nil {
+	if err := requireUsable(key, KeyUsageEncryptDecrypt, "Encrypt"); err != nil {
 		return nil, err
-	}
-
-	if key.KeyState != KeyStateEnabled {
-		return nil, &ServiceError{
-			Code:    errDisabled,
-			Message: "Key " + keyID + " is disabled.",
-		}
-	}
-
-	if key.KeyUsage != KeyUsageEncryptDecrypt {
-		return nil, &ServiceError{
-			Code:    errInvalidKeyUsage,
-			Message: "Key " + keyID + " is not configured for encryption.",
-		}
 	}
 
 	return sealWithKey(key, plaintext, encryptionContext)
@@ -744,8 +721,8 @@ func (s *MemoryStorage) sourceKeyFromCiphertextLocked(ciphertextBlob []byte, ope
 		return nil, &ServiceError{Code: errInvalidCiphertext, Message: msgInvalidCiphertext}
 	}
 
-	if key.KeyUsage != KeyUsageEncryptDecrypt {
-		return nil, &ServiceError{Code: errInvalidKeyUsage, Message: key.Arn + " key usage is " + string(key.KeyUsage) + " which is not valid for " + operation + "."}
+	if err := requireKeyUsage(key, KeyUsageEncryptDecrypt, operation); err != nil {
+		return nil, err
 	}
 
 	return key, nil
@@ -753,37 +730,36 @@ func (s *MemoryStorage) sourceKeyFromCiphertextLocked(ciphertextBlob []byte, ope
 
 // GenerateDataKey generates a data key whose encrypted copy is bound to encryptionContext.
 func (s *MemoryStorage) GenerateDataKey(_ context.Context, keyID, keySpec string, numberOfBytes int32, encryptionContext map[string]string) ([]byte, []byte, error) {
+	plaintext, encryptedKey, _, err := s.dataKey(keyID, determineKeySize(keySpec, numberOfBytes), encryptionContext, opGenerateDataKey)
+
+	return plaintext, encryptedKey, err
+}
+
+// dataKey returns a random data key of keySize bytes, its encryption bound to
+// encryptionContext under the key keyID names, and that key.
+func (s *MemoryStorage) dataKey(keyID string, keySize int32, encryptionContext map[string]string, operation string) (plaintext, encryptedKey []byte, key *Key, err error) {
 	if _, err := encodeEncryptionContext(encryptionContext); err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	key, err := s.getKeyLocked(keyID)
+	key, err = s.getKeyLocked(keyID)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 
-	if err := rejectPendingImport(key); err != nil {
-		return nil, nil, err
+	if err := requireUsable(key, KeyUsageEncryptDecrypt, operation); err != nil {
+		return nil, nil, nil, err
 	}
 
-	if key.KeyState != KeyStateEnabled {
-		return nil, nil, &ServiceError{
-			Code:    errDisabled,
-			Message: "Key " + keyID + " is disabled.",
-		}
+	plaintext, encryptedKey, err = generateDataKeyLocked(key, keySize, encryptionContext)
+	if err != nil {
+		return nil, nil, nil, err
 	}
 
-	if key.KeyUsage != KeyUsageEncryptDecrypt {
-		return nil, nil, &ServiceError{
-			Code:    errInvalidKeyUsage,
-			Message: "Key " + keyID + " is not configured for encryption.",
-		}
-	}
-
-	return generateDataKeyLocked(key, determineKeySize(keySpec, numberOfBytes), encryptionContext)
+	return plaintext, encryptedKey, key, nil
 }
 
 // generateDataKeyLocked returns a random data key of keySize bytes together
@@ -812,32 +788,9 @@ func generateDataKeyLocked(key *Key, keySize int32, encryptionContext map[string
 // GenerateDataKeyWithoutPlaintext generates a data key and returns only its
 // encrypted copy, bound to encryptionContext.
 func (s *MemoryStorage) GenerateDataKeyWithoutPlaintext(_ context.Context, keyID, keySpec string, numberOfBytes int32, encryptionContext map[string]string) ([]byte, *Key, error) {
-	if _, err := encodeEncryptionContext(encryptionContext); err != nil {
-		return nil, nil, err
-	}
+	_, encryptedKey, key, err := s.dataKey(keyID, determineKeySize(keySpec, numberOfBytes), encryptionContext, opGenerateDataKeyWithoutPlaintext)
 
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-
-	key, err := s.getKeyLocked(keyID)
-	if err != nil {
-		return nil, nil, err
-	}
-
-	if err := requireEnabled(key); err != nil {
-		return nil, nil, err
-	}
-
-	if key.KeyUsage != KeyUsageEncryptDecrypt {
-		return nil, nil, &ServiceError{Code: errInvalidKeyUsage, Message: key.Arn + " key usage is " + string(key.KeyUsage) + " which is not valid for GenerateDataKeyWithoutPlaintext."}
-	}
-
-	_, encryptedKey, err := generateDataKeyLocked(key, determineKeySize(keySpec, numberOfBytes), encryptionContext)
-	if err != nil {
-		return nil, nil, err
-	}
-
-	return encryptedKey, key, nil
+	return encryptedKey, key, err
 }
 
 // ReEncrypt decrypts a ciphertext and encrypts the plaintext under another key
@@ -882,8 +835,8 @@ func (s *MemoryStorage) ReEncrypt(_ context.Context, ciphertextBlob []byte, sour
 		return nil, nil, nil, err
 	}
 
-	if destination.KeyUsage != KeyUsageEncryptDecrypt {
-		return nil, nil, nil, &ServiceError{Code: errInvalidKeyUsage, Message: destination.Arn + " key usage is " + string(destination.KeyUsage) + " which is not valid for ReEncrypt."}
+	if err := requireKeyUsage(destination, KeyUsageEncryptDecrypt, "ReEncrypt"); err != nil {
+		return nil, nil, nil, err
 	}
 
 	if !destination.usesMaterials() {
@@ -920,11 +873,43 @@ func requireEnabled(key *Key) error {
 	return &ServiceError{Code: errDisabled, Message: key.Arn + " is disabled."}
 }
 
+// requireKeyUsage rejects a key whose KeyUsage does not allow operation.
+func requireKeyUsage(key *Key, usage KeyUsage, operation string) error {
+	if key.KeyUsage != usage {
+		return &ServiceError{Code: errInvalidKeyUsage, Message: key.Arn + " key usage is " + string(key.KeyUsage) + " which is not valid for " + operation + "."}
+	}
+
+	return nil
+}
+
+// requireUsable rejects a key whose state or KeyUsage does not allow the
+// cryptographic operation.
+func requireUsable(key *Key, usage KeyUsage, operation string) error {
+	if err := requireEnabled(key); err != nil {
+		return err
+	}
+
+	return requireKeyUsage(key, usage, operation)
+}
+
 // rejectPendingDeletion fails with KMSInvalidStateException for keys scheduled
-// for deletion, the only state that blocks metadata and rotation changes.
+// for deletion, which the key state table refuses for most changes.
 func rejectPendingDeletion(key *Key) error {
 	if key.KeyState == KeyStatePendingDeletion {
 		return &ServiceError{Code: errInvalidKeyState, Message: key.Arn + " is pending deletion."}
+	}
+
+	return nil
+}
+
+// requireSigningKey rejects a key that cannot perform operation, Sign or Verify.
+func requireSigningKey(key *Key, operation string) error {
+	if err := requireUsable(key, KeyUsageSignVerify, operation); err != nil {
+		return err
+	}
+
+	if len(key.AsymmetricKey) == 0 {
+		return &ServiceError{Code: errUnsupported, Message: "kumo does not support " + operation + " with key spec " + string(key.KeySpec) + "."}
 	}
 
 	return nil
@@ -940,16 +925,8 @@ func (s *MemoryStorage) Sign(_ context.Context, keyID string, message []byte, al
 		return nil, nil, err
 	}
 
-	if err := rejectPendingImport(key); err != nil {
+	if err := requireSigningKey(key, "Sign"); err != nil {
 		return nil, nil, err
-	}
-
-	if key.KeyState != KeyStateEnabled {
-		return nil, nil, &ServiceError{Code: errDisabled, Message: "Key " + keyID + " is disabled."}
-	}
-
-	if key.KeyUsage != KeyUsageSignVerify || len(key.AsymmetricKey) == 0 {
-		return nil, nil, &ServiceError{Code: errInvalidKeyUsage, Message: "Key " + keyID + " is not configured for signing."}
 	}
 
 	signature, err := signDigest(key.AsymmetricKey, message, algorithm, messageType)
@@ -970,16 +947,8 @@ func (s *MemoryStorage) Verify(_ context.Context, keyID string, message, signatu
 		return false, nil, err
 	}
 
-	if err := rejectPendingImport(key); err != nil {
+	if err := requireSigningKey(key, "Verify"); err != nil {
 		return false, nil, err
-	}
-
-	if key.KeyState != KeyStateEnabled {
-		return false, nil, &ServiceError{Code: errDisabled, Message: "Key " + keyID + " is disabled."}
-	}
-
-	if key.KeyUsage != KeyUsageSignVerify || len(key.AsymmetricKey) == 0 {
-		return false, nil, &ServiceError{Code: errInvalidKeyUsage, Message: "Key " + keyID + " is not configured for verification."}
 	}
 
 	valid, err := verifyDigest(key.AsymmetricKey, message, signature, algorithm, messageType)
@@ -997,6 +966,11 @@ func (s *MemoryStorage) GetPublicKey(_ context.Context, keyID string) ([]byte, *
 
 	key, err := s.getKeyLocked(keyID)
 	if err != nil {
+		return nil, nil, err
+	}
+
+	// A disabled key still hands out its public key.
+	if err := rejectPendingDeletion(key); err != nil {
 		return nil, nil, err
 	}
 
@@ -1043,6 +1017,10 @@ func (s *MemoryStorage) CreateAlias(_ context.Context, aliasName, targetKeyID st
 
 	key, err := s.getKeyByIDLocked(targetKeyID)
 	if err != nil {
+		return err
+	}
+
+	if err := rejectPendingDeletion(key); err != nil {
 		return err
 	}
 
@@ -1248,6 +1226,10 @@ func (s *MemoryStorage) TagResource(_ context.Context, keyID string, tags []Tag)
 		return err
 	}
 
+	if err := rejectPendingDeletion(key); err != nil {
+		return err
+	}
+
 	if key.Tags == nil {
 		key.Tags = make(map[string]string)
 	}
@@ -1268,6 +1250,10 @@ func (s *MemoryStorage) UntagResource(_ context.Context, keyID string, tagKeys [
 
 	key, err := s.getKeyByIDLocked(keyID)
 	if err != nil {
+		return err
+	}
+
+	if err := rejectPendingDeletion(key); err != nil {
 		return err
 	}
 
@@ -1303,16 +1289,14 @@ func (s *MemoryStorage) GetKeyRotationStatus(_ context.Context, keyID string) (*
 		return nil, err
 	}
 
-	if err := rejectPendingDeletion(key); err != nil {
-		return nil, err
-	}
-
 	if err := requireRotatable(key); err != nil {
 		return nil, err
 	}
 
-	status := &RotationStatus{KeyID: key.KeyID, Enabled: key.RotationEnabled}
-	if key.RotationEnabled {
+	// A key pending deletion is not rotated and reports so; CancelKeyDeletion
+	// brings its setting back.
+	status := &RotationStatus{KeyID: key.KeyID, Enabled: key.RotationEnabled && key.KeyState != KeyStatePendingDeletion}
+	if status.Enabled {
 		status.PeriodInDays = key.RotationPeriodInDays
 		status.NextRotationDate = key.NextRotationDate
 	}

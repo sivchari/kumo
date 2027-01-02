@@ -579,10 +579,6 @@ func (s *MemoryStorage) RetireGrant(_ context.Context, params *RetireGrantParams
 		return err
 	}
 
-	if key.KeyState == KeyStatePendingDeletion {
-		return &ServiceError{Code: errInvalidKeyState, Message: key.Arn + " is pending deletion."}
-	}
-
 	if params.DryRun {
 		return dryRunError()
 	}
@@ -667,10 +663,6 @@ func (s *MemoryStorage) RevokeGrant(_ context.Context, keyID, grantID string, dr
 	key, err := s.getKeyByIDLocked(keyID)
 	if err != nil {
 		return err
-	}
-
-	if key.KeyState == KeyStatePendingDeletion {
-		return &ServiceError{Code: errInvalidKeyState, Message: key.Arn + " is pending deletion."}
 	}
 
 	index := key.grantIndex(grantID)

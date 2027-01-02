@@ -1,11 +1,11 @@
 {
   "encrypt_with_signing_key": {
     "Code": "InvalidKeyUsageException",
-    "Message": "Key \u003cKEY_ID\u003e is not configured for encryption."
+    "Message": "\u003cKEY_ARN\u003e key usage is SIGN_VERIFY which is not valid for Encrypt."
   },
   "generate_data_key_with_signing_key": {
     "Code": "InvalidKeyUsageException",
-    "Message": "Key \u003cKEY_ID\u003e is not configured for encryption."
+    "Message": "\u003cKEY_ARN\u003e key usage is SIGN_VERIFY which is not valid for GenerateDataKey."
   },
   "sign_ecc_with_rsa": {
     "Code": "InvalidKeyUsageException",
@@ -17,7 +17,7 @@
   },
   "sign_with_encryption_key": {
     "Code": "InvalidKeyUsageException",
-    "Message": "Key \u003cKEY_ID\u003e is not configured for signing."
+    "Message": "\u003cKEY_ARN\u003e key usage is ENCRYPT_DECRYPT which is not valid for Sign."
   },
   "verify_rsa_with_ecdsa": {
     "Code": "InvalidKeyUsageException",
@@ -25,6 +25,6 @@
   },
   "verify_with_encryption_key": {
     "Code": "InvalidKeyUsageException",
-    "Message": "Key \u003cKEY_ID\u003e is not configured for verification."
+    "Message": "\u003cKEY_ARN\u003e key usage is ENCRYPT_DECRYPT which is not valid for Verify."
   }
 }

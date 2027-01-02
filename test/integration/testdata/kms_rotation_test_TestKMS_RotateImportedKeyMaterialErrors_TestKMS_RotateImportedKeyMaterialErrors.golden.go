@@ -47,10 +47,6 @@
     "Code": "NotFoundException",
     "Message": "Key 00000000-0000-0000-0000-000000000000 is not found."
   },
-  "list_pending_deletion": {
-    "Code": "KMSInvalidStateException",
-    "Message": "\u003cKEY_ARN\u003e is pending deletion."
-  },
   "list_unknown_include": {
     "Code": "ValidationException",
     "Message": "1 validation error detected: Value 'SOME' at 'includeKeyMaterial' failed to satisfy constraint: Member must satisfy enum value set: [ALL_KEY_MATERIAL, ROTATIONS_ONLY]"

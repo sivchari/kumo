@@ -450,10 +450,6 @@ func (s *MemoryStorage) ListKeyRotations(_ context.Context, keyID string, includ
 		return nil, "", err
 	}
 
-	if err := rejectPendingDeletion(key); err != nil {
-		return nil, "", err
-	}
-
 	if err := requireRotationSupport(key, "key rotation"); err != nil {
 		return nil, "", err
 	}

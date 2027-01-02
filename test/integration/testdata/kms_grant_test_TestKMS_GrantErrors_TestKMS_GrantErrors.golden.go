@@ -131,10 +131,6 @@
     "Code": "ValidationException",
     "Message": "You must specify either GrantToken, or both GrantId and KeyId, to identify the grant to retire."
   },
-  "retire_pending_deletion": {
-    "Code": "KMSInvalidStateException",
-    "Message": "\u003cKEY_ARN\u003e is pending deletion."
-  },
   "retire_token_of_another_grant": {
     "Code": "AccessDeniedException",
     "Message": "User: \u003cACCOUNT_ARN\u003e is not authorized to perform: kms:RetireGrant on this resource because the resource does not exist in this Region, no resource-based policies allow access, or a resource-based policy explicitly denies access"
@@ -154,9 +150,5 @@
   "revoke_missing_grant": {
     "Code": "NotFoundException",
     "Message": "Grant ID 0000000000000000000000000000000000000000000000000000000000000000 not found"
-  },
-  "revoke_pending_deletion": {
-    "Code": "KMSInvalidStateException",
-    "Message": "\u003cKEY_ARN\u003e is pending deletion."
   }
 }

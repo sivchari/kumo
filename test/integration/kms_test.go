@@ -877,19 +877,18 @@ func TestKMS_KeyRotationErrors(t *testing.T) {
 	}
 
 	cases := map[string]func() error{
-		"enable_period_below_minimum":     enable(symmetric, aws.Int32(89)),
-		"enable_period_above_maximum":     enable(symmetric, aws.Int32(2561)),
-		"enable_not_found":                enable(kmsMissingKeyID, nil),
-		"enable_disabled_key":             enable(disabled, nil),
-		"enable_pending_deletion_key":     enable(pending, nil),
-		"enable_asymmetric_key":           enable(asymmetric, nil),
-		"disable_not_found":               disable(kmsMissingKeyID),
-		"disable_disabled_key":            disable(disabled),
-		"disable_pending_deletion_key":    disable(pending),
-		"disable_asymmetric_key":          disable(asymmetric),
-		"get_status_not_found":            status(kmsMissingKeyID),
-		"get_status_asymmetric_key":       status(asymmetric),
-		"get_status_pending_deletion_key": status(pending),
+		"enable_period_below_minimum":  enable(symmetric, aws.Int32(89)),
+		"enable_period_above_maximum":  enable(symmetric, aws.Int32(2561)),
+		"enable_not_found":             enable(kmsMissingKeyID, nil),
+		"enable_disabled_key":          enable(disabled, nil),
+		"enable_pending_deletion_key":  enable(pending, nil),
+		"enable_asymmetric_key":        enable(asymmetric, nil),
+		"disable_not_found":            disable(kmsMissingKeyID),
+		"disable_disabled_key":         disable(disabled),
+		"disable_pending_deletion_key": disable(pending),
+		"disable_asymmetric_key":       disable(asymmetric),
+		"get_status_not_found":         status(kmsMissingKeyID),
+		"get_status_asymmetric_key":    status(asymmetric),
 	}
 	outcomes := make(map[string]*kmsErrorOutcome, len(cases))
 
