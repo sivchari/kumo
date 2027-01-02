@@ -71,10 +71,13 @@ func newIAMCmd() *cobra.Command {
 		newIAMListGroupPoliciesCmd(),
 		newIAMListGroupsCmd(),
 		newIAMListGroupsForUserCmd(),
+		newIAMListInstanceProfileTagsCmd(),
 		newIAMListInstanceProfilesCmd(),
 		newIAMListInstanceProfilesForRoleCmd(),
+		newIAMListOpenIDConnectProviderTagsCmd(),
 		newIAMListOpenIDConnectProvidersCmd(),
 		newIAMListPoliciesCmd(),
+		newIAMListPolicyTagsCmd(),
 		newIAMListPolicyVersionsCmd(),
 		newIAMListRolePoliciesCmd(),
 		newIAMListRoleTagsCmd(),
@@ -90,8 +93,14 @@ func newIAMCmd() *cobra.Command {
 		newIAMRemoveRoleFromInstanceProfileCmd(),
 		newIAMRemoveUserFromGroupCmd(),
 		newIAMSetDefaultPolicyVersionCmd(),
+		newIAMTagInstanceProfileCmd(),
+		newIAMTagOpenIDConnectProviderCmd(),
+		newIAMTagPolicyCmd(),
 		newIAMTagRoleCmd(),
 		newIAMTagUserCmd(),
+		newIAMUntagInstanceProfileCmd(),
+		newIAMUntagOpenIDConnectProviderCmd(),
+		newIAMUntagPolicyCmd(),
 		newIAMUntagRoleCmd(),
 		newIAMUntagUserCmd(),
 		newIAMUpdateAccessKeyCmd(),
@@ -2464,6 +2473,60 @@ func newIAMListGroupsForUserCmd() *cobra.Command {
 	return cmd
 }
 
+func newIAMListInstanceProfileTagsCmd() *cobra.Command {
+	var instanceProfileName string
+	var marker string
+	var maxItems int32
+
+	cmd := &cobra.Command{
+		Use:   "list-instance-profile-tags",
+		Short: "ListInstanceProfileTags",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := iam.NewFromConfig(cfg, func(o *iam.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &iam.ListInstanceProfileTagsInput{}
+
+			if cmd.Flags().Changed("instance-profile-name") {
+				input.InstanceProfileName = aws.String(instanceProfileName)
+			}
+
+			if cmd.Flags().Changed("marker") {
+				input.Marker = aws.String(marker)
+			}
+
+			if cmd.Flags().Changed("max-items") {
+				input.MaxItems = aws.Int32(maxItems)
+			}
+
+			out, err := cligen.Paginate(cmd.Context(), client.ListInstanceProfileTags, input, noPaginate)
+			if err != nil {
+				return fmt.Errorf("list-instance-profile-tags failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&instanceProfileName, "instance-profile-name", "", "Instance profile name")
+
+	cmd.Flags().StringVar(&marker, "marker", "", "Marker")
+
+	cmd.Flags().Int32Var(&maxItems, "max-items", 0, "Max items")
+
+	return cmd
+}
+
 func newIAMListInstanceProfilesCmd() *cobra.Command {
 	var marker string
 	var maxItems int32
@@ -2564,6 +2627,60 @@ func newIAMListInstanceProfilesForRoleCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&roleName, "role-name", "", "Role name")
+
+	cmd.Flags().StringVar(&marker, "marker", "", "Marker")
+
+	cmd.Flags().Int32Var(&maxItems, "max-items", 0, "Max items")
+
+	return cmd
+}
+
+func newIAMListOpenIDConnectProviderTagsCmd() *cobra.Command {
+	var openIDConnectProviderArn string
+	var marker string
+	var maxItems int32
+
+	cmd := &cobra.Command{
+		Use:   "list-open-id-connect-provider-tags",
+		Short: "ListOpenIDConnectProviderTags",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := iam.NewFromConfig(cfg, func(o *iam.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &iam.ListOpenIDConnectProviderTagsInput{}
+
+			if cmd.Flags().Changed("open-id-connect-provider-arn") {
+				input.OpenIDConnectProviderArn = aws.String(openIDConnectProviderArn)
+			}
+
+			if cmd.Flags().Changed("marker") {
+				input.Marker = aws.String(marker)
+			}
+
+			if cmd.Flags().Changed("max-items") {
+				input.MaxItems = aws.Int32(maxItems)
+			}
+
+			out, err := cligen.Paginate(cmd.Context(), client.ListOpenIDConnectProviderTags, input, noPaginate)
+			if err != nil {
+				return fmt.Errorf("list-open-id-connect-provider-tags failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&openIDConnectProviderArn, "open-id-connect-provider-arn", "", "Open id connect provider arn")
 
 	cmd.Flags().StringVar(&marker, "marker", "", "Marker")
 
@@ -2683,6 +2800,60 @@ func newIAMListPoliciesCmd() *cobra.Command {
 	cmd.Flags().StringVar(&policyUsageFilter, "policy-usage-filter", "", "Policy usage filter")
 
 	cmd.Flags().StringVar(&scope, "scope", "", "Scope")
+
+	return cmd
+}
+
+func newIAMListPolicyTagsCmd() *cobra.Command {
+	var policyArn string
+	var marker string
+	var maxItems int32
+
+	cmd := &cobra.Command{
+		Use:   "list-policy-tags",
+		Short: "ListPolicyTags",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := iam.NewFromConfig(cfg, func(o *iam.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &iam.ListPolicyTagsInput{}
+
+			if cmd.Flags().Changed("policy-arn") {
+				input.PolicyArn = aws.String(policyArn)
+			}
+
+			if cmd.Flags().Changed("marker") {
+				input.Marker = aws.String(marker)
+			}
+
+			if cmd.Flags().Changed("max-items") {
+				input.MaxItems = aws.Int32(maxItems)
+			}
+
+			out, err := cligen.Paginate(cmd.Context(), client.ListPolicyTags, input, noPaginate)
+			if err != nil {
+				return fmt.Errorf("list-policy-tags failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&policyArn, "policy-arn", "", "Policy arn")
+
+	cmd.Flags().StringVar(&marker, "marker", "", "Marker")
+
+	cmd.Flags().Int32Var(&maxItems, "max-items", 0, "Max items")
 
 	return cmd
 }
@@ -3430,6 +3601,147 @@ func newIAMSetDefaultPolicyVersionCmd() *cobra.Command {
 	return cmd
 }
 
+func newIAMTagInstanceProfileCmd() *cobra.Command {
+	var instanceProfileName string
+	var tags []string
+
+	cmd := &cobra.Command{
+		Use:   "tag-instance-profile",
+		Short: "TagInstanceProfile",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := iam.NewFromConfig(cfg, func(o *iam.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &iam.TagInstanceProfileInput{}
+
+			if cmd.Flags().Changed("instance-profile-name") {
+				input.InstanceProfileName = aws.String(instanceProfileName)
+			}
+
+			for _, raw := range tags {
+				var val types.Tag
+				if err := cligen.SetFieldsFromKV(reflect.ValueOf(&val).Elem(), raw); err != nil {
+					return fmt.Errorf("tag-instance-profile: parse --tags: %w", err)
+				}
+				input.Tags = append(input.Tags, val)
+			}
+
+			_, err = client.TagInstanceProfile(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("tag-instance-profile failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&instanceProfileName, "instance-profile-name", "", "Instance profile name")
+
+	cmd.Flags().StringArrayVar(&tags, "tags", nil, "Tags (key=value,key2=value2, repeatable)")
+
+	return cmd
+}
+
+func newIAMTagOpenIDConnectProviderCmd() *cobra.Command {
+	var openIDConnectProviderArn string
+	var tags []string
+
+	cmd := &cobra.Command{
+		Use:   "tag-open-id-connect-provider",
+		Short: "TagOpenIDConnectProvider",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := iam.NewFromConfig(cfg, func(o *iam.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &iam.TagOpenIDConnectProviderInput{}
+
+			if cmd.Flags().Changed("open-id-connect-provider-arn") {
+				input.OpenIDConnectProviderArn = aws.String(openIDConnectProviderArn)
+			}
+
+			for _, raw := range tags {
+				var val types.Tag
+				if err := cligen.SetFieldsFromKV(reflect.ValueOf(&val).Elem(), raw); err != nil {
+					return fmt.Errorf("tag-open-id-connect-provider: parse --tags: %w", err)
+				}
+				input.Tags = append(input.Tags, val)
+			}
+
+			_, err = client.TagOpenIDConnectProvider(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("tag-open-id-connect-provider failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&openIDConnectProviderArn, "open-id-connect-provider-arn", "", "Open id connect provider arn")
+
+	cmd.Flags().StringArrayVar(&tags, "tags", nil, "Tags (key=value,key2=value2, repeatable)")
+
+	return cmd
+}
+
+func newIAMTagPolicyCmd() *cobra.Command {
+	var policyArn string
+	var tags []string
+
+	cmd := &cobra.Command{
+		Use:   "tag-policy",
+		Short: "TagPolicy",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := iam.NewFromConfig(cfg, func(o *iam.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &iam.TagPolicyInput{}
+
+			if cmd.Flags().Changed("policy-arn") {
+				input.PolicyArn = aws.String(policyArn)
+			}
+
+			for _, raw := range tags {
+				var val types.Tag
+				if err := cligen.SetFieldsFromKV(reflect.ValueOf(&val).Elem(), raw); err != nil {
+					return fmt.Errorf("tag-policy: parse --tags: %w", err)
+				}
+				input.Tags = append(input.Tags, val)
+			}
+
+			_, err = client.TagPolicy(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("tag-policy failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&policyArn, "policy-arn", "", "Policy arn")
+
+	cmd.Flags().StringArrayVar(&tags, "tags", nil, "Tags (key=value,key2=value2, repeatable)")
+
+	return cmd
+}
+
 func newIAMTagRoleCmd() *cobra.Command {
 	var roleName string
 	var tags []string
@@ -3520,6 +3832,135 @@ func newIAMTagUserCmd() *cobra.Command {
 	cmd.Flags().StringArrayVar(&tags, "tags", nil, "Tags (key=value,key2=value2, repeatable)")
 
 	cmd.Flags().StringVar(&userName, "user-name", "", "User name")
+
+	return cmd
+}
+
+func newIAMUntagInstanceProfileCmd() *cobra.Command {
+	var instanceProfileName string
+	var tagKeys []string
+
+	cmd := &cobra.Command{
+		Use:   "untag-instance-profile",
+		Short: "UntagInstanceProfile",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := iam.NewFromConfig(cfg, func(o *iam.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &iam.UntagInstanceProfileInput{}
+
+			if cmd.Flags().Changed("instance-profile-name") {
+				input.InstanceProfileName = aws.String(instanceProfileName)
+			}
+
+			if len(tagKeys) > 0 {
+				input.TagKeys = tagKeys
+			}
+
+			_, err = client.UntagInstanceProfile(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("untag-instance-profile failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&instanceProfileName, "instance-profile-name", "", "Instance profile name")
+
+	cmd.Flags().StringArrayVar(&tagKeys, "tag-keys", nil, "Tag keys")
+
+	return cmd
+}
+
+func newIAMUntagOpenIDConnectProviderCmd() *cobra.Command {
+	var openIDConnectProviderArn string
+	var tagKeys []string
+
+	cmd := &cobra.Command{
+		Use:   "untag-open-id-connect-provider",
+		Short: "UntagOpenIDConnectProvider",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := iam.NewFromConfig(cfg, func(o *iam.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &iam.UntagOpenIDConnectProviderInput{}
+
+			if cmd.Flags().Changed("open-id-connect-provider-arn") {
+				input.OpenIDConnectProviderArn = aws.String(openIDConnectProviderArn)
+			}
+
+			if len(tagKeys) > 0 {
+				input.TagKeys = tagKeys
+			}
+
+			_, err = client.UntagOpenIDConnectProvider(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("untag-open-id-connect-provider failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&openIDConnectProviderArn, "open-id-connect-provider-arn", "", "Open id connect provider arn")
+
+	cmd.Flags().StringArrayVar(&tagKeys, "tag-keys", nil, "Tag keys")
+
+	return cmd
+}
+
+func newIAMUntagPolicyCmd() *cobra.Command {
+	var policyArn string
+	var tagKeys []string
+
+	cmd := &cobra.Command{
+		Use:   "untag-policy",
+		Short: "UntagPolicy",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := iam.NewFromConfig(cfg, func(o *iam.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &iam.UntagPolicyInput{}
+
+			if cmd.Flags().Changed("policy-arn") {
+				input.PolicyArn = aws.String(policyArn)
+			}
+
+			if len(tagKeys) > 0 {
+				input.TagKeys = tagKeys
+			}
+
+			_, err = client.UntagPolicy(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("untag-policy failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&policyArn, "policy-arn", "", "Policy arn")
+
+	cmd.Flags().StringArrayVar(&tagKeys, "tag-keys", nil, "Tag keys")
 
 	return cmd
 }

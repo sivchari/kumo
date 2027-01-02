@@ -705,12 +705,12 @@ func (s *Service) CreateInstanceProfile(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	path := getFormValue(r, "Path")
-	if !checkParams(w, validateName("InstanceProfileName", name), validatePath("Path", path)) {
+	path, tags := getFormValue(r, "Path"), parseTags(r)
+	if !checkParams(w, validateName("InstanceProfileName", name), validatePath("Path", path), validateOptionalTags(tags)) {
 		return
 	}
 
-	profile, err := s.storage.CreateInstanceProfile(r.Context(), name, path)
+	profile, err := s.storage.CreateInstanceProfile(r.Context(), name, path, tags...)
 	if err != nil {
 		handleIAMError(w, err)
 
@@ -1018,11 +1018,12 @@ func (s *Service) CreateOpenIDConnectProvider(w http.ResponseWriter, r *http.Req
 	clientIDs := parseStringList(r, "ClientIDList")
 	thumbprints := parseStringList(r, "ThumbprintList")
 
-	if !checkParams(w, validateProviderURL(url), validateThumbprints(thumbprints)) {
+	tags := parseTags(r)
+	if !checkParams(w, validateProviderURL(url), validateThumbprints(thumbprints), validateOptionalTags(tags)) {
 		return
 	}
 
-	provider, err := s.storage.CreateOIDCProvider(r.Context(), url, clientIDs, thumbprints)
+	provider, err := s.storage.CreateOIDCProvider(r.Context(), url, clientIDs, thumbprints, tags...)
 	if err != nil {
 		handleIAMError(w, err)
 
@@ -1032,6 +1033,7 @@ func (s *Service) CreateOpenIDConnectProvider(w http.ResponseWriter, r *http.Req
 	writeIAMXMLResponse(w, CreateOpenIDConnectProviderResponse{
 		CreateOpenIDConnectProviderResult: CreateOpenIDConnectProviderResult{
 			OpenIDConnectProviderArn: provider.Arn,
+			Tags:                     provider.Tags,
 		},
 		ResponseMetadata: ResponseMetadata{RequestID: uuid.New().String()},
 	})
@@ -1060,6 +1062,7 @@ func (s *Service) GetOpenIDConnectProvider(w http.ResponseWriter, r *http.Reques
 			ClientIDList:   provider.ClientIDList,
 			ThumbprintList: provider.ThumbprintList,
 			CreateDate:     provider.CreateDate,
+			Tags:           provider.Tags,
 		},
 		ResponseMetadata: ResponseMetadata{RequestID: uuid.New().String()},
 	})

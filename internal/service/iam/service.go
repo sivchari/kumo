@@ -128,6 +128,16 @@ func (s *Service) userAndTagActionHandlers() map[string]http.HandlerFunc {
 		"PutRolePermissionsBoundary":    s.PutRolePermissionsBoundary,
 		"DeleteRolePermissionsBoundary": s.DeleteRolePermissionsBoundary,
 		// Tags
+		"TagPolicy":                     s.TagPolicy,
+		"UntagPolicy":                   s.UntagPolicy,
+		"ListPolicyTags":                s.ListPolicyTags,
+		"TagInstanceProfile":            s.TagInstanceProfile,
+		"UntagInstanceProfile":          s.UntagInstanceProfile,
+		"ListInstanceProfileTags":       s.ListInstanceProfileTags,
+		"TagOpenIDConnectProvider":      s.TagOpenIDConnectProvider,
+		"UntagOpenIDConnectProvider":    s.UntagOpenIDConnectProvider,
+		"ListOpenIDConnectProviderTags": s.ListOpenIDConnectProviderTags,
+
 		"TagUser":      s.TagUser,
 		"UntagUser":    s.UntagUser,
 		"ListUserTags": s.ListUserTags,

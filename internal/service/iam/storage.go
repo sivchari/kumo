@@ -111,7 +111,7 @@ type Storage interface {
 	DeleteRolePolicy(ctx context.Context, roleName, policyName string) error
 	ListRolePolicies(ctx context.Context, roleName string) ([]string, error)
 
-	CreateOIDCProvider(ctx context.Context, url string, clientIDs, thumbprints []string) (*OIDCProvider, error)
+	CreateOIDCProvider(ctx context.Context, url string, clientIDs, thumbprints []string, tags ...Tag) (*OIDCProvider, error)
 	GetOIDCProvider(ctx context.Context, arn string) (*OIDCProvider, error)
 	DeleteOIDCProvider(ctx context.Context, arn string) error
 	ListOIDCProviders(ctx context.Context) ([]string, error)
@@ -123,7 +123,10 @@ type Storage interface {
 	UpdateAccessKey(ctx context.Context, userName, accessKeyID, status string) error
 	GetAccessKeyLastUsed(ctx context.Context, accessKeyID string) (userName string, lastUsed AccessKeyLastUsed, err error)
 
-	CreateInstanceProfile(ctx context.Context, name, path string) (*InstanceProfile, error)
+	CreateInstanceProfile(ctx context.Context, name, path string, tags ...Tag) (*InstanceProfile, error)
+	TagResource(ctx context.Context, kind TaggedResource, id string, tags []Tag) error
+	UntagResource(ctx context.Context, kind TaggedResource, id string, tagKeys []string) error
+	ListResourceTags(ctx context.Context, kind TaggedResource, id string, page PageRequest) ([]Tag, PageInfo, error)
 	DeleteInstanceProfile(ctx context.Context, name string) error
 	GetInstanceProfile(ctx context.Context, name string) (*InstanceProfile, error)
 	ListInstanceProfiles(ctx context.Context, pathPrefix string, maxItems int) ([]InstanceProfile, error)
@@ -1005,7 +1008,7 @@ func (s *MemoryStorage) ListAttachedRolePolicies(_ context.Context, roleName str
 // CreateOIDCProvider stores a new OpenID Connect provider.
 // The provider ARN is derived from the URL by stripping the scheme, matching
 // the AWS IAM convention: arn:aws:iam::<account>:oidc-provider/<host>/<path>.
-func (s *MemoryStorage) CreateOIDCProvider(_ context.Context, url string, clientIDs, thumbprints []string) (*OIDCProvider, error) {
+func (s *MemoryStorage) CreateOIDCProvider(_ context.Context, url string, clientIDs, thumbprints []string, tags ...Tag) (*OIDCProvider, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -1025,6 +1028,7 @@ func (s *MemoryStorage) CreateOIDCProvider(_ context.Context, url string, client
 		ClientIDList:   append([]string(nil), clientIDs...),
 		ThumbprintList: append([]string(nil), thumbprints...),
 		CreateDate:     time.Now().UTC(),
+		Tags:           slices.Clone(tags),
 	}
 	s.OIDCProviders[arn] = provider
 
@@ -1040,10 +1044,7 @@ func (s *MemoryStorage) GetOIDCProvider(_ context.Context, arn string) (*OIDCPro
 
 	provider, ok := s.OIDCProviders[arn]
 	if !ok {
-		return nil, &Error{
-			Code:    errNoSuchEntity,
-			Message: fmt.Sprintf("OpenID Connect provider %s does not exist.", arn),
-		}
+		return nil, noSuchProvider(arn)
 	}
 
 	return copyOIDCProvider(provider), nil
@@ -1055,10 +1056,7 @@ func (s *MemoryStorage) DeleteOIDCProvider(_ context.Context, arn string) error 
 	defer s.mu.Unlock()
 
 	if _, ok := s.OIDCProviders[arn]; !ok {
-		return &Error{
-			Code:    errNoSuchEntity,
-			Message: fmt.Sprintf("OpenID Connect provider %s does not exist.", arn),
-		}
+		return noSuchProvider(arn)
 	}
 
 	delete(s.OIDCProviders, arn)
@@ -1090,10 +1088,7 @@ func (s *MemoryStorage) UpdateOIDCProviderThumbprint(_ context.Context, arn stri
 
 	provider, ok := s.OIDCProviders[arn]
 	if !ok {
-		return &Error{
-			Code:    errNoSuchEntity,
-			Message: fmt.Sprintf("OpenID Connect provider %s does not exist.", arn),
-		}
+		return noSuchProvider(arn)
 	}
 
 	provider.ThumbprintList = append([]string(nil), thumbprints...)
@@ -1101,6 +1096,10 @@ func (s *MemoryStorage) UpdateOIDCProviderThumbprint(_ context.Context, arn stri
 	s.saveLocked()
 
 	return nil
+}
+
+func noSuchProvider(arn string) *Error {
+	return &Error{Code: errNoSuchEntity, Message: fmt.Sprintf("OpenID Connect provider %s does not exist.", arn)}
 }
 
 func stripScheme(url string) string {
@@ -1114,7 +1113,7 @@ func stripScheme(url string) string {
 }
 
 // CreateInstanceProfile creates a new instance profile.
-func (s *MemoryStorage) CreateInstanceProfile(_ context.Context, name, path string) (*InstanceProfile, error) {
+func (s *MemoryStorage) CreateInstanceProfile(_ context.Context, name, path string, tags ...Tag) (*InstanceProfile, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -1135,6 +1134,7 @@ func (s *MemoryStorage) CreateInstanceProfile(_ context.Context, name, path stri
 		Arn:                 fmt.Sprintf("arn:aws:iam::%s:instance-profile%s%s", s.accountID, path, name),
 		Path:                path,
 		CreateDate:          time.Now().UTC(),
+		Tags:                slices.Clone(tags),
 	}
 	s.InstanceProfiles[name] = profile
 
