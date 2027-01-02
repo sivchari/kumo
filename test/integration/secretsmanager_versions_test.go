@@ -54,6 +54,74 @@ func smListVersions(t *testing.T, client *secretsmanager.Client, name string, al
 	}
 }
 
+// An empty Description or KmsKeyId clears it, and a new key takes over the
+// versions labelled AWSCURRENT, AWSPENDING and AWSPREVIOUS.
+func TestSecretsManager_UpdateSecret_KeyAndDescription(t *testing.T) {
+	client := newSecretsManagerClient(t)
+	ctx := t.Context()
+	name := "sm-update-key"
+
+	created, err := client.CreateSecret(ctx, &secretsmanager.CreateSecretInput{
+		Name: aws.String(name), SecretString: aws.String("one"),
+		Description: aws.String("d"), KmsKeyId: aws.String("alias/one"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	smCleanup(t, client, name)
+
+	aliases := map[string]string{aws.ToString(created.VersionId): "kept_label"}
+	// The first version gets a label of its own, which keeps its key.
+	if _, err := client.UpdateSecretVersionStage(ctx, &secretsmanager.UpdateSecretVersionStageInput{
+		SecretId: aws.String(name), VersionStage: aws.String("mine"), MoveToVersionId: created.VersionId,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	aliases[smPutValue(t, client, name, "two")] = "previous"
+	aliases[smPutValue(t, client, name, "three")] = "current"
+	aliases[smPutValue(t, client, name, "four", "AWSPENDING")] = "pending"
+
+	state := func() map[string]any {
+		t.Helper()
+
+		described, err := client.DescribeSecret(ctx, &secretsmanager.DescribeSecretInput{SecretId: aws.String(name)})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		listed, err := client.ListSecretVersionIds(ctx, &secretsmanager.ListSecretVersionIdsInput{SecretId: aws.String(name)})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		keys := map[string][]string{}
+		for _, v := range listed.Versions {
+			keys[aliases[aws.ToString(v.VersionId)]] = v.KmsKeyIds
+		}
+
+		return map[string]any{"description": described.Description, "key": described.KmsKeyId, "versions": keys}
+	}
+	update := func(in secretsmanager.UpdateSecretInput) map[string]any {
+		t.Helper()
+
+		in.SecretId = aws.String(name)
+		if _, err := client.UpdateSecret(ctx, &in); err != nil {
+			t.Fatal(err)
+		}
+
+		return state()
+	}
+
+	states := map[string]any{}
+	states["rekeyed"] = update(secretsmanager.UpdateSecretInput{KmsKeyId: aws.String("alias/two")})
+	states["nothing_said"] = update(secretsmanager.UpdateSecretInput{})
+	states["cleared"] = update(secretsmanager.UpdateSecretInput{Description: aws.String(""), KmsKeyId: aws.String("")})
+
+	golden.New(t).Assert(t.Name()+"_states", states)
+}
+
 func TestSecretsManager_ListSecretVersionIds(t *testing.T) {
 	client := newSecretsManagerClient(t)
 	name := "sm-list-version-ids"

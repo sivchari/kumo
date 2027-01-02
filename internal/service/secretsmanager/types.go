@@ -228,10 +228,12 @@ type DescribeSecretResponse struct {
 type UpdateSecretRequest struct {
 	SecretID           string `json:"SecretId"`
 	ClientRequestToken string `json:"ClientRequestToken,omitempty"`
-	Description        string `json:"Description,omitempty"`
-	KmsKeyID           string `json:"KmsKeyId,omitempty"`
-	SecretBinary       []byte `json:"SecretBinary,omitempty"`
-	SecretString       string `json:"SecretString,omitempty"`
+	// Description and KmsKeyID keep what is stored when left out, and an empty
+	// one clears it. An empty key is aws/secretsmanager.
+	Description  *string `json:"Description,omitempty"`
+	KmsKeyID     *string `json:"KmsKeyId,omitempty"`
+	SecretBinary []byte  `json:"SecretBinary,omitempty"`
+	SecretString string  `json:"SecretString,omitempty"`
 }
 
 // UpdateSecretResponse is the response for UpdateSecret.
