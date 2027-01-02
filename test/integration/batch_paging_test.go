@@ -113,10 +113,11 @@ func TestBatch_DescribePaging(t *testing.T) {
 	client := createBatchClient(t)
 	prefix := uniqueName("batch-paging") + "-"
 
-	var environmentARN *string
+	// The queues use "a": "b" is deleted, and only a compute environment in no queue can be.
+	environmentARN := createBatchEnvironment(t, client, unmanagedBatchEnvironment(prefix+"a")).ComputeEnvironmentArn
 
-	for _, suffix := range []string{"c", "a", "b"} {
-		environmentARN = createBatchEnvironment(t, client, unmanagedBatchEnvironment(prefix+suffix)).ComputeEnvironmentArn
+	for _, suffix := range []string{"c", "b"} {
+		createBatchEnvironment(t, client, unmanagedBatchEnvironment(prefix+suffix))
 	}
 
 	for _, suffix := range []string{"c", "a", "b"} {
@@ -146,11 +147,7 @@ func TestBatch_DescribePaging(t *testing.T) {
 			return names, arns, out.NextToken, nil
 		},
 		remove: func(name string) error {
-			_, err := client.DeleteComputeEnvironment(t.Context(), &batch.DeleteComputeEnvironmentInput{
-				ComputeEnvironment: aws.String(name),
-			})
-
-			return err
+			return deleteBatchEnvironment(t.Context(), client, aws.String(name))
 		},
 	}
 	queues := batchList{
@@ -170,9 +167,7 @@ func TestBatch_DescribePaging(t *testing.T) {
 			return names, arns, out.NextToken, nil
 		},
 		remove: func(name string) error {
-			_, err := client.DeleteJobQueue(t.Context(), &batch.DeleteJobQueueInput{JobQueue: aws.String(name)})
-
-			return err
+			return deleteBatchQueue(t.Context(), client, aws.String(name))
 		},
 	}
 
