@@ -23,6 +23,11 @@ var basicStatistics = []string{statSampleCount, statAverage, statSum, statMinimu
 // such as trimmed means, are not computed.
 var percentileName = regexp.MustCompile(`^p(100(\.0{1,10})?|\d{1,2}(\.\d{1,10})?)$`)
 
+// extendedStatisticName matches every form of extended statistic AWS has,
+// including those that an alarm keeps without being evaluated.
+var extendedStatisticName = regexp.MustCompile(
+	`^((p|tm|wm|tc|ts)(100(\.\d+)?|\d{1,2}(\.\d+)?)|IQM|(TM|WM|TC|TS|PR)\((\d+(\.\d+)?%?)?:(\d+(\.\d+)?%?)?\))$`)
+
 // periodStatistics is the observations of one period.
 type periodStatistics struct {
 	start       time.Time

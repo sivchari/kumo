@@ -244,7 +244,7 @@ type PutMetricAlarmRequest struct {
 	Dimensions         []Dimension `json:"Dimensions,omitempty"`
 	Period             int32       `json:"Period"`
 	EvaluationPeriods  int32       `json:"EvaluationPeriods"`
-	Threshold          float64     `json:"Threshold"`
+	Threshold          *float64    `json:"Threshold"`
 	ComparisonOperator string      `json:"ComparisonOperator"`
 	ActionsEnabled     *bool       `json:"ActionsEnabled,omitempty"`
 	AlarmActions       []string    `json:"AlarmActions,omitempty"`
@@ -532,6 +532,24 @@ type UntagResourceRequest struct {
 	ResourceARN string   `json:"ResourceARN"`
 	TagKeys     []string `json:"TagKeys"`
 }
+
+// Comparison operators of an alarm with a static threshold.
+const (
+	operatorGreaterThanOrEqual = "GreaterThanOrEqualToThreshold"
+	operatorGreaterThan        = "GreaterThanThreshold"
+	operatorLessThan           = "LessThanThreshold"
+	operatorLessThanOrEqual    = "LessThanOrEqualToThreshold"
+)
+
+// How an alarm treats missing data, and percentiles of few samples.
+const (
+	treatBreaching    = "breaching"
+	treatNotBreaching = "notBreaching"
+	treatIgnore       = "ignore"
+	treatMissing      = "missing"
+	lowSampleEvaluate = "evaluate"
+	lowSampleIgnore   = "ignore"
+)
 
 // States of an alarm.
 const (

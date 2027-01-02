@@ -4,7 +4,11 @@ package integration
 
 import (
 	"context"
+	"math"
 	"net/url"
+	"slices"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -184,6 +188,76 @@ func TestCloudWatch_RefusedMetricMathAlarms(t *testing.T) {
 		math("unknownId", expression("errors / missing")),
 		math("scalar", expression("SUM(errors)")),
 		math("severalSeries", expression("METRICS()")),
+	})
+}
+
+// validAlarm returns an alarm that kumo accepts.
+func validAlarm(name string) *cloudwatch.PutMetricAlarmInput {
+	return &cloudwatch.PutMetricAlarmInput{
+		AlarmName:          aws.String(name),
+		Namespace:          aws.String("Kumo/Refused"),
+		MetricName:         aws.String("Errors"),
+		Statistic:          types.StatisticSum,
+		Period:             aws.Int32(60),
+		EvaluationPeriods:  aws.Int32(1),
+		Threshold:          aws.Float64(1),
+		ComparisonOperator: types.ComparisonOperatorGreaterThanThreshold,
+	}
+}
+
+func TestCloudWatch_RefusedAlarms(t *testing.T) {
+	client := newCloudWatchClient(t)
+	refused := func(name string, change func(*cloudwatch.PutMetricAlarmInput)) refusedRequest {
+		return refusedAlarm(client, name, validAlarm, change)
+	}
+	long := func(length int) *string { return aws.String(strings.Repeat("a", length)) }
+	sixActions := slices.Repeat([]string{"arn:aws:sns:us-east-1:000000000000:test-refused"}, 6)
+
+	tags := make([]types.Tag, 51)
+	for i := range tags {
+		tags[i] = types.Tag{Key: aws.String(strconv.Itoa(i)), Value: aws.String("v")}
+	}
+
+	assertRefusals(t, []refusedRequest{
+		refused("longName", func(in *cloudwatch.PutMetricAlarmInput) { in.AlarmName = long(256) }),
+		refused("longDescription", func(in *cloudwatch.PutMetricAlarmInput) { in.AlarmDescription = long(1025) }),
+		refused("sixAlarmActions", func(in *cloudwatch.PutMetricAlarmInput) { in.AlarmActions = sixActions }),
+		refused("sixOKActions", func(in *cloudwatch.PutMetricAlarmInput) { in.OKActions = sixActions }),
+		refused("sixInsufficientDataActions", func(in *cloudwatch.PutMetricAlarmInput) { in.InsufficientDataActions = sixActions }),
+		refused("tooManyTags", func(in *cloudwatch.PutMetricAlarmInput) { in.Tags = tags }),
+		refused("noStatistic", func(in *cloudwatch.PutMetricAlarmInput) { in.Statistic = "" }),
+		refused("bothStatistics", func(in *cloudwatch.PutMetricAlarmInput) { in.ExtendedStatistic = aws.String("p99") }),
+		refused("unknownStatistic", func(in *cloudwatch.PutMetricAlarmInput) { in.Statistic = "Median" }),
+		refused("unknownExtendedStatistic", func(in *cloudwatch.PutMetricAlarmInput) {
+			in.Statistic, in.ExtendedStatistic = "", aws.String("q99")
+		}),
+		refused("noPeriod", func(in *cloudwatch.PutMetricAlarmInput) { in.Period = nil }),
+		refused("oddPeriod", func(in *cloudwatch.PutMetricAlarmInput) { in.Period = aws.Int32(45) }),
+		refused("unknownUnit", func(in *cloudwatch.PutMetricAlarmInput) { in.Unit = "Apples" }),
+		refused("emptyDimensionValue", func(in *cloudwatch.PutMetricAlarmInput) { in.Dimensions = dimensions("Host", "") }),
+		refused("unknownOperator", func(in *cloudwatch.PutMetricAlarmInput) { in.ComparisonOperator = "Bigger" }),
+		refused("anomalyOperator", func(in *cloudwatch.PutMetricAlarmInput) {
+			in.ComparisonOperator = types.ComparisonOperatorGreaterThanUpperThreshold
+		}),
+		refused("noThreshold", func(in *cloudwatch.PutMetricAlarmInput) { in.Threshold = nil }),
+		refused("thresholdNotANumber", func(in *cloudwatch.PutMetricAlarmInput) { in.Threshold = aws.Float64(math.NaN()) }),
+		refused("zeroEvaluationPeriods", func(in *cloudwatch.PutMetricAlarmInput) { in.EvaluationPeriods = aws.Int32(0) }),
+		refused("zeroDatapointsToAlarm", func(in *cloudwatch.PutMetricAlarmInput) { in.DatapointsToAlarm = aws.Int32(0) }),
+		refused("datapointsAbovePeriods", func(in *cloudwatch.PutMetricAlarmInput) { in.DatapointsToAlarm = aws.Int32(2) }),
+		refused("unknownTreatMissingData", func(in *cloudwatch.PutMetricAlarmInput) { in.TreatMissingData = aws.String("sometimes") }),
+		refused("unknownLowSampleTreatment", func(in *cloudwatch.PutMetricAlarmInput) {
+			in.EvaluateLowSampleCountPercentile = aws.String("maybe")
+		}),
+		refused("moreThanADay", func(in *cloudwatch.PutMetricAlarmInput) { in.EvaluationPeriods = aws.Int32(1441) }),
+		refused("moreThanAWeek", func(in *cloudwatch.PutMetricAlarmInput) {
+			in.Period, in.EvaluationPeriods = aws.Int32(3600), aws.Int32(169)
+		}),
+		refusedAlarm(client, "mathMoreThanADay", mathAlarm, func(in *cloudwatch.PutMetricAlarmInput) {
+			in.EvaluationPeriods = aws.Int32(1441)
+		}),
+		refusedAlarm(client, "mathOddPeriod", mathAlarm, func(in *cloudwatch.PutMetricAlarmInput) {
+			in.Metrics[0].MetricStat.Period = aws.Int32(5)
+		}),
 	})
 }
 

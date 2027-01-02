@@ -56,6 +56,10 @@ func putTestAlarm(t *testing.T, svc *Service, name string) {
 		"AlarmName": "`+name+`",
 		"MetricName": "ConsoleLoginFailure",
 		"Namespace": "Kumo/Test",
+		"Statistic": "Sum",
+		"Period": 60,
+		"EvaluationPeriods": 1,
+		"Threshold": 1,
 		"ComparisonOperator": "GreaterThanOrEqualToThreshold"
 	}`)
 	if code != http.StatusOK {
