@@ -126,13 +126,14 @@ func TestDescribeAlarmHistory_DropsItemsPastRetention(t *testing.T) {
 	items[0].Timestamp = time.Now().Add(-alarmHistoryRetention - time.Minute)
 	items[1].Timestamp = time.Now().Add(-alarmHistoryRetention + time.Minute)
 
-	if got := describeHistory(t, svc, `{}`).AlarmHistoryItems; len(got) != 2 {
+	// The other items are the two state changes and the deletion.
+	if got := describeHistory(t, svc, `{}`).AlarmHistoryItems; len(got) != 3 {
 		t.Errorf("items = %+v, want the expired one hidden", got)
 	}
 
 	putTestAlarm(t, svc, "other-alarm")
 
-	if got := store.AlarmHistory[testHistoryAlarm]; len(got) != 2 {
+	if got := store.AlarmHistory[testHistoryAlarm]; len(got) != 3 {
 		t.Errorf("stored items = %+v, want the expired one dropped", got)
 	}
 

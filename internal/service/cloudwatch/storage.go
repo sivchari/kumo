@@ -367,6 +367,7 @@ func (s *MemoryStorage) DeleteAlarms(_ context.Context, alarmNames []string) err
 
 	for _, name := range alarmNames {
 		if alarm, exists := s.Alarms[name]; exists {
+			s.recordDeletion(alarm)
 			delete(s.Tags, alarm.AlarmARN)
 			delete(s.Alarms, name)
 		}
@@ -594,14 +595,29 @@ func (s *MemoryStorage) recordConfigurationUpdate(alarm *Alarm, updated bool) {
 
 // recordStateUpdate appends the history item for an alarm state change. The
 // caller must hold the write lock.
-func (s *MemoryStorage) recordStateUpdate(alarm *Alarm, previousState, previousReason string) {
+func (s *MemoryStorage) recordStateUpdate(alarm *Alarm, previous alarmState) {
+	historyState := func(state alarmState) alarmHistoryState {
+		return alarmHistoryState{
+			StateValue:      state.value,
+			StateReason:     state.reason,
+			StateReasonData: json.RawMessage(state.reasonData),
+		}
+	}
+
 	s.appendHistory(alarm, historyItemStateUpdate,
-		fmt.Sprintf("Alarm updated from %s to %s", previousState, alarm.StateValue),
+		fmt.Sprintf("Alarm updated from %s to %s", previous.value, alarm.StateValue),
 		alarmStateHistoryData{
 			Version:  alarmHistoryDataVersion,
-			OldState: alarmHistoryState{StateValue: previousState, StateReason: previousReason},
-			NewState: alarmHistoryState{StateValue: alarm.StateValue, StateReason: alarm.StateReason},
+			OldState: historyState(previous),
+			NewState: historyState(alarmState{value: alarm.StateValue, reason: alarm.StateReason, reasonData: alarm.StateReasonData}),
 		})
+}
+
+// recordDeletion appends the history item for a deleted alarm. The caller must
+// hold the write lock.
+func (s *MemoryStorage) recordDeletion(alarm *Alarm) {
+	s.appendHistory(alarm, historyItemConfigurationUpdate, fmt.Sprintf("Alarm %q deleted", alarm.AlarmName),
+		alarmConfigurationHistoryData{Version: alarmHistoryDataVersion, Type: "Delete"})
 }
 
 func (s *MemoryStorage) appendHistory(alarm *Alarm, itemType, summary string, data any) {

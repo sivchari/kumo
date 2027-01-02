@@ -538,6 +538,60 @@ func TestCloudWatch_Tags_Refused(t *testing.T) {
 	})
 }
 
+func TestCloudWatch_AlarmHistory_ActionsAndDeletion(t *testing.T) {
+	client := newCloudWatchClient(t)
+	topic, _ := newAlarmActionTarget(t, newSNSClient(t), newSQSClient(t), "test-history-action")
+	name := "test-history-actions-" + uniqueSuffix()
+
+	input := validAlarm(name)
+	input.AlarmActions = []string{topic, "arn:aws:automate:us-east-1:ec2:stop"}
+	putAlarm(t, client, input)
+
+	if _, err := client.SetAlarmState(t.Context(), &cloudwatch.SetAlarmStateInput{
+		AlarmName: &name, StateValue: types.StateValueAlarm,
+		StateReason: aws.String("breached"), StateReasonData: aws.String(`{"value":2}`),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := client.DeleteAlarms(t.Context(), &cloudwatch.DeleteAlarmsInput{AlarmNames: []string{name}}); err != nil {
+		t.Fatal(err)
+	}
+
+	out, err := client.DescribeAlarmHistory(t.Context(), &cloudwatch.DescribeAlarmHistoryInput{
+		AlarmName: &name, ScanBy: types.ScanByTimestampAscending,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	stable := strings.NewReplacer(topic, "TOPIC", name, "NAME")
+	items := []map[string]any{}
+
+	for _, item := range out.AlarmHistoryItems {
+		var data map[string]any
+		if err := json.Unmarshal([]byte(aws.ToString(item.HistoryData)), &data); err != nil {
+			t.Fatal(err)
+		}
+
+		entry := map[string]any{"type": item.HistoryItemType, "summary": stable.Replace(aws.ToString(item.HistorySummary))}
+
+		switch item.HistoryItemType {
+		case types.HistoryItemTypeAction:
+			entry["actionState"] = data["actionState"]
+			entry["failed"] = data["error"] != nil
+		case types.HistoryItemTypeStateUpdate:
+			entry["newState"] = data["newState"]
+		case types.HistoryItemTypeConfigurationUpdate:
+			entry["change"] = data["type"]
+		}
+
+		items = append(items, entry)
+	}
+
+	golden.New(t, golden.WithIgnoreOrder(false)).Assert(t.Name(), items)
+}
+
 // queryAlarm is what terraform-provider-aws reads back of an alarm.
 type queryAlarm struct {
 	Dimensions []struct {
