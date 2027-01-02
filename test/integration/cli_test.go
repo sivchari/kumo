@@ -21,6 +21,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/acm"
@@ -963,25 +964,59 @@ func TestCLI_Lambda_InvokeWithEndpoint(t *testing.T) {
 	}
 }
 
-func TestCLI_SESv2_IdentityAndSendEmail(t *testing.T) {
-	emailIdentity := "cli-sender@example.com"
-
-	createOut := runCLI(t, "sesv2", "create-email-identity", "--email-identity", emailIdentity)
-	golden.New(t, golden.WithIgnoreFields("Tokens", "ResultMetadata")).Assert(t.Name()+"_create", createOut)
+// The sesv2 commands are written by hand, so each is run once.
+func TestCLI_SESv2_Commands(t *testing.T) {
+	const (
+		identity = "identity@cli.sesv2.example.com"
+		template = "sesv2-cli"
+	)
 
 	client := newSESv2Client(t)
 	t.Cleanup(func() {
 		_, _ = client.DeleteEmailIdentity(context.Background(), &sesv2.DeleteEmailIdentityInput{
-			EmailIdentity: aws.String(emailIdentity),
+			EmailIdentity: aws.String(identity),
+		})
+		_, _ = client.DeleteEmailTemplate(context.Background(), &sesv2.DeleteEmailTemplateInput{
+			TemplateName: aws.String(template),
 		})
 	})
 
-	sendOut := runCLI(t, "sesv2", "send-email",
-		"--from-email-address", emailIdentity,
-		"--destination", `{"ToAddresses":["recipient@example.com"]}`,
-		"--content", `{"Simple":{"Subject":{"Data":"CLI Test Subject"},"Body":{"Text":{"Data":"CLI test body"}}}}`,
+	g := golden.New(t, golden.WithIgnoreFields("Tokens", "MessageId", "ResultMetadata"))
+
+	g.Assert(t.Name()+"_create_identity", runCLI(t, "sesv2", "create-email-identity", "--email-identity", identity))
+	g.Assert(t.Name()+"_get_identity", runCLI(t, "sesv2", "get-email-identity", "--email-identity", identity))
+
+	// A page of one shows the flag only if there is more than one identity.
+	createSESv2Identity(t, client, "other@cli.sesv2.example.com")
+
+	identities := decodeCLIJSON(t, runCLI(t, "sesv2", "list-email-identities", "--page-size", "1"))
+	if listed, _ := identities["EmailIdentities"].([]any); len(listed) != 1 {
+		t.Errorf("list-email-identities --page-size 1 listed %v", listed)
+	}
+
+	runCLI(t, "sesv2", "create-email-template", "--template-name", template,
+		"--template-content", `{"Subject":"CLI subject","Text":"Hello {{name}}","Html":"<p>{{name}}</p>"}`)
+	g.Assert(t.Name()+"_get_template", runCLI(t, "sesv2", "get-email-template", "--template-name", template))
+
+	if list := runCLI(t, "sesv2", "list-email-templates"); !bytes.Contains(list, []byte(`"`+template+`"`)) {
+		t.Errorf("list-email-templates does not list %s: %s", template, list)
+	}
+
+	since := time.Now()
+	sent := runCLI(t, "sesv2", "send-email",
+		"--from-email-address", identity,
+		"--destination", `{"ToAddresses":["to@example.com"],"CcAddresses":["cc@example.com"]}`,
+		"--content", `{"Simple":{"Subject":{"Data":"CLI subject"},"Body":{"Text":{"Data":"CLI body"}}}}`,
 	)
-	golden.New(t, golden.WithIgnoreFields("MessageId", "ResultMetadata")).Assert(t.Name()+"_send", sendOut)
+	g.Assert(t.Name()+"_send", sent)
+
+	messageID, _ := decodeCLIJSON(t, sent)["MessageId"].(string)
+	golden.New(t).Assert(t.Name()+"_sent", sesv2SentEmail(t, &messageID, since))
+
+	runCLI(t, "sesv2", "delete-email-template", "--template-name", template)
+
+	_, err := client.GetEmailTemplate(t.Context(), &sesv2.GetEmailTemplateInput{TemplateName: aws.String(template)})
+	assertAPIErrorCode(t, err, "NotFoundException")
 }
 
 func TestCLI_CloudFront_DistributionCreateAndGet(t *testing.T) {
