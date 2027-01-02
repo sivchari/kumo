@@ -246,6 +246,130 @@ func TestCloudWatch_GetMetricData(t *testing.T) {
 	golden.New(t, golden.WithIgnoreFields("Timestamps")).Assert(t.Name(), out.MetricDataResults)
 }
 
+func TestCloudWatch_GetMetricData_Periods(t *testing.T) {
+	client := newCloudWatchClient(t)
+	namespace := uniqueName("Kumo/DataPeriods")
+	at := time.Now().Add(-time.Hour).Truncate(5 * time.Minute)
+
+	datumAt := func(offset time.Duration, value float64, unit types.StandardUnit) types.MetricDatum {
+		datum := metricDatum("Latency", value)
+		datum.Timestamp = aws.Time(at.Add(offset))
+		datum.Unit = unit
+
+		return datum
+	}
+
+	putMetricData(t, client, namespace,
+		datumAt(0, 1, types.StandardUnitMilliseconds),
+		datumAt(30*time.Second, 2, types.StandardUnitMilliseconds),
+		datumAt(time.Minute, 6, types.StandardUnitMilliseconds),
+		datumAt(5*time.Minute, 8, types.StandardUnitMilliseconds),
+		datumAt(5*time.Minute, 100, types.StandardUnitSeconds),
+	)
+
+	query := func(id, stat string, period int32) types.MetricDataQuery {
+		return types.MetricDataQuery{
+			Id: aws.String(id),
+			MetricStat: &types.MetricStat{
+				Metric: &types.Metric{Namespace: aws.String(namespace), MetricName: aws.String("Latency")},
+				Period: aws.Int32(period),
+				Stat:   aws.String(stat),
+				Unit:   types.StandardUnitMilliseconds,
+			},
+		}
+	}
+
+	anyUnit := query("anyUnit", "Maximum", 300)
+	anyUnit.MetricStat.Unit = ""
+
+	hidden := query("hidden", "Sum", 60)
+	hidden.ReturnData = aws.Bool(false)
+
+	input := &cloudwatch.GetMetricDataInput{
+		StartTime: aws.Time(at),
+		EndTime:   aws.Time(at.Add(10 * time.Minute)),
+		MetricDataQueries: []types.MetricDataQuery{
+			query("sum", "Sum", 300),
+			query("average", "Average", 60),
+			query("median", "p50", 300),
+			anyUnit,
+			hidden,
+		},
+	}
+
+	// read returns the results of every page, joined by Id, and the number of
+	// pages.
+	read := func(input cloudwatch.GetMetricDataInput) ([]types.MetricDataResult, int) {
+		results := []types.MetricDataResult{}
+		pages := 0
+
+		paginator := cloudwatch.NewGetMetricDataPaginator(client, &input)
+		for paginator.HasMorePages() && pages < 20 {
+			out, err := paginator.NextPage(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			pages++
+
+			for _, result := range out.MetricDataResults {
+				i := slices.IndexFunc(results, func(r types.MetricDataResult) bool {
+					return aws.ToString(r.Id) == aws.ToString(result.Id)
+				})
+				if i < 0 {
+					results = append(results, result)
+
+					continue
+				}
+
+				results[i].Timestamps = append(results[i].Timestamps, result.Timestamps...)
+				results[i].Values = append(results[i].Values, result.Values...)
+				results[i].StatusCode = result.StatusCode
+			}
+		}
+
+		return results, pages
+	}
+
+	newestFirst, _ := read(*input)
+
+	paged := *input
+	paged.MaxDatapoints = aws.Int32(2)
+	joined, pages := read(paged)
+
+	ascending := *input
+	ascending.ScanBy = types.ScanByTimestampAscending
+	oldestFirst, _ := read(ascending)
+
+	// 9 datapoints, 2 at a time.
+	if pages != 5 {
+		t.Errorf("pages = %d, want 5", pages)
+	}
+
+	offsets := func(results []types.MetricDataResult) []time.Duration {
+		result := []time.Duration{}
+		for _, timestamp := range results[1].Timestamps {
+			result = append(result, timestamp.Sub(at))
+		}
+
+		return result
+	}
+
+	if got, want := offsets(newestFirst), []time.Duration{5 * time.Minute, time.Minute, 0}; !slices.Equal(got, want) {
+		t.Errorf("average datapoints at %v, want newest first %v", got, want)
+	}
+
+	if got, want := offsets(oldestFirst), []time.Duration{0, time.Minute, 5 * time.Minute}; !slices.Equal(got, want) {
+		t.Errorf("average datapoints at %v, want oldest first %v", got, want)
+	}
+
+	golden.New(t, golden.WithIgnoreFields("Timestamps"), golden.WithIgnoreOrder(false)).Assert(t.Name(), map[string]any{
+		"newestFirst": newestFirst,
+		"oldestFirst": oldestFirst,
+		"paged":       joined,
+	})
+}
+
 func TestCloudWatch_ListMetrics(t *testing.T) {
 	client := newCloudWatchClient(t)
 	namespace, otherNamespace := "Kumo/List", "Kumo/ListOther"
@@ -570,7 +694,24 @@ func TestCloudWatch_RefusedRequests(t *testing.T) {
 		return refusalFrom(t, err)
 	}
 
+	data := func(queries ...types.MetricDataQuery) refusal {
+		_, err := client.GetMetricData(t.Context(), &cloudwatch.GetMetricDataInput{
+			StartTime:         aws.Time(now.Add(-time.Hour)),
+			EndTime:           aws.Time(now),
+			MetricDataQueries: queries,
+		})
+
+		return refusalFrom(t, err)
+	}
+
+	expression := func(id, text string) types.MetricDataQuery {
+		return types.MetricDataQuery{Id: aws.String(id), Expression: aws.String(text)}
+	}
+
 	golden.New(t).Assert(t.Name(), map[string]refusal{
+		"idNotLowercase":         data(expression("E1", "TIME_SERIES(1)")),
+		"idUsedTwice":            data(expression("e1", "TIME_SERIES(1)"), expression("e1", "TIME_SERIES(2)")),
+		"search":                 data(expression("e1", `SEARCH('{Kumo} x', 'Sum', 60)`)),
 		"setStateOfMissingAlarm": refusalFrom(t, missingErr),
 		"historyMaxRecords":      history(cloudwatch.DescribeAlarmHistoryInput{MaxRecords: aws.Int32(101)}),
 		"historyNextToken":       history(cloudwatch.DescribeAlarmHistoryInput{NextToken: aws.String("not-a-token")}),

@@ -278,64 +278,6 @@ func (s *MemoryStorage) PutMetricData(_ context.Context, namespace string, metri
 	return nil
 }
 
-// GetMetricData retrieves metric data.
-func (s *MemoryStorage) GetMetricData(_ context.Context, req *GetMetricDataRequest) (*GetMetricDataResult, error) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-
-	results := make([]MetricDataResult, 0, len(req.MetricDataQueries))
-
-	for _, query := range req.MetricDataQueries {
-		if query.MetricStat == nil {
-			continue
-		}
-
-		key := s.makeMetricKey(
-			query.MetricStat.Metric.Namespace,
-			query.MetricStat.Metric.MetricName,
-			query.MetricStat.Metric.Dimensions,
-		)
-
-		metric, exists := s.Metrics[key]
-		if !exists {
-			results = append(results, MetricDataResult{
-				ID:         query.ID,
-				Label:      query.Label,
-				StatusCode: "Complete",
-			})
-
-			continue
-		}
-
-		timestamps := make([]jsonTimestamp, 0)
-		values := make([]float64, 0)
-
-		for _, record := range metric.Records {
-			if !record.Timestamp.Before(req.StartTime.Time) && record.Timestamp.Before(req.EndTime.Time) {
-				timestamps = append(timestamps, jsonTimestamp{record.Timestamp})
-				values = append(values, record.Sum/record.SampleCount)
-			}
-		}
-
-		label := query.Label
-		if label == "" {
-			label = query.MetricStat.Metric.MetricName
-		}
-
-		results = append(results, MetricDataResult{
-			ID:         query.ID,
-			Label:      label,
-			Timestamps: timestamps,
-			Values:     values,
-			StatusCode: "Complete",
-		})
-	}
-
-	return &GetMetricDataResult{
-		MetricDataResults: results,
-	}, nil
-}
-
 // ListMetrics lists available metrics.
 func (s *MemoryStorage) ListMetrics(_ context.Context, req *ListMetricsRequest) (*ListMetricsResult, error) {
 	s.mu.RLock()

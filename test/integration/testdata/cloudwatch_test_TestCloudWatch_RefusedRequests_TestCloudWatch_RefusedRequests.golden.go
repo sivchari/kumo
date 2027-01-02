@@ -29,6 +29,16 @@
     "Code": "InvalidParameterValue",
     "Message": "Invalid value \"Sideways\" for ScanBy, must be one of: TimestampDescending, TimestampAscending"
   },
+  "idNotLowercase": {
+    "Status": 400,
+    "Code": "InvalidParameterValue",
+    "Message": "The parameter MetricDataQueries.member.1.Id must start with a lowercase letter and hold only letters, numbers and underscores"
+  },
+  "idUsedTwice": {
+    "Status": 400,
+    "Code": "ValidationError",
+    "Message": "Error in expression \"e1\": metric math is not supported"
+  },
   "noStatistics": {
     "Status": 400,
     "Code": "MissingParameter",
@@ -38,6 +48,11 @@
     "Status": 400,
     "Code": "InvalidParameterValue",
     "Message": "The parameter Period must be 1, 5, 10, 20, 30 or a multiple of 60"
+  },
+  "search": {
+    "Status": 400,
+    "Code": "ValidationError",
+    "Message": "Error in expression \"e1\": metric math is not supported"
   },
   "setStateOfMissingAlarm": {
     "Status": 404,
