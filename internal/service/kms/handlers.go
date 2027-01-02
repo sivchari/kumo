@@ -68,6 +68,9 @@ func (s *Service) actionHandlers() map[string]handlerFunc {
 		"UpdateKeyDescription":            s.UpdateKeyDescription,
 		"UpdateAlias":                     s.UpdateAlias,
 		"ReEncrypt":                       s.ReEncrypt,
+		// HMAC operations.
+		"GenerateMac": s.GenerateMac,
+		"VerifyMac":   s.VerifyMac,
 		// Grant operations.
 		"CreateGrant":         s.CreateGrant,
 		"ListGrants":          s.ListGrants,
@@ -643,6 +646,8 @@ func keyToMetadata(key *Key) *KeyMetadata {
 		metadata.EncryptionAlgorithms = encryptionAlgorithmsForSpec(key.KeySpec)
 	case key.KeyUsage == KeyUsageEncryptDecrypt:
 		metadata.EncryptionAlgorithms = []string{string(EncryptionAlgorithmSymmetricDefault)}
+	case key.KeyUsage == KeyUsageGenerateVerify:
+		metadata.MacAlgorithms = []string{macFunctions[key.KeySpec].algorithm}
 	}
 
 	if key.DeletionDate != nil {

@@ -699,6 +699,39 @@ type VerifyResponse struct {
 	SigningAlgorithm string `json:"SigningAlgorithm"`
 }
 
+// GenerateMacRequest is the request for GenerateMac.
+type GenerateMacRequest struct {
+	KeyID        string   `json:"KeyId"`
+	Message      []byte   `json:"Message"`
+	MacAlgorithm string   `json:"MacAlgorithm"`
+	GrantTokens  []string `json:"GrantTokens,omitempty"`
+	DryRun       bool     `json:"DryRun,omitempty"`
+}
+
+// GenerateMacResponse is the response for GenerateMac.
+type GenerateMacResponse struct {
+	KeyID        string `json:"KeyId"`
+	Mac          []byte `json:"Mac"`
+	MacAlgorithm string `json:"MacAlgorithm"`
+}
+
+// VerifyMacRequest is the request for VerifyMac.
+type VerifyMacRequest struct {
+	KeyID        string   `json:"KeyId"`
+	Message      []byte   `json:"Message"`
+	Mac          []byte   `json:"Mac"`
+	MacAlgorithm string   `json:"MacAlgorithm"`
+	GrantTokens  []string `json:"GrantTokens,omitempty"`
+	DryRun       bool     `json:"DryRun,omitempty"`
+}
+
+// VerifyMacResponse is the response for VerifyMac.
+type VerifyMacResponse struct {
+	KeyID        string `json:"KeyId"`
+	MacValid     bool   `json:"MacValid"`
+	MacAlgorithm string `json:"MacAlgorithm"`
+}
+
 // GetPublicKeyRequest is the request for GetPublicKey.
 type GetPublicKeyRequest struct {
 	KeyID       string   `json:"KeyId"`
