@@ -61,6 +61,7 @@ const (
 	errAlreadyExists     = "AlreadyExistsException"
 	errInvalidAlias      = "InvalidAliasNameException"
 	errDependencyTimeout = "DependencyTimeoutException"
+	errInternal          = "KMSInternalException"
 	errInvalidCiphertext = "InvalidCiphertextException"
 	errIncorrectKey      = "IncorrectKeyException"
 	errDisabled          = "DisabledException"
