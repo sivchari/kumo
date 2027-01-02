@@ -5,8 +5,10 @@ import (
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"io"
+	"slices"
 	"strings"
 	"testing"
 
@@ -26,12 +28,12 @@ func newTestSymmetricKey(t *testing.T) *Key {
 	return &Key{KeyID: keyID, KeySpec: KeySpecSymmetricDefault, Materials: []*KeyMaterialRecord{newCurrentMaterial(keyID, material)}}
 }
 
-// sealLegacy builds a blob in the layout used before encryption contexts were
-// enforced: key ID, nonce, then GCM output with no additional data.
-func sealLegacy(t *testing.T, key *Key, plaintext []byte) []byte {
+// sealByHand builds a ciphertext blob with the standard library alone: header,
+// nonce, then the AES-GCM output.
+func sealByHand(t *testing.T, material, header, plaintext, aad []byte) []byte {
 	t.Helper()
 
-	block, err := aes.NewCipher(key.firstMaterial().Material)
+	block, err := aes.NewCipher(material)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -46,24 +48,58 @@ func sealLegacy(t *testing.T, key *Key, plaintext []byte) []byte {
 		t.Fatal(err)
 	}
 
-	blob := append([]byte(key.KeyID), nonce...)
-
-	return gcm.Seal(blob, nonce, plaintext, nil)
+	return gcm.Seal(slices.Concat(header, nonce), nonce, plaintext, aad)
 }
 
-// The encoding is authenticated with every blob, so a change to it stops the
-// blobs a restarted kumo still holds from opening.
-func TestEncodeEncryptionContext_Format(t *testing.T) {
+// sealLegacy builds a blob in the layout used before encryption contexts were
+// enforced: the header is the key ID and nothing is authenticated besides.
+func sealLegacy(t *testing.T, key *Key, plaintext []byte) []byte {
+	t.Helper()
+
+	return sealByHand(t, key.firstMaterial().Material, []byte(key.KeyID), plaintext, nil)
+}
+
+// A kumo with a data directory still holds the blobs an earlier build sealed,
+// so their layout and the encoding of their context are spelled out here
+// instead of being taken from the code under test.
+func TestOpenWithKey_StoredLayout(t *testing.T) {
 	t.Parallel()
 
-	got, err := encodeEncryptionContext(map[string]string{"h": "8", "b": "2", "g": "7", "a": "1", "f": "6", "c": "3", "e": "5", "d": "44"})
+	key := newTestSymmetricKey(t)
+
+	materialID, err := hex.DecodeString(key.firstMaterial().ID)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	want := "\x01a\x011\x01b\x012\x01c\x013\x01d\x0244\x01e\x015\x01f\x016\x01g\x017\x01h\x018"
-	if string(got) != want {
-		t.Errorf("encodeEncryptionContext() = %q, want the entries in key order, each string length-prefixed: %q", got, want)
+	plaintext := []byte("stored")
+	encryptionContext := map[string]string{"h": "8", "b": "2", "g": "7", "a": "1", "f": "6", "c": "3", "e": "5", "d": "44"}
+	// The entries in key order, each string preceded by its length.
+	aad := []byte("\x01a\x011\x01b\x012\x01c\x013\x01d\x0244\x01e\x015\x01f\x016\x01g\x017\x01h\x018")
+
+	tests := []struct {
+		name   string
+		header []byte
+	}{
+		{name: "version 1", header: slices.Concat([]byte{0x01}, []byte(key.KeyID))},
+		{name: "version 2", header: slices.Concat([]byte{0x02}, []byte(key.KeyID), materialID)},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			blob := sealByHand(t, key.firstMaterial().Material, tt.header, plaintext, aad)
+
+			got, err := openWithKey(key, blob, encryptionContext)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if !bytes.Equal(got, plaintext) {
+				t.Errorf("plaintext = %q, want %q", got, plaintext)
+			}
+		})
 	}
 }
 
