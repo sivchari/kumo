@@ -1,19 +1,16 @@
 package ses
 
 import (
-	"bytes"
 	"encoding/base64"
 	"encoding/json"
 	"encoding/xml"
-	"io"
-	"mime"
-	"mime/multipart"
 	"net/http"
-	"net/mail"
+	"slices"
 	"strings"
 
 	"github.com/google/uuid"
 
+	"github.com/sivchari/kumo/internal/mailparse"
 	"github.com/sivchari/kumo/internal/service"
 )
 
@@ -109,26 +106,24 @@ func (s *Service) SendRawEmail(w http.ResponseWriter, r *http.Request) {
 		rawBytes = []byte(req.RawMessageData)
 	}
 
-	rawData := string(rawBytes)
-
-	subject, body, htmlBody := extractRawEmailContent(rawBytes)
+	message := mailparse.Parse(rawBytes)
 
 	destinations := req.Destinations
 	if len(destinations) == 0 {
-		destinations = extractRawEmailRecipients(rawBytes)
+		destinations = slices.Concat(message.To, message.Cc, message.Bcc)
 	}
 
 	source := req.Source
 	if source == "" {
-		source = extractRawEmailSender(rawBytes)
+		source = message.From
 	}
 
 	email := &SentEmail{
 		Source:      source,
-		Subject:     subject,
-		Body:        body,
-		HTMLBody:    htmlBody,
-		RawData:     rawData,
+		Subject:     message.Subject,
+		Body:        message.Text,
+		HTMLBody:    message.HTML,
+		RawData:     string(rawBytes),
 		Destination: destinations,
 	}
 
@@ -319,99 +314,4 @@ func writeError(w http.ResponseWriter, code, message string, status int) {
 		},
 		RequestID: requestID,
 	})
-}
-
-// extractRawEmailContent parses an RFC 2822 MIME message and extracts subject, text body, and HTML body.
-func extractRawEmailContent(data []byte) (subject, textBody, htmlBody string) {
-	msg, err := mail.ReadMessage(bytes.NewReader(data))
-	if err != nil {
-		return "", "", ""
-	}
-
-	subject = msg.Header.Get("Subject")
-
-	mediaType, params, err := mime.ParseMediaType(msg.Header.Get("Content-Type"))
-	if err != nil || !strings.HasPrefix(mediaType, "multipart/") {
-		// Not multipart; read body directly.
-		b, readErr := io.ReadAll(msg.Body)
-		if readErr != nil {
-			return subject, "", ""
-		}
-
-		content := string(b)
-		if strings.HasPrefix(mediaType, "text/html") {
-			return subject, "", content
-		}
-
-		return subject, content, ""
-	}
-
-	// Multipart message: extract both text/plain and text/html parts.
-	reader := multipart.NewReader(msg.Body, params["boundary"])
-
-	for {
-		part, partErr := reader.NextPart()
-		if partErr != nil {
-			break
-		}
-
-		partType, _, _ := mime.ParseMediaType(part.Header.Get("Content-Type"))
-
-		b, readErr := io.ReadAll(part)
-		if readErr != nil {
-			continue
-		}
-
-		switch partType {
-		case "text/plain":
-			textBody = string(b)
-		case "text/html":
-			htmlBody = string(b)
-		}
-	}
-
-	return subject, textBody, htmlBody
-}
-
-// extractRawEmailRecipients extracts recipients from raw email headers.
-func extractRawEmailRecipients(data []byte) []string {
-	msg, err := mail.ReadMessage(bytes.NewReader(data))
-	if err != nil {
-		return nil
-	}
-
-	var recipients []string
-
-	for _, header := range []string{"To", "Cc", "Bcc"} {
-		if val := msg.Header.Get(header); val != "" {
-			addrs, err := mail.ParseAddressList(val)
-			if err == nil {
-				for _, a := range addrs {
-					recipients = append(recipients, a.Address)
-				}
-			}
-		}
-	}
-
-	return recipients
-}
-
-// extractRawEmailSender extracts the sender from raw email headers.
-func extractRawEmailSender(data []byte) string {
-	msg, err := mail.ReadMessage(bytes.NewReader(data))
-	if err != nil {
-		return ""
-	}
-
-	from := msg.Header.Get("From")
-	if from == "" {
-		return ""
-	}
-
-	addr, err := mail.ParseAddress(from)
-	if err != nil {
-		return from
-	}
-
-	return addr.Address
 }
