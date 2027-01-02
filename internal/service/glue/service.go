@@ -23,6 +23,7 @@ func init() {
 // Service implements the Glue service.
 type Service struct {
 	storage Storage
+	objects ObjectStore
 }
 
 // New creates a new Glue service.

@@ -1,7 +1,6 @@
 package glue
 
 import (
-	"fmt"
 	"regexp"
 	"strings"
 )
@@ -34,9 +33,18 @@ func nameMatcher(expression string) (func(string) bool, error) {
 		return func(string) bool { return true }, nil
 	}
 
-	pattern, err := regexp.Compile(`(?i)^(?:` + expandWildcards(expression) + `)$`)
+	expanded := expandWildcards(expression)
+	refusal := invalidInput("Invalid Expression %q", expression)
+
+	// One that does not compile by itself, such as "a)|(b", could close the
+	// group that anchors it.
+	if _, err := regexp.Compile(expanded); err != nil {
+		return nil, refusal
+	}
+
+	pattern, err := regexp.Compile(`(?i)^(?:` + expanded + `)$`)
 	if err != nil {
-		return nil, &Error{Code: errInvalidInput, Message: fmt.Sprintf("Invalid Expression %q", expression)}
+		return nil, refusal
 	}
 
 	return pattern.MatchString, nil

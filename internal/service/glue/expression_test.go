@@ -5,6 +5,18 @@ import (
 	"testing"
 )
 
+// A parenthesis must not close the group that anchors an expression to the whole
+// name.
+func TestNameMatcher_Unbalanced(t *testing.T) {
+	t.Parallel()
+
+	for _, expression := range []string{"a)|(b", "orders)|(?:", "(orders", `orders\`} {
+		if _, err := nameMatcher(expression); err == nil {
+			t.Errorf("nameMatcher(%q) succeeded, want a refusal", expression)
+		}
+	}
+}
+
 func TestNameMatcher(t *testing.T) {
 	t.Parallel()
 

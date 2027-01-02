@@ -81,7 +81,7 @@
   "TableType": "EXTERNAL_TABLE",
   "TargetTable": null,
   "UpdateTime": "2027-01-02T14:17:43.465Z",
-  "VersionId": null,
+  "VersionId": "0",
   "ViewDefinition": null,
   "ViewExpandedText": "SELECT 1 AS one",
   "ViewOriginalText": "SELECT 1"
