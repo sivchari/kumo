@@ -516,8 +516,9 @@ func (s *MemoryStorage) CreateAuthorizer(_ context.Context, apiID string, req *C
 
 	id := generateID()
 
+	// A Lambda authorizer without identity sources is asked about every request.
 	identitySource := req.IdentitySource
-	if len(identitySource) == 0 {
+	if len(identitySource) == 0 && req.AuthorizerType != authorizerTypeRequest {
 		identitySource = []string{defaultIdentitySource}
 	}
 

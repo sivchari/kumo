@@ -9,8 +9,6 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
-	"testing/synctest"
-	"time"
 
 	"github.com/sivchari/kumo/internal/service/execapi"
 )
@@ -330,28 +328,6 @@ func TestEvaluateAuthorizerResponse(t *testing.T) {
 			}
 		})
 	}
-}
-
-func TestAuthorizerCache_Expires(t *testing.T) {
-	t.Parallel()
-
-	synctest.Test(t, func(t *testing.T) {
-		var cache authorizerCache
-
-		cache.put("k", []byte("policy"), (&Authorizer{AuthorizerResultTTLInSeconds: 300}).cacheTTL())
-
-		time.Sleep(299 * time.Second)
-
-		if _, ok := cache.get("k"); !ok {
-			t.Error("result dropped before its TTL of 300 seconds")
-		}
-
-		time.Sleep(time.Second)
-
-		if _, ok := cache.get("k"); ok {
-			t.Error("result still cached after its TTL of 300 seconds")
-		}
-	})
 }
 
 // kumo does not substitute stage variables into URIs, so a qualifier named by

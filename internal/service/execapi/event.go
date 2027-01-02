@@ -57,6 +57,19 @@ type requestContextV1 struct {
 	Authorizer map[string]any `json:"authorizer,omitempty"`
 }
 
+// newRequestContextV1 returns the requestContext of a payload 1.0 event.
+func newRequestContextV1(r *http.Request, req *Request) requestContextV1 {
+	return requestContextV1{
+		ResourcePath: req.ResourcePath,
+		HTTPMethod:   r.Method,
+		Path:         stagePath(req.Stage, req.Path),
+		APIID:        req.APIID,
+		Stage:        req.Stage,
+		RequestID:    uuid.New().String(),
+		Authorizer:   req.Authorizer.payload1(),
+	}
+}
+
 // buildEventV1 builds the payload-1.0 proxy event from the HTTP request.
 func buildEventV1(r *http.Request, req *Request, body []byte) ([]byte, error) {
 	headers, multiHeaders := collectHeaders(r)
@@ -73,15 +86,7 @@ func buildEventV1(r *http.Request, req *Request, body []byte) ([]byte, error) {
 		PathParameters:                  emptyToNil(req.PathParameters),
 		StageVariables:                  emptyToNil(req.StageVariables),
 		Body:                            string(body),
-		RequestContext: requestContextV1{
-			ResourcePath: req.ResourcePath,
-			HTTPMethod:   r.Method,
-			Path:         stagePath(req.Stage, req.Path),
-			APIID:        req.APIID,
-			Stage:        req.Stage,
-			RequestID:    uuid.New().String(),
-			Authorizer:   req.Authorizer.payload1(),
-		},
+		RequestContext:                  newRequestContextV1(r, req),
 	}
 
 	data, err := json.Marshal(event)
@@ -134,6 +139,8 @@ type httpV2 struct {
 // authorizer allowed. It marshals as the block of a payload 2.0 event.
 type AuthorizerContext struct {
 	JWT *JWTAuthorizerClaims `json:"jwt,omitempty"`
+	// Lambda is the context a Lambda authorizer of an HTTP API answered with.
+	Lambda map[string]any `json:"lambda,omitempty"`
 	// REST is the whole block as a REST API hands it to an integration.
 	REST map[string]any `json:"-"`
 }
@@ -145,6 +152,8 @@ func (a *AuthorizerContext) payload1() map[string]any {
 		return nil
 	case a.JWT != nil:
 		return map[string]any{"claims": a.JWT.Claims, "scopes": a.JWT.Scopes}
+	case a.Lambda != nil:
+		return a.Lambda
 	default:
 		return a.REST
 	}
@@ -159,6 +168,16 @@ type JWTAuthorizerClaims struct {
 
 // buildEventV2 builds the payload-2.0 proxy event from the HTTP request.
 func buildEventV2(r *http.Request, req *Request, body []byte) ([]byte, error) {
+	data, err := json.Marshal(newEventV2(r, req, body))
+	if err != nil {
+		return nil, fmt.Errorf("marshal v2 event: %w", err)
+	}
+
+	return data, nil
+}
+
+// newEventV2 returns the payload-2.0 proxy event of the request.
+func newEventV2(r *http.Request, req *Request, body []byte) proxyEventV2 {
 	path := stagePath(req.Stage, req.Path)
 	now := time.Now().UTC()
 	domain := hostWithoutPort(r.Host)
@@ -168,8 +187,8 @@ func buildEventV2(r *http.Request, req *Request, body []byte) ([]byte, error) {
 	headers, cookies := payload2Headers(r.Header, r.Host, sourceIP, proto, port)
 	text, isBase64 := encodeBody(body)
 
-	event := proxyEventV2{
-		Version:               "2.0",
+	return proxyEventV2{
+		Version:               payloadFormat2,
 		RouteKey:              req.RouteKey,
 		RawPath:               path,
 		RawQueryString:        r.URL.RawQuery,
@@ -200,13 +219,6 @@ func buildEventV2(r *http.Request, req *Request, body []byte) ([]byte, error) {
 			Authorizer: req.Authorizer,
 		},
 	}
-
-	data, err := json.Marshal(event)
-	if err != nil {
-		return nil, fmt.Errorf("marshal v2 event: %w", err)
-	}
-
-	return data, nil
 }
 
 func collectHeaders(r *http.Request) (map[string]string, map[string][]string) {

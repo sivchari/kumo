@@ -35,6 +35,9 @@ const (
 // request/response shape and optional statusCode.
 const payloadFormat2 = "2.0"
 
+// payloadFormat1 is the payload format version REST APIs use too.
+const payloadFormat1 = "1.0"
+
 // Target is the resolved integration to dispatch to.
 type Target struct {
 	Type string

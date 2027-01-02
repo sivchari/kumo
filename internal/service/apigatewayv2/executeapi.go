@@ -46,7 +46,25 @@ func (s *Service) HandleExecuteAPI(w http.ResponseWriter, r *http.Request, apiID
 		return true
 	}
 
-	authContext, status := s.authorizeRoute(r, apiID, route)
+	path := invokePath
+	if stage != defaultStageName {
+		path = execapi.AfterStage(invokePath)
+	}
+
+	req := &execapi.Request{
+		BaseURL:        s.baseURLOrDefault(),
+		APIID:          apiID,
+		Stage:          stage,
+		Path:           path,
+		ResourcePath:   routePath,
+		RouteKey:       route.RouteKey,
+		PathParameters: pathParams,
+		StageVariables: stageObj.StageVariables,
+	}
+
+	var status int
+
+	req.Authorizer, status = s.authorizeRoute(r, route, req)
 	if status != 0 {
 		writeExecuteErrorV2(w, status, http.StatusText(status))
 
@@ -60,24 +78,7 @@ func (s *Service) HandleExecuteAPI(w http.ResponseWriter, r *http.Request, apiID
 		return true
 	}
 
-	path := invokePath
-	if stage != defaultStageName {
-		path = execapi.AfterStage(invokePath)
-	}
-
-	execapi.Dispatch(api.CorsConfiguration.wrap(w, r.Header.Get(headerOrigin)), r, targetFor(integration),
-		&execapi.Request{
-			BaseURL:        s.baseURLOrDefault(),
-			APIID:          apiID,
-			Stage:          stage,
-			Path:           path,
-			ResourcePath:   routePath,
-			RouteKey:       route.RouteKey,
-			PathParameters: pathParams,
-			StageVariables: stageObj.StageVariables,
-			Authorizer:     authContext,
-		},
-	)
+	execapi.Dispatch(api.CorsConfiguration.wrap(w, r.Header.Get(headerOrigin)), r, targetFor(integration), req)
 
 	return true
 }
@@ -93,18 +94,25 @@ func (s *Service) matchRequestRoute(r *http.Request, apiID, routePath string) (*
 	return matchRoute(routes, r.Method, routePath)
 }
 
-// authorizeRoute enforces the route's JWT authorizer, if any. A non-zero status
-// rejects the request: 401 for its token, 403 when the token has none of the
-// route's scopes. Routes without a JWT authorizer (AuthorizationType != "JWT"
-// or no AuthorizerID) are always authorized, with a nil authorizer context.
-func (s *Service) authorizeRoute(r *http.Request, apiID string, route *Route) (*execapi.AuthorizerContext, int) {
-	if route.AuthorizationType != authorizerTypeJWT || route.AuthorizerID == "" {
+// authorizeRoute enforces the route's authorizer, if any. A non-zero status
+// rejects the request. Routes with neither a JWT nor a CUSTOM authorizer are
+// authorized with a nil authorizer context; AWS_IAM is among them, as kumo
+// checks no signatures.
+func (s *Service) authorizeRoute(
+	r *http.Request, route *Route, req *execapi.Request,
+) (*execapi.AuthorizerContext, int) {
+	custom := route.AuthorizationType == authorizationTypeCustom
+	if route.AuthorizationType != authorizerTypeJWT && !custom || route.AuthorizerID == "" {
 		return nil, 0
 	}
 
-	authorizer, err := s.storage.GetAuthorizer(r.Context(), apiID, route.AuthorizerID)
+	authorizer, err := s.storage.GetAuthorizer(r.Context(), req.APIID, route.AuthorizerID)
 	if err != nil {
 		return nil, http.StatusUnauthorized
+	}
+
+	if custom {
+		return s.authorizeLambda(r, authorizer, req)
 	}
 
 	authorized, ok := authorizeJWT(r, authorizer)

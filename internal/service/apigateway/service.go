@@ -7,6 +7,7 @@ import (
 	"os"
 
 	"github.com/sivchari/kumo/internal/service"
+	"github.com/sivchari/kumo/internal/service/execapi"
 )
 
 // Compile-time check that Service implements io.Closer.
@@ -25,9 +26,9 @@ func init() {
 type Service struct {
 	storage Storage
 	baseURL string
-	// authorizerResults caches REQUEST authorizer responses for their
-	// authorizerResultTtlInSeconds.
-	authorizerResults authorizerCache
+	// authorizers invokes Lambda authorizers, caching their responses for
+	// their authorizerResultTtlInSeconds.
+	authorizers execapi.Authorizers
 }
 
 // New creates a new API Gateway service.
