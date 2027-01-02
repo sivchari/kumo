@@ -303,10 +303,20 @@ func (s *MemoryStorage) PutMetricAlarm(_ context.Context, req *PutMetricAlarmReq
 		ActionsEnabled:     actionsEnabled,
 		AlarmActions:       req.AlarmActions,
 		OKActions:          req.OKActions,
-		StateValue:         "INSUFFICIENT_DATA",
+		StateValue:         stateInsufficientData,
 		StateReason:        "Unchecked: Initial alarm creation",
 		StateUpdatedAt:     now,
 		CreatedAt:          now,
+
+		ExtendedStatistic:                req.ExtendedStatistic,
+		Unit:                             req.Unit,
+		TreatMissingData:                 req.TreatMissingData,
+		InsufficientDataActions:          req.InsufficientDataActions,
+		EvaluateLowSampleCountPercentile: req.EvaluateLowSampleCountPercentile,
+	}
+
+	if req.DatapointsToAlarm != nil {
+		alarm.DatapointsToAlarm = *req.DatapointsToAlarm
 	}
 
 	existing, updated := s.Alarms[req.AlarmName]
@@ -314,6 +324,8 @@ func (s *MemoryStorage) PutMetricAlarm(_ context.Context, req *PutMetricAlarmReq
 		alarm.StateValue = existing.StateValue
 		alarm.StateReason = existing.StateReason
 		alarm.StateUpdatedAt = existing.StateUpdatedAt
+	} else if len(req.Tags) > 0 {
+		s.Tags[alarmARN] = mergeTags(nil, req.Tags)
 	}
 
 	s.Alarms[req.AlarmName] = alarm
@@ -378,9 +390,9 @@ func (s *MemoryStorage) SetAlarmState(ctx context.Context, alarmName, stateValue
 
 	if alarm.ActionsEnabled {
 		switch stateValue {
-		case "ALARM":
+		case stateAlarm:
 			actionARNs = append(actionARNs, alarm.AlarmActions...)
-		case "OK":
+		case stateOK:
 			actionARNs = append(actionARNs, alarm.OKActions...)
 		}
 	}
@@ -743,6 +755,13 @@ func convertAlarmToJSON(alarm *Alarm) MetricAlarm {
 		StateReason:                        alarm.StateReason,
 		StateUpdatedTimestamp:              jsonTimestamp{alarm.StateUpdatedAt},
 		AlarmConfigurationUpdatedTimestamp: jsonTimestamp{alarm.CreatedAt},
+
+		ExtendedStatistic:                alarm.ExtendedStatistic,
+		Unit:                             alarm.Unit,
+		DatapointsToAlarm:                alarm.DatapointsToAlarm,
+		TreatMissingData:                 alarm.TreatMissingData,
+		InsufficientDataActions:          alarm.InsufficientDataActions,
+		EvaluateLowSampleCountPercentile: alarm.EvaluateLowSampleCountPercentile,
 	}
 }
 
@@ -798,32 +817,28 @@ func (s *MemoryStorage) TagResource(_ context.Context, resourceARN string, tags 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	existing := s.Tags[resourceARN]
-	tagMap := make(map[string]string, len(existing)+len(tags))
-
-	for _, tag := range existing {
-		tagMap[tag.Key] = tag.Value
-	}
-
-	for _, tag := range tags {
-		tagMap[tag.Key] = tag.Value
-	}
-
-	merged := make([]Tag, 0, len(tagMap))
-
-	for k, v := range tagMap {
-		merged = append(merged, Tag{Key: k, Value: v})
-	}
-
-	sort.Slice(merged, func(i, j int) bool {
-		return merged[i].Key < merged[j].Key
-	})
-
-	s.Tags[resourceARN] = merged
+	s.Tags[resourceARN] = mergeTags(s.Tags[resourceARN], tags)
 
 	s.saveLocked()
 
 	return nil
+}
+
+// mergeTags returns existing with tags added or overwriting, ordered by key.
+func mergeTags(existing, tags []Tag) []Tag {
+	values := make(map[string]string, len(existing)+len(tags))
+
+	for _, tag := range slices.Concat(existing, tags) {
+		values[tag.Key] = tag.Value
+	}
+
+	merged := make([]Tag, 0, len(values))
+
+	for _, k := range slices.Sorted(maps.Keys(values)) {
+		merged = append(merged, Tag{Key: k, Value: values[k]})
+	}
+
+	return merged
 }
 
 // UntagResource removes the specified tag keys from a resource.
