@@ -19,7 +19,7 @@ func TestRestart(t *testing.T) {
 	}
 
 	client, err := store.CreateUserPoolClient(t.Context(), &CreateUserPoolClientRequest{
-		UserPoolID: pool.ID, ClientName: "client",
+		UserPoolID: pool.ID, ClientName: testClientName,
 	})
 	if err != nil {
 		t.Fatal(err)

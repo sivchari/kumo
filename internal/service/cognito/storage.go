@@ -274,17 +274,21 @@ func (s *MemoryStorage) CreateUserPool(_ context.Context, req *CreateUserPoolReq
 	return pool, nil
 }
 
-// UpdateUserPool applies the mutable fields of req to an existing pool in place.
-// Only non-nil/non-empty fields overwrite; the pool ID and CreationDate are
+// UpdateUserPool applies the mutable fields of req to an existing pool. Only
+// non-nil/non-empty fields overwrite; the pool ID and CreationDate are
 // preserved. Returns ResourceNotFoundException if the pool does not exist.
 func (s *MemoryStorage) UpdateUserPool(_ context.Context, req *UpdateUserPoolRequest) (*UserPool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	pool, ok := s.UserPools[req.UserPoolID]
+	stored, ok := s.UserPools[req.UserPoolID]
 	if !ok {
 		return nil, &ServiceError{Code: errUserPoolNotFound, Message: msgUserPoolNotFound}
 	}
+
+	// A response may still be being made from the stored pool.
+	updated := *stored
+	pool := &updated
 
 	if req.Policies != nil && req.Policies.PasswordPolicy != nil {
 		pool.Policies = &UserPoolPolicies{
@@ -328,6 +332,7 @@ func (s *MemoryStorage) UpdateUserPool(_ context.Context, req *UpdateUserPoolReq
 	}
 
 	pool.LastModifiedDate = time.Now()
+	s.UserPools[pool.ID] = pool
 
 	s.saveLocked()
 
@@ -586,7 +591,9 @@ func (s *MemoryStorage) AdminSetUserPassword(_ context.Context, req *AdminSetUse
 		return &ServiceError{Code: errInvalidParameter, Message: "password cannot be empty"}
 	}
 
+	user = s.editUserLocked(user)
 	user.Password = req.Password
+
 	if req.Permanent {
 		user.UserStatus = UserStatusConfirmed
 	} else {
@@ -728,6 +735,7 @@ func (s *MemoryStorage) ConfirmSignUp(_ context.Context, clientID, username, cod
 		return &ServiceError{Code: errInvalidParameter, Message: "Invalid confirmation code"}
 	}
 
+	user = s.editUserLocked(user)
 	user.UserStatus = UserStatusConfirmed
 	user.UserLastModified = time.Now()
 
@@ -783,12 +791,23 @@ func (s *MemoryStorage) Authenticate(_ context.Context, clientID, username, pass
 	}
 
 	if user.Sub == "" {
+		user = s.editUserLocked(user)
 		user.Sub = uuid.New().String()
 	}
 
 	s.saveLocked()
 
 	return &AuthContext{User: user, Pool: pool, Client: client}, nil
+}
+
+// editUserLocked stores a copy of user in its place and returns it for the
+// caller to change. A stored record is never written to, since a response may
+// still be being made from it. The caller must hold s.mu.
+func (s *MemoryStorage) editUserLocked(user *User) *User {
+	edited := *user
+	s.Users[user.UserPoolID][user.Username] = &edited
+
+	return &edited
 }
 
 // ensureSigningKey lazily generates the pool's RSA signing key on first use.
