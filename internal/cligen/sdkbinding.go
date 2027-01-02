@@ -134,7 +134,7 @@ var sdkBindings = map[string]sdkBinding{
 		ImportPath: "github.com/aws/aws-sdk-go-v2/service/eventbridge",
 		CLIName:    "Events",
 	},
-	"kinesis": {
+	serviceKinesis: {
 		ClientType: reflect.TypeOf(kinesis.Client{}),
 		ImportPath: "github.com/aws/aws-sdk-go-v2/service/kinesis",
 		CLIName:    "Kinesis",
