@@ -64,6 +64,9 @@ type Storage interface {
 	SwapServiceTargets(ctx context.Context, serviceArn string) (current, gone []TaskTarget)
 	ListServiceDeployments(ctx context.Context, cluster, service string) ([]ServiceDeployment, error)
 	DescribeServiceDeployments(ctx context.Context, arns []string) ([]ServiceDeployment, []Failure)
+	PutAccountSetting(ctx context.Context, principal, name, value string)
+	DeleteAccountSetting(ctx context.Context, principal, name string) string
+	AccountSettings(ctx context.Context, principal string, effective bool) map[string]string
 	ListTags(ctx context.Context, arn string) ([]Tag, error)
 	EditTags(ctx context.Context, arn string, edit func([]Tag) ([]Tag, error)) error
 }
@@ -98,8 +101,10 @@ type MemoryStorage struct {
 	ServiceTargets map[string][]TaskTarget `json:"serviceTargets,omitempty"`
 	// ServiceHistory are the deployments of each service, oldest first.
 	ServiceHistory map[string][]ServiceDeployment `json:"serviceHistory,omitempty"`
-	region         string
-	dataDir        string
+	// Settings are the account settings that were put, by principal.
+	Settings map[string]map[string]string `json:"settings,omitempty"`
+	region   string
+	dataDir  string
 }
 
 // NewMemoryStorage creates a new in-memory storage.
@@ -118,6 +123,7 @@ func NewMemoryStorage(opts ...Option) *MemoryStorage {
 		ServiceTasks:    make(map[string][]string),
 		ServiceTargets:  make(map[string][]TaskTarget),
 		ServiceHistory:  make(map[string][]ServiceDeployment),
+		Settings:        make(map[string]map[string]string),
 		region:          region,
 	}
 	for _, o := range opts {
@@ -189,6 +195,10 @@ func (m *MemoryStorage) UnmarshalJSON(data []byte) error {
 
 	if m.ServiceHistory == nil {
 		m.ServiceHistory = make(map[string][]ServiceDeployment)
+	}
+
+	if m.Settings == nil {
+		m.Settings = make(map[string]map[string]string)
 	}
 
 	return nil
@@ -269,7 +279,7 @@ func (m *MemoryStorage) CreateCluster(_ context.Context, req *CreateClusterReque
 		ServiceConnectDefaults:          req.ServiceConnectDefaults,
 		DefaultCapacityProviderStrategy: req.DefaultCapacityProviderStrategy,
 	}
-	cluster.applyDefaults()
+	cluster.applyDefaults(m.settingLocked(rootArn(), settingContainerInsights))
 
 	m.Clusters[arn] = cluster
 
@@ -428,7 +438,7 @@ func (m *MemoryStorage) getOrCreateCluster(clusterArn, clusterName string) (*Clu
 			ClusterName: defaultClusterName,
 			Status:      statusActive,
 		}
-		cluster.applyDefaults()
+		cluster.applyDefaults(m.settingLocked(rootArn(), settingContainerInsights))
 		m.Clusters[clusterArn] = cluster
 
 		return cluster, nil

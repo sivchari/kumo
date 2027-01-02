@@ -29,6 +29,10 @@ func (s *Service) DispatchAction(w http.ResponseWriter, r *http.Request) {
 // actions returns the handlers by the name of their action.
 func (s *Service) actions() map[string]http.HandlerFunc {
 	return map[string]http.HandlerFunc{
+		"PutAccountSetting":           s.PutAccountSetting,
+		"PutAccountSettingDefault":    s.PutAccountSettingDefault,
+		"DeleteAccountSetting":        s.DeleteAccountSetting,
+		"ListAccountSettings":         s.ListAccountSettings,
 		"CreateCluster":               s.CreateCluster,
 		"DeleteCluster":               s.DeleteCluster,
 		"DescribeClusters":            s.DescribeClusters,

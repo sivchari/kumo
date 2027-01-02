@@ -24,6 +24,7 @@ func newECSCmd() *cobra.Command {
 	cmd.AddCommand(
 		newECSCreateClusterCmd(),
 		newECSCreateServiceCmd(),
+		newECSDeleteAccountSettingCmd(),
 		newECSDeleteClusterCmd(),
 		newECSDeleteServiceCmd(),
 		newECSDeleteTaskDefinitionsCmd(),
@@ -33,6 +34,7 @@ func newECSCmd() *cobra.Command {
 		newECSDescribeServicesCmd(),
 		newECSDescribeTaskDefinitionCmd(),
 		newECSDescribeTasksCmd(),
+		newECSListAccountSettingsCmd(),
 		newECSListClustersCmd(),
 		newECSListServiceDeploymentsCmd(),
 		newECSListServicesCmd(),
@@ -40,6 +42,8 @@ func newECSCmd() *cobra.Command {
 		newECSListTaskDefinitionFamiliesCmd(),
 		newECSListTaskDefinitionsCmd(),
 		newECSListTasksCmd(),
+		newECSPutAccountSettingCmd(),
+		newECSPutAccountSettingDefaultCmd(),
 		newECSPutClusterCapacityProvidersCmd(),
 		newECSRegisterTaskDefinitionCmd(),
 		newECSRunTaskCmd(),
@@ -429,6 +433,53 @@ func newECSCreateServiceCmd() *cobra.Command {
 	aliasFlags(cmd, map[string]string{
 		"enable-e-c-s-managed-tags": "enable-ecs-managed-tags",
 	})
+
+	return cmd
+}
+
+func newECSDeleteAccountSettingCmd() *cobra.Command {
+	var name string
+	var principalArn string
+
+	cmd := &cobra.Command{
+		Use:   "delete-account-setting",
+		Short: "DeleteAccountSetting",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ecs.NewFromConfig(cfg, func(o *ecs.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ecs.DeleteAccountSettingInput{}
+
+			if cmd.Flags().Changed("name") {
+				input.Name = types.SettingName(name)
+			}
+
+			if cmd.Flags().Changed("principal-arn") {
+				input.PrincipalArn = aws.String(principalArn)
+			}
+
+			out, err := client.DeleteAccountSetting(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("delete-account-setting failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&name, "name", "", "Name")
+
+	cmd.Flags().StringVar(&principalArn, "principal-arn", "", "Principal arn")
 
 	return cmd
 }
@@ -852,6 +903,88 @@ func newECSDescribeTasksCmd() *cobra.Command {
 	cmd.Flags().StringVar(&cluster, "cluster", "", "Cluster")
 
 	cmd.Flags().StringArrayVar(&include, "include", nil, "Include")
+
+	return cmd
+}
+
+func newECSListAccountSettingsCmd() *cobra.Command {
+	var effectiveSettings bool
+	var noEffectiveSettings bool
+	var maxResults int32
+	var name string
+	var nextToken string
+	var principalArn string
+	var value string
+
+	cmd := &cobra.Command{
+		Use:   "list-account-settings",
+		Short: "ListAccountSettings",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ecs.NewFromConfig(cfg, func(o *ecs.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ecs.ListAccountSettingsInput{}
+
+			if cmd.Flags().Changed("effective-settings") {
+				input.EffectiveSettings = effectiveSettings
+			}
+
+			if cmd.Flags().Changed("no-effective-settings") {
+				input.EffectiveSettings = !noEffectiveSettings
+			}
+
+			if cmd.Flags().Changed("max-results") {
+				input.MaxResults = maxResults
+			}
+
+			if cmd.Flags().Changed("name") {
+				input.Name = types.SettingName(name)
+			}
+
+			if cmd.Flags().Changed("next-token") {
+				input.NextToken = aws.String(nextToken)
+			}
+
+			if cmd.Flags().Changed("principal-arn") {
+				input.PrincipalArn = aws.String(principalArn)
+			}
+
+			if cmd.Flags().Changed("value") {
+				input.Value = aws.String(value)
+			}
+
+			out, err := client.ListAccountSettings(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("list-account-settings failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().BoolVar(&effectiveSettings, "effective-settings", false, "Effective settings")
+	cmd.Flags().BoolVar(&noEffectiveSettings, "no-effective-settings", false, "No effective settings")
+	cmd.MarkFlagsMutuallyExclusive("effective-settings", "no-effective-settings")
+
+	cmd.Flags().Int32Var(&maxResults, "max-results", 0, "Max results")
+
+	cmd.Flags().StringVar(&name, "name", "", "Name")
+
+	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
+
+	cmd.Flags().StringVar(&principalArn, "principal-arn", "", "Principal arn")
+
+	cmd.Flags().StringVar(&value, "value", "", "Value")
 
 	return cmd
 }
@@ -1323,6 +1456,107 @@ func newECSListTasksCmd() *cobra.Command {
 	cmd.Flags().StringVar(&serviceName, "service-name", "", "Service name")
 
 	cmd.Flags().StringVar(&startedBy, "started-by", "", "Started by")
+
+	return cmd
+}
+
+func newECSPutAccountSettingCmd() *cobra.Command {
+	var name string
+	var value string
+	var principalArn string
+
+	cmd := &cobra.Command{
+		Use:   "put-account-setting",
+		Short: "PutAccountSetting",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ecs.NewFromConfig(cfg, func(o *ecs.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ecs.PutAccountSettingInput{}
+
+			if cmd.Flags().Changed("name") {
+				input.Name = types.SettingName(name)
+			}
+
+			if cmd.Flags().Changed("value") {
+				input.Value = aws.String(value)
+			}
+
+			if cmd.Flags().Changed("principal-arn") {
+				input.PrincipalArn = aws.String(principalArn)
+			}
+
+			out, err := client.PutAccountSetting(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("put-account-setting failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&name, "name", "", "Name")
+
+	cmd.Flags().StringVar(&value, "value", "", "Value")
+
+	cmd.Flags().StringVar(&principalArn, "principal-arn", "", "Principal arn")
+
+	return cmd
+}
+
+func newECSPutAccountSettingDefaultCmd() *cobra.Command {
+	var name string
+	var value string
+
+	cmd := &cobra.Command{
+		Use:   "put-account-setting-default",
+		Short: "PutAccountSettingDefault",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ecs.NewFromConfig(cfg, func(o *ecs.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ecs.PutAccountSettingDefaultInput{}
+
+			if cmd.Flags().Changed("name") {
+				input.Name = types.SettingName(name)
+			}
+
+			if cmd.Flags().Changed("value") {
+				input.Value = aws.String(value)
+			}
+
+			out, err := client.PutAccountSettingDefault(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("put-account-setting-default failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&name, "name", "", "Name")
+
+	cmd.Flags().StringVar(&value, "value", "", "Value")
 
 	return cmd
 }

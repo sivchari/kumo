@@ -101,10 +101,15 @@ func mergeSettings(settings, given []ClusterSetting) []ClusterSetting {
 	return out
 }
 
-// applyDefaults fills what ECS reports for every cluster.
-func (c *Cluster) applyDefaults() {
-	c.Settings = mergeSettings([]ClusterSetting{{Name: settingContainerInsights, Value: valueDisabled}}, c.Settings)
+// applyDefaults fills what ECS reports for every cluster, insights being the
+// containerInsights of the account.
+func (c *Cluster) applyDefaults(insights string) {
+	c.Settings = mergeSettings([]ClusterSetting{{Name: settingContainerInsights, Value: insights}}, c.Settings)
+	c.applyCapacityDefaults()
+}
 
+// applyCapacityDefaults reports no capacity providers as empty lists.
+func (c *Cluster) applyCapacityDefaults() {
 	if c.CapacityProviders == nil {
 		c.CapacityProviders = []string{}
 	}
@@ -171,7 +176,7 @@ func (s *Service) PutClusterCapacityProviders(w http.ResponseWriter, r *http.Req
 	s.editCluster(w, r, req.Cluster, func(cluster *Cluster) {
 		cluster.CapacityProviders = req.CapacityProviders
 		cluster.DefaultCapacityProviderStrategy = req.DefaultCapacityProviderStrategy
-		cluster.applyDefaults()
+		cluster.applyCapacityDefaults()
 	})
 }
 
