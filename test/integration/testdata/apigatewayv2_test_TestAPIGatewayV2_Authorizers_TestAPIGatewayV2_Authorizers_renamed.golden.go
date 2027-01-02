@@ -1,6 +1,6 @@
 {
   "AuthorizerCredentialsArn": null,
-  "AuthorizerId": "1ab2bde1-f",
+  "AuthorizerId": "fbfa0cd0-8",
   "AuthorizerPayloadFormatVersion": null,
   "AuthorizerResultTtlInSeconds": null,
   "AuthorizerType": "JWT",
@@ -12,10 +12,10 @@
   "IdentityValidationExpression": null,
   "JwtConfiguration": {
     "Audience": [
-      "test-audience"
+      "web"
     ],
-    "Issuer": "https://issuer.example.com"
+    "Issuer": "http://localhost/issuer"
   },
-  "Name": "test-jwt-authorizer-renamed",
+  "Name": "renamed",
   "ResultMetadata": {}
 }

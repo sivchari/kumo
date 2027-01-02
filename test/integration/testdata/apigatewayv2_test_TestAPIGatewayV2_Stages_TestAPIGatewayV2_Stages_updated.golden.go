@@ -3,15 +3,17 @@
   "ApiGatewayManaged": null,
   "AutoDeploy": true,
   "ClientCertificateId": null,
-  "CreatedDate": "2026-06-01T06:45:40Z",
+  "CreatedDate": "2027-01-02T07:25:10Z",
   "DefaultRouteSettings": null,
   "DeploymentId": null,
-  "Description": null,
+  "Description": "development",
   "LastDeploymentStatusMessage": null,
-  "LastUpdatedDate": "2026-06-01T06:45:40Z",
+  "LastUpdatedDate": "2027-01-02T07:25:10Z",
   "RouteSettings": null,
   "StageName": "dev",
-  "StageVariables": null,
+  "StageVariables": {
+    "env": "test"
+  },
   "Tags": null,
   "ResultMetadata": {}
 }

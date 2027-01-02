@@ -1,6 +1,0 @@
-{
-  "Tags": {
-    "env": "test"
-  },
-  "ResultMetadata": {}
-}

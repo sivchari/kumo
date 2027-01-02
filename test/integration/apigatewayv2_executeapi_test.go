@@ -3,15 +3,18 @@
 package integration
 
 import (
+	"context"
+	"encoding/base64"
 	"encoding/json"
-	"fmt"
+	"io"
 	"net/http"
-	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/apigatewayv2"
 	"github.com/aws/aws-sdk-go-v2/service/apigatewayv2/types"
+	"github.com/sivchari/golden"
 )
 
 func executeAPIV2Client(t *testing.T) *apigatewayv2.Client {
@@ -22,105 +25,188 @@ func executeAPIV2Client(t *testing.T) *apigatewayv2.Client {
 	})
 }
 
-// TestExecuteAPIV2_LambdaProxy proves an HTTP API (v2) route backed by an
-// AWS_PROXY Lambda is invoked through the deployed stage URL, using the
-// payload format 2.0 event.
-func TestExecuteAPIV2_LambdaProxy(t *testing.T) {
-	client := executeAPIV2Client(t)
+// httpIntegration adds an AWS_PROXY integration with fn, with the default
+// payload format, and returns the target routes name it by.
+func httpIntegration(t *testing.T, client *apigatewayv2.Client, apiID *string, fn string) string {
+	t.Helper()
 
-	// Mock Lambda: returns a v2 proxy envelope and echoes rawPath so we can
-	// assert the gateway built the 2.0 event.
-	lambda := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var event map[string]any
-		_ = json.NewDecoder(r.Body).Decode(&event)
-
-		resp := map[string]any{
-			"statusCode": 200,
-			"body":       fmt.Sprintf("v2 hello: rawPath=%v version=%v", event["rawPath"], event["version"]),
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(resp)
-	}))
-	t.Cleanup(lambda.Close)
-
-	fn := "executeapi-v2-fn"
-	createLambdaWithEndpoint(t, fn, lambda.URL)
-
-	api, err := client.CreateApi(t.Context(), &apigatewayv2.CreateApiInput{
-		Name:         aws.String("executeapi-v2"),
-		ProtocolType: types.ProtocolTypeHttp,
-	})
-	if err != nil {
-		t.Fatalf("CreateApi: %v", err)
-	}
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteApi(t.Context(), &apigatewayv2.DeleteApiInput{ApiId: api.ApiId})
-	})
-
-	integ, err := client.CreateIntegration(t.Context(), &apigatewayv2.CreateIntegrationInput{
-		ApiId:                api.ApiId,
-		IntegrationType:      types.IntegrationTypeAwsProxy,
-		IntegrationUri:       aws.String("arn:aws:lambda:us-east-1:000000000000:function:" + fn),
-		PayloadFormatVersion: aws.String("2.0"),
+	out, err := client.CreateIntegration(t.Context(), &apigatewayv2.CreateIntegrationInput{
+		ApiId:           apiID,
+		IntegrationType: types.IntegrationTypeAwsProxy,
+		IntegrationUri:  aws.String("arn:aws:lambda:us-east-1:000000000000:function:" + fn),
 	})
 	if err != nil {
 		t.Fatalf("CreateIntegration: %v", err)
 	}
 
-	if _, err := client.CreateRoute(t.Context(), &apigatewayv2.CreateRouteInput{
-		ApiId:    api.ApiId,
-		RouteKey: aws.String("GET /items"),
-		Target:   aws.String("integrations/" + *integ.IntegrationId),
-	}); err != nil {
+	return "integrations/" + aws.ToString(out.IntegrationId)
+}
+
+// httpRoute adds a route.
+func httpRoute(t *testing.T, client *apigatewayv2.Client, input *apigatewayv2.CreateRouteInput) {
+	t.Helper()
+
+	if _, err := client.CreateRoute(t.Context(), input); err != nil {
 		t.Fatalf("CreateRoute: %v", err)
-	}
-
-	if _, err := client.CreateStage(t.Context(), &apigatewayv2.CreateStageInput{
-		ApiId:      api.ApiId,
-		StageName:  aws.String("dev"),
-		AutoDeploy: aws.Bool(true),
-	}); err != nil {
-		t.Fatalf("CreateStage: %v", err)
-	}
-
-	status, body := callStage(t, http.MethodGet, *api.ApiId, "dev", "/items")
-
-	if status != http.StatusOK {
-		t.Fatalf("status = %d, want 200; body=%q", status, body)
-	}
-
-	if want := "v2 hello: rawPath=/dev/items version=2.0"; body != want {
-		t.Errorf("body = %q, want %q", body, want)
 	}
 }
 
-// TestExecuteAPIV2_UnknownRoute asserts an unmatched route on a real API
-// returns 404 (and a known API id is owned by the v2 service).
-func TestExecuteAPIV2_UnknownRoute(t *testing.T) {
-	client := executeAPIV2Client(t)
-
-	api, err := client.CreateApi(t.Context(), &apigatewayv2.CreateApiInput{
-		Name:         aws.String("executeapi-v2-unknown"),
-		ProtocolType: types.ProtocolTypeHttp,
-	})
-	if err != nil {
-		t.Fatalf("CreateApi: %v", err)
-	}
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteApi(t.Context(), &apigatewayv2.DeleteApiInput{ApiId: api.ApiId})
-	})
+// httpStage deploys the API to a stage.
+func httpStage(t *testing.T, client *apigatewayv2.Client, apiID *string, name string, variables map[string]string) {
+	t.Helper()
 
 	if _, err := client.CreateStage(t.Context(), &apigatewayv2.CreateStageInput{
-		ApiId:     api.ApiId,
-		StageName: aws.String("dev"),
+		ApiId: apiID, StageName: aws.String(name), AutoDeploy: aws.Bool(true), StageVariables: variables,
 	}); err != nil {
 		t.Fatalf("CreateStage: %v", err)
 	}
+}
 
-	status, _ := callStage(t, http.MethodGet, *api.ApiId, "dev", "/missing")
-	if status != http.StatusNotFound {
-		t.Errorf("status = %d, want 404", status)
+// The payload 2.0 event of an HTTP API.
+// https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-develop-integrations-lambda.html
+func TestExecuteAPIV2_LambdaProxy(t *testing.T) {
+	client := executeAPIV2Client(t)
+	apiID := createHTTPAPI(t, client, "executeapi-v2-event")
+	target := httpIntegration(t, client, apiID, lambdaBackend(t, "executeapi-v2-event", echoEvent))
+
+	for _, key := range []string{"POST /items/{id}", "GET /plain"} {
+		httpRoute(t, client, &apigatewayv2.CreateRouteInput{
+			ApiId: apiID, RouteKey: aws.String(key), Target: aws.String(target),
+		})
 	}
+
+	httpStage(t, client, apiID, "dev", map[string]string{"env": "staging"})
+
+	resp, body := invokeAPI(t, http.MethodPost, *apiID, "/dev/items/42?q=1", "hello", http.Header{"X-Custom": {"v"}})
+	event := decodeProxyEvent(t, resp, body)
+	requireHeader(t, event, "X-Custom", "v")
+
+	// Headers name the client and the server's port.
+	delete(event, "headers")
+
+	golden.New(t, golden.WithIgnoreFields("requestId", "apiId", "sourceIp")).Assert(t.Name()+"_event", event)
+
+	// A 2.0 response without a statusCode is the body of a 200.
+	if status, body := callStage(t, http.MethodGet, *apiID, "dev", "/plain"); status != http.StatusOK ||
+		body != `{"greeting":"hi"}` {
+		t.Errorf("plain response = %d %q", status, body)
+	}
+}
+
+// echoRouteKey is a function whose response body is the route it was reached by.
+func echoRouteKey(w http.ResponseWriter, r *http.Request) {
+	var event struct {
+		RouteKey string `json:"routeKey"`
+	}
+
+	_ = json.NewDecoder(r.Body).Decode(&event)
+	_ = json.NewEncoder(w).Encode(map[string]any{"statusCode": 200, "body": event.RouteKey})
+}
+
+func TestExecuteAPIV2_Routing(t *testing.T) {
+	client := executeAPIV2Client(t)
+	fn := lambdaBackend(t, "executeapi-v2-routing", echoRouteKey)
+
+	// withDefault has a catch-all route and a catch-all stage, strict neither.
+	withDefault := createHTTPAPI(t, client, "executeapi-v2-default")
+	strict := createHTTPAPI(t, client, "executeapi-v2-strict")
+
+	target := httpIntegration(t, client, withDefault, fn)
+	for _, key := range []string{"GET /items/{id}", "$default"} {
+		httpRoute(t, client, &apigatewayv2.CreateRouteInput{
+			ApiId: withDefault, RouteKey: aws.String(key), Target: aws.String(target),
+		})
+	}
+
+	httpStage(t, client, withDefault, "$default", nil)
+	httpStage(t, client, withDefault, "dev", nil)
+
+	httpRoute(t, client, &apigatewayv2.CreateRouteInput{
+		ApiId: strict, RouteKey: aws.String("GET /items"),
+		Target: aws.String(httpIntegration(t, client, strict, fn)),
+	})
+	httpRoute(t, client, &apigatewayv2.CreateRouteInput{ApiId: strict, RouteKey: aws.String("GET /untargeted")})
+	httpStage(t, client, strict, "dev", nil)
+
+	for name, tt := range map[string]struct {
+		apiID        *string
+		target, body string
+		status       int
+	}{
+		"named stage":      {apiID: withDefault, target: "/dev/items/1", status: 200, body: "GET /items/{id}"},
+		"$default stage":   {apiID: withDefault, target: "/items/1", status: 200, body: "GET /items/{id}"},
+		"$default route":   {apiID: withDefault, target: "/dev/other", status: 200, body: "$default"},
+		"no such route":    {apiID: strict, target: "/dev/other", status: 404, body: `{"message":"Not Found"}` + "\n"},
+		"no such stage":    {apiID: strict, target: "/items", status: 404, body: `{"message":"Not Found"}` + "\n"},
+		"route, no target": {apiID: strict, target: "/dev/untargeted", status: 500},
+	} {
+		resp, body := invokeAPI(t, http.MethodGet, *tt.apiID, tt.target, "", nil)
+		if resp.StatusCode != tt.status || (tt.body != "" && body != tt.body) {
+			t.Errorf("%s: response = %d %q, want %d %q", name, resp.StatusCode, body, tt.status, tt.body)
+		}
+	}
+}
+
+// unsignedJWT returns a token of claims without a signature, which kumo does not
+// check.
+func unsignedJWT(t *testing.T, claims map[string]any) string {
+	t.Helper()
+
+	payload, err := json.Marshal(claims)
+	if err != nil {
+		t.Fatalf("marshal claims: %v", err)
+	}
+
+	enc := base64.RawURLEncoding
+
+	return enc.EncodeToString([]byte(`{"alg":"none"}`)) + "." + enc.EncodeToString(payload) + ".signature"
+}
+
+func TestExecuteAPIV2_JWTAuthorizer(t *testing.T) {
+	client := executeAPIV2Client(t)
+
+	var calls atomic.Int32
+
+	fn := lambdaBackend(t, "executeapi-v2-jwt", func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+
+		event, _ := io.ReadAll(r.Body)
+		_ = json.NewEncoder(w).Encode(map[string]any{"statusCode": 200, "body": string(event)})
+	})
+	apiID := createHTTPAPI(t, client, "executeapi-v2-jwt")
+
+	const issuer = "http://localhost/issuer"
+
+	authorizer, err := client.CreateAuthorizer(context.Background(), &apigatewayv2.CreateAuthorizerInput{
+		ApiId: apiID, Name: aws.String("jwt"), AuthorizerType: types.AuthorizerTypeJwt,
+		IdentitySource:   []string{"$request.header.Authorization"},
+		JwtConfiguration: &types.JWTConfiguration{Audience: []string{"web"}, Issuer: aws.String(issuer)},
+	})
+	if err != nil {
+		t.Fatalf("CreateAuthorizer: %v", err)
+	}
+
+	httpRoute(t, client, &apigatewayv2.CreateRouteInput{
+		ApiId: apiID, RouteKey: aws.String("GET /me"),
+		Target:            aws.String(httpIntegration(t, client, apiID, fn)),
+		AuthorizationType: types.AuthorizationTypeJwt, AuthorizerId: authorizer.AuthorizerId,
+	})
+	httpStage(t, client, apiID, "$default", nil)
+
+	resp, body := invokeAPI(t, http.MethodGet, *apiID, "/me", "", nil)
+	if resp.StatusCode != http.StatusUnauthorized || calls.Load() != 0 {
+		t.Errorf("without a token: %d %q, %d invocations", resp.StatusCode, body, calls.Load())
+	}
+
+	// exp is in the year 2100: every claim reaches the function as a string.
+	token := unsignedJWT(t, map[string]any{
+		"iss": issuer, "aud": "web", "sub": "user-1", "scope": "read write",
+		"exp": int64(4102444800), "admin": true,
+	})
+
+	resp, body = invokeAPI(t, http.MethodGet, *apiID, "/me", "", http.Header{"Authorization": {"Bearer " + token}})
+	event := decodeProxyEvent(t, resp, body)
+	requestContext, _ := event["requestContext"].(map[string]any)
+
+	golden.New(t).Assert(t.Name()+"_authorizer", requestContext["authorizer"])
 }
