@@ -4,30 +4,16 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"net/netip"
 	"slices"
 	"strings"
-
-	"github.com/google/uuid"
 )
 
 const (
 	networkModeAwsvpc = "awsvpc"
 
-	attachmentNetworkInterface = "ElasticNetworkInterface"
-	attachmentAttached         = "ATTACHED"
-	detailSubnet               = "subnetId"
-	detailPrivateAddress       = "privateIPv4Address"
-
 	healthUnknown = "UNKNOWN"
 
 	deploymentPrefix = "ecs-svc/"
-
-	// fallbackBlock holds the addresses of tasks in subnets that EC2 does not
-	// have.
-	fallbackBlock = "10.0.0.0/16"
-	// reservedAddresses are the addresses AWS keeps at the start of a subnet.
-	reservedAddresses = 4
 )
 
 // Network tells the addresses of the subnets that tasks go into.
@@ -41,16 +27,33 @@ func (s *Service) SetNetwork(network Network) {
 	s.network = network
 }
 
+// blocksOf returns the blocks of the subnets of the configuration that are
+// known.
+func (s *Service) blocksOf(ctx context.Context, network *NetworkConfiguration) map[string]string {
+	if s.network == nil || len(network.subnets()) == 0 {
+		return nil
+	}
+
+	return s.network.SubnetBlocks(ctx, network.subnets())
+}
+
+// runTasks runs the tasks that a request asks for.
+func (s *Service) runTasks(ctx context.Context, req *RunTaskRequest) ([]Task, []Failure, error) {
+	req.subnetBlocks = s.blocksOf(ctx, req.NetworkConfiguration)
+
+	tasks, failures, err := s.storage.RunTask(ctx, req)
+	if err != nil {
+		return nil, nil, fmt.Errorf("run task: %w", err)
+	}
+
+	return tasks, failures, nil
+}
+
 // schedule starts and stops the tasks of a service until it runs what it wants.
 // The caller must hold the scheduling lock, which keeps the tasks of one change
 // apart from those of the next.
 func (s *Service) schedule(ctx context.Context, svc *ServiceResource) error {
-	var blocks map[string]string
-	if subnets := svc.subnets(); len(subnets) > 0 && s.network != nil {
-		blocks = s.network.SubnetBlocks(ctx, subnets)
-	}
-
-	if err := s.storage.ReconcileService(ctx, svc.ServiceArn, blocks); err != nil {
+	if err := s.storage.ReconcileService(ctx, svc.ServiceArn, s.blocksOf(ctx, svc.NetworkConfiguration)); err != nil {
 		return fmt.Errorf("reconcile service %s: %w", svc.ServiceName, err)
 	}
 
@@ -96,15 +99,6 @@ func (s *Service) rescheduleOwner(r *http.Request, taskArn string) error {
 	}
 
 	return s.schedule(r.Context(), svc)
-}
-
-// subnets returns the subnets that the tasks of the service go into.
-func (s *ServiceResource) subnets() []string {
-	if s.NetworkConfiguration == nil || s.NetworkConfiguration.AwsvpcConfiguration == nil {
-		return nil
-	}
-
-	return s.NetworkConfiguration.AwsvpcConfiguration.Subnets
 }
 
 // primaryDeploymentID returns the ID of the deployment that runs tasks.
@@ -154,8 +148,10 @@ func (m *MemoryStorage) ReconcileService(_ context.Context, serviceArn string, b
 	kept := m.keptTasksLocked(svc, want)
 
 	definition := m.TaskDefinitions[svc.TaskDefinition]
+	network := m.addressesLocked(svc.NetworkConfiguration, blocks)
+
 	for definition != nil && len(kept) < want {
-		task := m.startServiceTaskLocked(svc, definition, len(kept), blocks)
+		task := m.startServiceTaskLocked(svc, definition, len(kept), network)
 		kept = append(kept, task.TaskArn)
 	}
 
@@ -201,15 +197,14 @@ func (m *MemoryStorage) keptTasksLocked(svc *ServiceResource, want int) []string
 
 // startServiceTaskLocked starts one task of the service, the number of which
 // says which subnet it goes into. The caller must hold the lock.
-func (m *MemoryStorage) startServiceTaskLocked(svc *ServiceResource, definition *TaskDefinition, number int, blocks map[string]string) *Task {
+func (m *MemoryStorage) startServiceTaskLocked(svc *ServiceResource, definition *TaskDefinition, number int, network *addresses) *Task {
 	request := &RunTaskRequest{Group: "service:" + svc.ServiceName}
 	task := m.createSingleTask(svc.ClusterArn, definition, definition.TaskDefinitionArn, request, svc.LaunchType)
 	task.StartedBy = svc.primaryDeploymentID()
 	task.HealthStatus = healthUnknown
 
-	if subnets := svc.subnets(); definition.NetworkMode == networkModeAwsvpc && len(subnets) > 0 {
-		subnet := subnets[number%len(subnets)]
-		m.attachLocked(&task, subnet, m.freeAddressLocked(blocks[subnet]))
+	if definition.NetworkMode == networkModeAwsvpc {
+		network.connect(&task, number)
 	}
 
 	m.Tasks[task.TaskArn] = &task
@@ -219,69 +214,6 @@ func (m *MemoryStorage) startServiceTaskLocked(svc *ServiceResource, definition 
 	}
 
 	return &task
-}
-
-// attachLocked gives the task a network interface with the address.
-func (m *MemoryStorage) attachLocked(task *Task, subnet, address string) {
-	id := uuid.New().String()
-	task.Attachments = []Attachment{{
-		ID:     id,
-		Type:   attachmentNetworkInterface,
-		Status: attachmentAttached,
-		Details: []KeyValuePair{
-			{Name: detailSubnet, Value: subnet},
-			{Name: detailPrivateAddress, Value: address},
-		},
-	}}
-
-	for i := range task.Containers {
-		task.Containers[i].NetworkInterfaces = []NetworkInterface{{AttachmentID: id, PrivateIPv4Address: address}}
-	}
-}
-
-// freeAddressLocked returns the lowest address of the block that no running
-// task has, and the empty string when the block is full. The caller must hold
-// the lock.
-func (m *MemoryStorage) freeAddressLocked(block string) string {
-	prefix, err := netip.ParsePrefix(block)
-	if err != nil {
-		prefix = netip.MustParsePrefix(fallbackBlock)
-	}
-
-	used := map[string]bool{}
-
-	for _, task := range m.Tasks {
-		if task.LastStatus != statusStopped {
-			used[task.privateAddress()] = true
-		}
-	}
-
-	address := prefix.Masked().Addr()
-	for range reservedAddresses {
-		address = address.Next()
-	}
-
-	// The last address of a block is its broadcast address.
-	for ; prefix.Contains(address.Next()); address = address.Next() {
-		if !used[address.String()] {
-			return address.String()
-		}
-	}
-
-	return ""
-}
-
-// privateAddress returns the address of the network interface of the task.
-func (t *Task) privateAddress() string {
-	for _, attachment := range t.Attachments {
-		for _, detail := range attachment.Details {
-			if detail.Name == detailPrivateAddress {
-				return detail.Value
-			}
-		}
-	}
-
-	return ""
 }
 
 // stopTaskLocked stops a task that is not stopped yet. The caller must hold the

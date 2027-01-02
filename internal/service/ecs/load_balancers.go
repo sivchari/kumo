@@ -13,6 +13,8 @@ const (
 
 	targetTypeInstance = "instance"
 	targetTypeIP       = "ip"
+
+	msgNetworkRequired = "Network Configuration must be provided when networkMode 'awsvpc' is specified."
 )
 
 // LoadBalancing registers tasks with the target groups of Elastic Load
@@ -95,10 +97,7 @@ func (s *Service) checkSpec(ctx context.Context, spec serviceSpec, checkGroups b
 
 	mode := cmp.Or(definition.NetworkMode, networkModeBridge)
 	if mode == networkModeAwsvpc && (spec.network == nil || spec.network.AwsvpcConfiguration == nil) {
-		return &Error{
-			Code:    errInvalidParameter,
-			Message: "Network Configuration must be provided when networkMode 'awsvpc' is specified.",
-		}
+		return &Error{Code: errInvalidParameter, Message: msgNetworkRequired}
 	}
 
 	if spec.fargate && checkFargate(definition) != nil {

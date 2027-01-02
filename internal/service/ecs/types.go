@@ -283,6 +283,10 @@ type RunTaskRequest struct {
 	Group          string `json:"group,omitempty"`
 	StartedBy      string `json:"startedBy,omitempty"`
 	Tags           []Tag  `json:"tags,omitempty"`
+	// NetworkConfiguration is required by tasks of the awsvpc mode.
+	NetworkConfiguration *NetworkConfiguration `json:"networkConfiguration,omitempty"`
+	// subnetBlocks are the blocks of those subnets, which the service looks up.
+	subnetBlocks map[string]string
 }
 
 // StopTaskRequest represents a StopTask request.

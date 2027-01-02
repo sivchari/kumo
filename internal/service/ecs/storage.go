@@ -356,13 +356,9 @@ func (m *MemoryStorage) RunTask(_ context.Context, req *RunTaskRequest) ([]Task,
 		return nil, nil, err
 	}
 
-	td, err := m.getTaskDefinitionForRun(req.TaskDefinition)
+	td, err := m.runnableDefinitionLocked(req)
 	if err != nil {
 		return nil, nil, err
-	}
-
-	if req.LaunchType == launchTypeFargate && checkFargate(td) != nil {
-		return nil, nil, &Error{Code: errInvalidParameter, Message: errIncompatibleFargate}
 	}
 
 	count := req.Count
@@ -372,7 +368,7 @@ func (m *MemoryStorage) RunTask(_ context.Context, req *RunTaskRequest) ([]Task,
 
 	launchType := req.LaunchType
 	if launchType == "" {
-		launchType = "EC2"
+		launchType = launchTypeEC2
 	}
 
 	tasks := m.createTasks(clusterArn, td, req, count, launchType)
@@ -406,15 +402,21 @@ func (m *MemoryStorage) getOrCreateCluster(clusterArn, clusterName string) (*Clu
 	}
 }
 
-func (m *MemoryStorage) getTaskDefinitionForRun(taskDef string) (*TaskDefinition, error) {
-	tdArn := m.resolveTaskDefinitionArn(taskDef)
+// runnableDefinitionLocked returns the task definition of a RunTask request,
+// failing if its tasks cannot run as asked. The caller must hold the lock.
+func (m *MemoryStorage) runnableDefinitionLocked(req *RunTaskRequest) (*TaskDefinition, error) {
+	arn, err := m.activeDefinitionLocked(req.TaskDefinition)
+	if err != nil {
+		return nil, err
+	}
 
-	td, ok := m.TaskDefinitions[tdArn]
-	if !ok {
-		return nil, &Error{
-			Code:    "ClientException",
-			Message: "The specified task definition was not found",
-		}
+	td := m.TaskDefinitions[arn]
+	if req.LaunchType == launchTypeFargate && checkFargate(td) != nil {
+		return nil, &Error{Code: errInvalidParameter, Message: errIncompatibleFargate}
+	}
+
+	if td.NetworkMode == networkModeAwsvpc && len(req.NetworkConfiguration.subnets()) == 0 {
+		return nil, &Error{Code: errInvalidParameter, Message: msgNetworkRequired}
 	}
 
 	return td, nil
@@ -423,9 +425,14 @@ func (m *MemoryStorage) getTaskDefinitionForRun(taskDef string) (*TaskDefinition
 func (m *MemoryStorage) createTasks(clusterArn string, td *TaskDefinition, req *RunTaskRequest, count int, launchType string) []Task {
 	tasks := make([]Task, 0, count)
 	tdArn := td.TaskDefinitionArn
+	network := m.addressesLocked(req.NetworkConfiguration, req.subnetBlocks)
 
-	for range count {
+	for number := range count {
 		task := m.createSingleTask(clusterArn, td, tdArn, req, launchType)
+		if td.NetworkMode == networkModeAwsvpc {
+			network.connect(&task, number)
+		}
+
 		m.Tasks[task.TaskArn] = &task
 		tasks = append(tasks, task)
 	}

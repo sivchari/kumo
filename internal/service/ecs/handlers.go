@@ -249,7 +249,11 @@ func (s *Service) RunTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	tasks, failures, err := s.storage.RunTask(r.Context(), &req)
+	// The addresses of tasks are handed out one request at a time.
+	s.scheduling.Lock()
+	defer s.scheduling.Unlock()
+
+	tasks, failures, err := s.runTasks(r.Context(), &req)
 	if err != nil {
 		var ecsErr *Error
 		if errors.As(err, &ecsErr) {
