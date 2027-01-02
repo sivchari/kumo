@@ -116,6 +116,22 @@ func TestKMS_AliasNotAccepted(t *testing.T) {
 	}
 }
 
+// KMS answers refusals with status 400, which the SDKs and the tools built on
+// them do not treat as a missing endpoint or retry.
+func TestKMS_RefusalStatus(t *testing.T) {
+	client := newKMSClient(t)
+	ctx := t.Context()
+
+	keyID := createKMSTestKey(t, client, &kms.CreateKeyInput{Description: aws.String("Refusal status")})
+	alias, _ := createKMSTestAlias(t, client, "refusal-status", keyID)
+
+	_, err := client.DescribeKey(ctx, &kms.DescribeKeyInput{KeyId: aws.String(kmsMissingKeyID)})
+	requireStatus400(t, err)
+
+	_, err = client.CreateAlias(ctx, &kms.CreateAliasInput{AliasName: aws.String(alias), TargetKeyId: aws.String(keyID)})
+	requireStatus400(t, err)
+}
+
 // An empty list would tell a caller that the key exists and has no alias.
 func TestKMS_ListAliasesUnknownKey(t *testing.T) {
 	client := newKMSClient(t)

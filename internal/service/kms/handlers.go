@@ -602,18 +602,17 @@ func handleKMSError(w http.ResponseWriter, err error) {
 		return
 	}
 
-	writeKMSError(w, "InternalServiceError", err.Error(), http.StatusInternalServerError)
+	writeKMSError(w, errInternal, err.Error(), http.StatusInternalServerError)
 }
 
-// getErrorStatus returns the HTTP status code for a given error code.
+// getErrorStatus returns the HTTP status the KMS API reference documents for an
+// error code. SDKs retry a request answered with 500.
 func getErrorStatus(code string) int {
 	switch code {
-	case errNotFound:
-		return http.StatusNotFound
-	case errAlreadyExists:
-		return http.StatusConflict
-	case errDryRunOperation:
-		return http.StatusPreconditionFailed
+	case errDependencyTimeout, errInternal:
+		return http.StatusInternalServerError
+	case errAccessDenied:
+		return http.StatusForbidden
 	default:
 		return http.StatusBadRequest
 	}
