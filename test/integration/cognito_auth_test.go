@@ -3,6 +3,8 @@
 package integration
 
 import (
+	"crypto/hmac"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"strings"
@@ -101,6 +103,146 @@ func TestCognito_TokenValidity(t *testing.T) {
 			t.Errorf("CreateUserPoolClient took %s", name)
 		}
 	}
+}
+
+// secretHash is what a request for a client with a secret sends to show that it
+// knows it.
+func secretHash(secret, username, clientID string) string {
+	mac := hmac.New(sha256.New, []byte(secret))
+	mac.Write([]byte(username + clientID))
+
+	return base64.StdEncoding.EncodeToString(mac.Sum(nil))
+}
+
+func TestCognito_ClientSecret(t *testing.T) {
+	client := newCognitoClient(t)
+	ctx := t.Context()
+	poolID := createCognitoPool(t, client, &cognitoidentityprovider.CreateUserPoolInput{})
+
+	settings, err := client.CreateUserPoolClient(ctx, &cognitoidentityprovider.CreateUserPoolClientInput{
+		UserPoolId: aws.String(poolID), ClientName: aws.String("secret-client"), GenerateSecret: true,
+		ExplicitAuthFlows: []types.ExplicitAuthFlowsType{
+			types.ExplicitAuthFlowsTypeAllowUserPasswordAuth, types.ExplicitAuthFlowsTypeAllowUserSrpAuth,
+			types.ExplicitAuthFlowsTypeAllowRefreshTokenAuth,
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	clientID, secret := aws.ToString(settings.UserPoolClient.ClientId), aws.ToString(settings.UserPoolClient.ClientSecret)
+	hash := secretHash(secret, "alice", clientID)
+	wrong := secretHash("another-secret", "alice", clientID)
+
+	signUp := func(hash *string) error {
+		_, err := client.SignUp(ctx, &cognitoidentityprovider.SignUpInput{
+			ClientId: aws.String(clientID), Username: aws.String("alice"), Password: aws.String(cognitoPassword),
+			SecretHash: hash,
+		})
+
+		return err
+	}
+	assertAPIErrorCode(t, signUp(nil), "NotAuthorizedException")
+	assertAPIErrorCode(t, signUp(&wrong), "NotAuthorizedException")
+
+	if err := signUp(&hash); err != nil {
+		t.Fatal(err)
+	}
+
+	confirm := func(hash *string) error {
+		_, err := client.ConfirmSignUp(ctx, &cognitoidentityprovider.ConfirmSignUpInput{
+			ClientId: aws.String(clientID), Username: aws.String("alice"), ConfirmationCode: aws.String("123456"),
+			SecretHash: hash,
+		})
+
+		return err
+	}
+	assertAPIErrorCode(t, confirm(nil), "NotAuthorizedException")
+
+	if err := confirm(&hash); err != nil {
+		t.Fatal(err)
+	}
+
+	signIn := func(flow types.AuthFlowType, parameters map[string]string) (*cognitoidentityprovider.InitiateAuthOutput, error) {
+		return client.InitiateAuth(ctx, &cognitoidentityprovider.InitiateAuthInput{
+			ClientId: aws.String(clientID), AuthFlow: flow, AuthParameters: parameters,
+		})
+	}
+	password := map[string]string{"USERNAME": "alice", "PASSWORD": cognitoPassword}
+
+	_, err = signIn(types.AuthFlowTypeUserPasswordAuth, password)
+	assertAPIErrorCode(t, err, "NotAuthorizedException")
+
+	password["SECRET_HASH"] = hash
+
+	signedIn, err := signIn(types.AuthFlowTypeUserPasswordAuth, password)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	refresh := map[string]string{"REFRESH_TOKEN": aws.ToString(signedIn.AuthenticationResult.RefreshToken)}
+
+	_, err = signIn(types.AuthFlowTypeRefreshTokenAuth, refresh)
+	assertAPIErrorCode(t, err, "NotAuthorizedException")
+
+	// A refresh names no user, and clients hash the sub or the username.
+	sub, _ := tokenClaims(t, signedIn.AuthenticationResult.AccessToken)["sub"].(string)
+	refresh["SECRET_HASH"] = secretHash(secret, sub, clientID)
+
+	if _, err := signIn(types.AuthFlowTypeRefreshTokenAuth, refresh); err != nil {
+		t.Error(err)
+	}
+
+	session := newSRPSession(t)
+	parameters := session.parameters("alice")
+	parameters["SECRET_HASH"] = hash
+
+	respond := func(hash string) error {
+		challenge, err := signIn(types.AuthFlowTypeUserSrpAuth, parameters)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		responses := session.answer(t, poolID, cognitoPassword, challenge.ChallengeParameters)
+		if hash != "" {
+			responses["SECRET_HASH"] = hash
+		}
+
+		_, err = client.RespondToAuthChallenge(ctx, &cognitoidentityprovider.RespondToAuthChallengeInput{
+			ClientId: aws.String(clientID), ChallengeName: challenge.ChallengeName, ChallengeResponses: responses,
+		})
+
+		return err
+	}
+	assertAPIErrorCode(t, respond(""), "NotAuthorizedException")
+
+	if err := respond(hash); err != nil {
+		t.Error(err)
+	}
+}
+
+// A pool can keep sign-up to administrators, and an administrator's request must
+// name the pool of the client.
+func TestCognito_AdminOnly(t *testing.T) {
+	client := newCognitoClient(t)
+	ctx := t.Context()
+	poolID := createCognitoPool(t, client, &cognitoidentityprovider.CreateUserPoolInput{
+		AdminCreateUserConfig: &types.AdminCreateUserConfigType{AllowAdminCreateUserOnly: true},
+	})
+	clientID := createCognitoClientID(t, client, poolID)
+
+	_, err := signUpCognitoUser(ctx, client, clientID, "mallory")
+	assertAPIErrorCode(t, err, "NotAuthorizedException")
+
+	createCognitoUser(t, client, poolID, "alice")
+	confirmCognitoUser(t, client, poolID, "alice")
+
+	_, err = client.AdminInitiateAuth(ctx, &cognitoidentityprovider.AdminInitiateAuthInput{
+		UserPoolId: aws.String(createCognitoPool(t, client, &cognitoidentityprovider.CreateUserPoolInput{})),
+		ClientId:   aws.String(clientID), AuthFlow: types.AuthFlowTypeAdminUserPasswordAuth,
+		AuthParameters: map[string]string{"USERNAME": "alice", "PASSWORD": cognitoPassword},
+	})
+	assertAPIErrorCode(t, err, "ResourceNotFoundException")
 }
 
 func TestCognito_AuthFlows(t *testing.T) {
