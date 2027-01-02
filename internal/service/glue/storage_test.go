@@ -85,9 +85,10 @@ func visibleState(t *testing.T, s *MemoryStorage) string {
 	tables, _, _ := s.GetTables(ctx, "", "db", 0, "")
 	versions, _, _ := s.GetTableVersions(ctx, "", "db", "t", 0, "")
 	indexes, _ := s.GetPartitionIndexes(ctx, "", "db", "t")
+	partitions, _, _ := s.GetPartitions(ctx, &GetPartitionsInput{PartitionRef: PartitionRef{DatabaseName: "db", TableName: "t"}})
 
 	data, err := json.Marshal(map[string]any{
-		"databases": databases, "tables": tables, "versions": versions, "indexes": indexes,
+		"databases": databases, "tables": tables, "versions": versions, "indexes": indexes, "partitions": partitions,
 		"databaseTags": tagsOf(t, s, "database/db"), "tableTags": tagsOf(t, s, "table/db/t"), "jobTags": tagsOf(t, s, "job/etl"),
 	})
 	must(t, err)
@@ -95,20 +96,22 @@ func visibleState(t *testing.T, s *MemoryStorage) string {
 	return string(data)
 }
 
-// Every change is saved as it is made, so that it is not lost when kumo is
-// killed, and Close saves the rest.
-func TestService_ChangesSurviveRestart(t *testing.T) {
-	dir := t.TempDir()
-	s := NewMemoryStorage(WithDataDir(dir))
-	ctx := t.Context()
-	restart := func() *MemoryStorage { return NewMemoryStorage(WithDataDir(dir)) }
-	table := &TableInput{Name: "t", PartitionKeys: []Column{{Name: "day", Type: "date"}}}
-	arn := arnPrefix + "table/db/t"
+// storageChange is one change of what a storage holds.
+type storageChange struct {
+	name  string
+	apply func() error
+}
 
-	changes := []struct {
-		name  string
-		apply func() error
-	}{
+// restartChanges returns the changes of the restart test, in the order they
+// apply in.
+func restartChanges(ctx context.Context, s *MemoryStorage) []storageChange {
+	const key = "dt"
+
+	table := &TableInput{Name: "t", PartitionKeys: []Column{{Name: key, Type: hiveDate}}}
+	arn := arnPrefix + "table/db/t"
+	values := []string{"2024-01-01"}
+
+	return []storageChange{
 		{"CreateDatabase", func() error {
 			return s.CreateDatabase(ctx, "", &DatabaseInput{Name: "db", Tags: map[string]string{"a": "1"}})
 		}},
@@ -116,8 +119,13 @@ func TestService_ChangesSurviveRestart(t *testing.T) {
 		{"CreateTable", func() error { return s.CreateTable(ctx, "", "db", &TableInput{Name: "t"}) }},
 		{"UpdateTable", func() error { return s.UpdateTable(ctx, "", "db", table, "", false) }},
 		{"CreatePartitionIndex", func() error {
-			return s.CreatePartitionIndex(ctx, "", "db", "t", PartitionIndex{IndexName: "i", Keys: []string{"day"}})
+			return s.CreatePartitionIndex(ctx, "", "db", "t", PartitionIndex{IndexName: "i", Keys: []string{key}})
 		}},
+		{"CreatePartition", func() error { return s.CreatePartition(ctx, "", "db", "t", &PartitionInput{Values: values}) }},
+		{"UpdatePartition", func() error {
+			return s.UpdatePartition(ctx, "", "db", "t", values, &PartitionInput{Parameters: map[string]string{"k": "v"}})
+		}},
+		{"DeletePartition", func() error { return s.DeletePartition(ctx, "", "db", "t", values) }},
 		{"CreateJob", func() error {
 			_, err := s.CreateJob(ctx, &CreateJobInput{Name: "etl", Role: "role", Command: &JobCommand{Name: "glueetl"}})
 
@@ -131,10 +139,18 @@ func TestService_ChangesSurviveRestart(t *testing.T) {
 		{"DeleteJob", func() error { return s.DeleteJob(ctx, "etl") }},
 		{"DeleteDatabase", func() error { return s.DeleteDatabase(ctx, "", "db") }},
 	}
+}
 
+// Every change is saved as it is made, so that it is not lost when kumo is
+// killed, and Close saves the rest.
+func TestService_ChangesSurviveRestart(t *testing.T) {
+	dir := t.TempDir()
+	s := NewMemoryStorage(WithDataDir(dir))
+	ctx := t.Context()
+	restart := func() *MemoryStorage { return NewMemoryStorage(WithDataDir(dir)) }
 	before := visibleState(t, s)
 
-	for _, change := range changes {
+	for _, change := range restartChanges(ctx, s) {
 		must(t, change.apply())
 
 		want := visibleState(t, s)
@@ -315,6 +331,29 @@ func TestMemoryStorage_UpdatesKeepCreateTime(t *testing.T) {
 	}
 }
 
+// A snapshot written before tables had partitions loads, and its tables take
+// them.
+func TestMemoryStorage_UnmarshalJSON_BeforePartitions(t *testing.T) {
+	t.Parallel()
+
+	s := NewMemoryStorage()
+	must(t, s.UnmarshalJSON([]byte(`{
+		"format": 1,
+		"databases": {"000000000000/db": {"Name": "db", "CatalogId": "000000000000"}},
+		"tables": {"000000000000/db/t": {"Name": "t", "DatabaseName": "db", "CatalogId": "000000000000",
+			"VersionId": "0", "PartitionKeys": [{"Name": "day", "Type": "date"}]}},
+		"partitionIndexes": {"000000000000/db/t": [{"IndexName": "i", "Keys": ["day"]}]}
+	}`)))
+	must(t, s.CreatePartition(t.Context(), "", "db", "t", &PartitionInput{Values: []string{"2024-01-01"}}))
+
+	indexes, err := s.GetPartitionIndexes(t.Context(), "", "db", "t")
+	must(t, err)
+
+	if len(indexes) != 1 {
+		t.Errorf("indexes of the loaded table = %v, want the one of the snapshot", indexes)
+	}
+}
+
 // Requests and saves run side by side without racing. The test does not run in
 // parallel with others, so that the race detector fails it and no other.
 func TestMemoryStorage_ParallelUse(t *testing.T) {
@@ -324,6 +363,7 @@ func TestMemoryStorage_ParallelUse(t *testing.T) {
 
 	must(t, s.CreateDatabase(ctx, "", &DatabaseInput{Name: "db"}))
 	must(t, s.TagResource(ctx, arn, map[string]string{"a": "b"}))
+	must(t, s.CreateTable(ctx, "", "db", &TableInput{Name: "parts", PartitionKeys: []Column{{Name: "k", Type: hiveString}}}))
 
 	var group sync.WaitGroup
 
@@ -338,12 +378,14 @@ func TestMemoryStorage_ParallelUse(t *testing.T) {
 				_ = s.CreateTable(ctx, "", "db", &TableInput{Name: item})
 				_, _ = s.CreateJob(ctx, &CreateJobInput{Name: item, Role: "role", Command: &JobCommand{Name: "glueetl"}})
 				_ = s.TagResource(ctx, arn, map[string]string{item: item})
+				_ = s.CreatePartition(ctx, "", "db", "parts", &PartitionInput{Values: []string{item}})
 			}
 		})
 		group.Go(func() {
 			for range 20 {
 				_, _, _ = s.GetDatabases(ctx, "", 0, "")
 				_, _, _ = s.GetTables(ctx, "", "db", 0, "")
+				_, _, _ = s.GetPartitions(ctx, &GetPartitionsInput{PartitionRef: PartitionRef{DatabaseName: "db", TableName: "parts"}})
 
 				// maps.Copy reads the tags where the race detector sees
 				// it, which maps.Clone does not.

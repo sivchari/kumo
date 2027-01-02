@@ -23,20 +23,28 @@ func newGlueCmd() *cobra.Command {
 	}
 
 	cmd.AddCommand(
+		newGlueBatchCreatePartitionCmd(),
+		newGlueBatchDeletePartitionCmd(),
 		newGlueBatchDeleteTableCmd(),
 		newGlueBatchDeleteTableVersionCmd(),
+		newGlueBatchGetPartitionCmd(),
+		newGlueBatchUpdatePartitionCmd(),
 		newGlueCreateDatabaseCmd(),
 		newGlueCreateJobCmd(),
+		newGlueCreatePartitionCmd(),
 		newGlueCreatePartitionIndexCmd(),
 		newGlueCreateTableCmd(),
 		newGlueDeleteDatabaseCmd(),
 		newGlueDeleteJobCmd(),
+		newGlueDeletePartitionCmd(),
 		newGlueDeletePartitionIndexCmd(),
 		newGlueDeleteTableCmd(),
 		newGlueDeleteTableVersionCmd(),
 		newGlueGetDatabaseCmd(),
 		newGlueGetDatabasesCmd(),
+		newGlueGetPartitionCmd(),
 		newGlueGetPartitionIndexesCmd(),
+		newGlueGetPartitionsCmd(),
 		newGlueGetTableCmd(),
 		newGlueGetTableVersionCmd(),
 		newGlueGetTableVersionsCmd(),
@@ -46,8 +54,135 @@ func newGlueCmd() *cobra.Command {
 		newGlueTagResourceCmd(),
 		newGlueUntagResourceCmd(),
 		newGlueUpdateDatabaseCmd(),
+		newGlueUpdatePartitionCmd(),
 		newGlueUpdateTableCmd(),
 	)
+
+	return cmd
+}
+
+func newGlueBatchCreatePartitionCmd() *cobra.Command {
+	var databaseName string
+	var partitionInputList string
+	var tableName string
+	var catalogId string
+
+	cmd := &cobra.Command{
+		Use:   "batch-create-partition",
+		Short: "BatchCreatePartition",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := glue.NewFromConfig(cfg, func(o *glue.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &glue.BatchCreatePartitionInput{}
+
+			if cmd.Flags().Changed("database-name") {
+				input.DatabaseName = aws.String(databaseName)
+			}
+
+			if partitionInputList != "" {
+				if err := json.Unmarshal([]byte(partitionInputList), &input.PartitionInputList); err != nil {
+					return fmt.Errorf("batch-create-partition: parse --partition-input-list: %w", err)
+				}
+			}
+
+			if cmd.Flags().Changed("table-name") {
+				input.TableName = aws.String(tableName)
+			}
+
+			if cmd.Flags().Changed("catalog-id") {
+				input.CatalogId = aws.String(catalogId)
+			}
+
+			out, err := client.BatchCreatePartition(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("batch-create-partition failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&databaseName, "database-name", "", "Database name")
+
+	cmd.Flags().StringVar(&partitionInputList, "partition-input-list", "", "Partition input list (JSON)")
+
+	cmd.Flags().StringVar(&tableName, "table-name", "", "Table name")
+
+	cmd.Flags().StringVar(&catalogId, "catalog-id", "", "Catalog id")
+
+	return cmd
+}
+
+func newGlueBatchDeletePartitionCmd() *cobra.Command {
+	var databaseName string
+	var partitionsToDelete string
+	var tableName string
+	var catalogId string
+
+	cmd := &cobra.Command{
+		Use:   "batch-delete-partition",
+		Short: "BatchDeletePartition",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := glue.NewFromConfig(cfg, func(o *glue.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &glue.BatchDeletePartitionInput{}
+
+			if cmd.Flags().Changed("database-name") {
+				input.DatabaseName = aws.String(databaseName)
+			}
+
+			if partitionsToDelete != "" {
+				if err := json.Unmarshal([]byte(partitionsToDelete), &input.PartitionsToDelete); err != nil {
+					return fmt.Errorf("batch-delete-partition: parse --partitions-to-delete: %w", err)
+				}
+			}
+
+			if cmd.Flags().Changed("table-name") {
+				input.TableName = aws.String(tableName)
+			}
+
+			if cmd.Flags().Changed("catalog-id") {
+				input.CatalogId = aws.String(catalogId)
+			}
+
+			out, err := client.BatchDeletePartition(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("batch-delete-partition failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&databaseName, "database-name", "", "Database name")
+
+	cmd.Flags().StringVar(&partitionsToDelete, "partitions-to-delete", "", "Partitions to delete (JSON)")
+
+	cmd.Flags().StringVar(&tableName, "table-name", "", "Table name")
+
+	cmd.Flags().StringVar(&catalogId, "catalog-id", "", "Catalog id")
 
 	return cmd
 }
@@ -168,6 +303,132 @@ func newGlueBatchDeleteTableVersionCmd() *cobra.Command {
 	cmd.Flags().StringVar(&tableName, "table-name", "", "Table name")
 
 	cmd.Flags().StringArrayVar(&versionIds, "version-ids", nil, "Version ids")
+
+	cmd.Flags().StringVar(&catalogId, "catalog-id", "", "Catalog id")
+
+	return cmd
+}
+
+func newGlueBatchGetPartitionCmd() *cobra.Command {
+	var databaseName string
+	var partitionsToGet string
+	var tableName string
+	var catalogId string
+
+	cmd := &cobra.Command{
+		Use:   "batch-get-partition",
+		Short: "BatchGetPartition",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := glue.NewFromConfig(cfg, func(o *glue.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &glue.BatchGetPartitionInput{}
+
+			if cmd.Flags().Changed("database-name") {
+				input.DatabaseName = aws.String(databaseName)
+			}
+
+			if partitionsToGet != "" {
+				if err := json.Unmarshal([]byte(partitionsToGet), &input.PartitionsToGet); err != nil {
+					return fmt.Errorf("batch-get-partition: parse --partitions-to-get: %w", err)
+				}
+			}
+
+			if cmd.Flags().Changed("table-name") {
+				input.TableName = aws.String(tableName)
+			}
+
+			if cmd.Flags().Changed("catalog-id") {
+				input.CatalogId = aws.String(catalogId)
+			}
+
+			out, err := client.BatchGetPartition(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("batch-get-partition failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&databaseName, "database-name", "", "Database name")
+
+	cmd.Flags().StringVar(&partitionsToGet, "partitions-to-get", "", "Partitions to get (JSON)")
+
+	cmd.Flags().StringVar(&tableName, "table-name", "", "Table name")
+
+	cmd.Flags().StringVar(&catalogId, "catalog-id", "", "Catalog id")
+
+	return cmd
+}
+
+func newGlueBatchUpdatePartitionCmd() *cobra.Command {
+	var databaseName string
+	var entries string
+	var tableName string
+	var catalogId string
+
+	cmd := &cobra.Command{
+		Use:   "batch-update-partition",
+		Short: "BatchUpdatePartition",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := glue.NewFromConfig(cfg, func(o *glue.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &glue.BatchUpdatePartitionInput{}
+
+			if cmd.Flags().Changed("database-name") {
+				input.DatabaseName = aws.String(databaseName)
+			}
+
+			if entries != "" {
+				if err := json.Unmarshal([]byte(entries), &input.Entries); err != nil {
+					return fmt.Errorf("batch-update-partition: parse --entries: %w", err)
+				}
+			}
+
+			if cmd.Flags().Changed("table-name") {
+				input.TableName = aws.String(tableName)
+			}
+
+			if cmd.Flags().Changed("catalog-id") {
+				input.CatalogId = aws.String(catalogId)
+			}
+
+			out, err := client.BatchUpdatePartition(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("batch-update-partition failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&databaseName, "database-name", "", "Database name")
+
+	cmd.Flags().StringVar(&entries, "entries", "", "Entries (JSON)")
+
+	cmd.Flags().StringVar(&tableName, "table-name", "", "Table name")
 
 	cmd.Flags().StringVar(&catalogId, "catalog-id", "", "Catalog id")
 
@@ -471,6 +732,65 @@ func newGlueCreateJobCmd() *cobra.Command {
 	return cmd
 }
 
+func newGlueCreatePartitionCmd() *cobra.Command {
+	var databaseName string
+	var partitionInput string
+	var tableName string
+	var catalogId string
+
+	cmd := &cobra.Command{
+		Use:   "create-partition",
+		Short: "CreatePartition",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := glue.NewFromConfig(cfg, func(o *glue.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &glue.CreatePartitionInput{}
+
+			if cmd.Flags().Changed("database-name") {
+				input.DatabaseName = aws.String(databaseName)
+			}
+
+			if partitionInput != "" {
+				if err := json.Unmarshal([]byte(partitionInput), &input.PartitionInput); err != nil {
+					return fmt.Errorf("create-partition: parse --partition-input: %w", err)
+				}
+			}
+
+			if cmd.Flags().Changed("table-name") {
+				input.TableName = aws.String(tableName)
+			}
+
+			if cmd.Flags().Changed("catalog-id") {
+				input.CatalogId = aws.String(catalogId)
+			}
+
+			_, err = client.CreatePartition(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("create-partition failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&databaseName, "database-name", "", "Database name")
+
+	cmd.Flags().StringVar(&partitionInput, "partition-input", "", "Partition input (JSON)")
+
+	cmd.Flags().StringVar(&tableName, "table-name", "", "Table name")
+
+	cmd.Flags().StringVar(&catalogId, "catalog-id", "", "Catalog id")
+
+	return cmd
+}
+
 func newGlueCreatePartitionIndexCmd() *cobra.Command {
 	var databaseName string
 	var partitionIndex string
@@ -693,6 +1013,63 @@ func newGlueDeleteJobCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&jobName, "job-name", "", "Job name")
+
+	return cmd
+}
+
+func newGlueDeletePartitionCmd() *cobra.Command {
+	var databaseName string
+	var partitionValues []string
+	var tableName string
+	var catalogId string
+
+	cmd := &cobra.Command{
+		Use:   "delete-partition",
+		Short: "DeletePartition",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := glue.NewFromConfig(cfg, func(o *glue.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &glue.DeletePartitionInput{}
+
+			if cmd.Flags().Changed("database-name") {
+				input.DatabaseName = aws.String(databaseName)
+			}
+
+			if len(partitionValues) > 0 {
+				input.PartitionValues = partitionValues
+			}
+
+			if cmd.Flags().Changed("table-name") {
+				input.TableName = aws.String(tableName)
+			}
+
+			if cmd.Flags().Changed("catalog-id") {
+				input.CatalogId = aws.String(catalogId)
+			}
+
+			_, err = client.DeletePartition(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("delete-partition failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&databaseName, "database-name", "", "Database name")
+
+	cmd.Flags().StringArrayVar(&partitionValues, "partition-values", nil, "Partition values")
+
+	cmd.Flags().StringVar(&tableName, "table-name", "", "Table name")
+
+	cmd.Flags().StringVar(&catalogId, "catalog-id", "", "Catalog id")
 
 	return cmd
 }
@@ -983,6 +1360,67 @@ func newGlueGetDatabasesCmd() *cobra.Command {
 	return cmd
 }
 
+func newGlueGetPartitionCmd() *cobra.Command {
+	var databaseName string
+	var partitionValues []string
+	var tableName string
+	var catalogId string
+
+	cmd := &cobra.Command{
+		Use:   "get-partition",
+		Short: "GetPartition",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := glue.NewFromConfig(cfg, func(o *glue.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &glue.GetPartitionInput{}
+
+			if cmd.Flags().Changed("database-name") {
+				input.DatabaseName = aws.String(databaseName)
+			}
+
+			if len(partitionValues) > 0 {
+				input.PartitionValues = partitionValues
+			}
+
+			if cmd.Flags().Changed("table-name") {
+				input.TableName = aws.String(tableName)
+			}
+
+			if cmd.Flags().Changed("catalog-id") {
+				input.CatalogId = aws.String(catalogId)
+			}
+
+			out, err := client.GetPartition(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("get-partition failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&databaseName, "database-name", "", "Database name")
+
+	cmd.Flags().StringArrayVar(&partitionValues, "partition-values", nil, "Partition values")
+
+	cmd.Flags().StringVar(&tableName, "table-name", "", "Table name")
+
+	cmd.Flags().StringVar(&catalogId, "catalog-id", "", "Catalog id")
+
+	return cmd
+}
+
 func newGlueGetPartitionIndexesCmd() *cobra.Command {
 	var databaseName string
 	var tableName string
@@ -1040,6 +1478,124 @@ func newGlueGetPartitionIndexesCmd() *cobra.Command {
 	cmd.Flags().StringVar(&catalogId, "catalog-id", "", "Catalog id")
 
 	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
+
+	return cmd
+}
+
+func newGlueGetPartitionsCmd() *cobra.Command {
+	var databaseName string
+	var tableName string
+	var catalogId string
+	var excludeColumnSchema bool
+	var noExcludeColumnSchema bool
+	var expression string
+	var maxResults int32
+	var nextToken string
+	var queryAsOfTime string
+	var segment string
+	var transactionId string
+
+	cmd := &cobra.Command{
+		Use:   "get-partitions",
+		Short: "GetPartitions",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := glue.NewFromConfig(cfg, func(o *glue.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &glue.GetPartitionsInput{}
+
+			if cmd.Flags().Changed("database-name") {
+				input.DatabaseName = aws.String(databaseName)
+			}
+
+			if cmd.Flags().Changed("table-name") {
+				input.TableName = aws.String(tableName)
+			}
+
+			if cmd.Flags().Changed("catalog-id") {
+				input.CatalogId = aws.String(catalogId)
+			}
+
+			if cmd.Flags().Changed("exclude-column-schema") {
+				input.ExcludeColumnSchema = aws.Bool(excludeColumnSchema)
+			}
+
+			if cmd.Flags().Changed("no-exclude-column-schema") {
+				input.ExcludeColumnSchema = aws.Bool(!noExcludeColumnSchema)
+			}
+
+			if cmd.Flags().Changed("expression") {
+				input.Expression = aws.String(expression)
+			}
+
+			if cmd.Flags().Changed("max-results") {
+				input.MaxResults = aws.Int32(maxResults)
+			}
+
+			if cmd.Flags().Changed("next-token") {
+				input.NextToken = aws.String(nextToken)
+			}
+
+			if cmd.Flags().Changed("query-as-of-time") {
+				parsed, err := time.Parse(time.RFC3339, queryAsOfTime)
+				if err != nil {
+					return fmt.Errorf("get-partitions: parse --query-as-of-time: %w", err)
+				}
+				input.QueryAsOfTime = &parsed
+			}
+
+			if segment != "" {
+				var val types.Segment
+				if err := cligen.SetFieldsFromKV(reflect.ValueOf(&val).Elem(), segment); err != nil {
+					return fmt.Errorf("get-partitions: parse --segment: %w", err)
+				}
+				input.Segment = &val
+			}
+
+			if cmd.Flags().Changed("transaction-id") {
+				input.TransactionId = aws.String(transactionId)
+			}
+
+			out, err := client.GetPartitions(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("get-partitions failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&databaseName, "database-name", "", "Database name")
+
+	cmd.Flags().StringVar(&tableName, "table-name", "", "Table name")
+
+	cmd.Flags().StringVar(&catalogId, "catalog-id", "", "Catalog id")
+
+	cmd.Flags().BoolVar(&excludeColumnSchema, "exclude-column-schema", false, "Exclude column schema")
+	cmd.Flags().BoolVar(&noExcludeColumnSchema, "no-exclude-column-schema", false, "No exclude column schema")
+	cmd.MarkFlagsMutuallyExclusive("exclude-column-schema", "no-exclude-column-schema")
+
+	cmd.Flags().StringVar(&expression, "expression", "", "Expression")
+
+	cmd.Flags().Int32Var(&maxResults, "max-results", 0, "Max results")
+
+	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
+
+	cmd.Flags().StringVar(&queryAsOfTime, "query-as-of-time", "", "Query as of time (RFC3339)")
+
+	cmd.Flags().StringVar(&segment, "segment", "", "Segment (key=value,key2=value2)")
+
+	cmd.Flags().StringVar(&transactionId, "transaction-id", "", "Transaction id")
 
 	return cmd
 }
@@ -1697,6 +2253,72 @@ func newGlueUpdateDatabaseCmd() *cobra.Command {
 	cmd.Flags().StringVar(&databaseInput, "database-input", "", "Database input (JSON)")
 
 	cmd.Flags().StringVar(&name, "name", "", "Name")
+
+	cmd.Flags().StringVar(&catalogId, "catalog-id", "", "Catalog id")
+
+	return cmd
+}
+
+func newGlueUpdatePartitionCmd() *cobra.Command {
+	var databaseName string
+	var partitionInput string
+	var partitionValueList []string
+	var tableName string
+	var catalogId string
+
+	cmd := &cobra.Command{
+		Use:   "update-partition",
+		Short: "UpdatePartition",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := glue.NewFromConfig(cfg, func(o *glue.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &glue.UpdatePartitionInput{}
+
+			if cmd.Flags().Changed("database-name") {
+				input.DatabaseName = aws.String(databaseName)
+			}
+
+			if partitionInput != "" {
+				if err := json.Unmarshal([]byte(partitionInput), &input.PartitionInput); err != nil {
+					return fmt.Errorf("update-partition: parse --partition-input: %w", err)
+				}
+			}
+
+			if len(partitionValueList) > 0 {
+				input.PartitionValueList = partitionValueList
+			}
+
+			if cmd.Flags().Changed("table-name") {
+				input.TableName = aws.String(tableName)
+			}
+
+			if cmd.Flags().Changed("catalog-id") {
+				input.CatalogId = aws.String(catalogId)
+			}
+
+			_, err = client.UpdatePartition(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("update-partition failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&databaseName, "database-name", "", "Database name")
+
+	cmd.Flags().StringVar(&partitionInput, "partition-input", "", "Partition input (JSON)")
+
+	cmd.Flags().StringArrayVar(&partitionValueList, "partition-value-list", nil, "Partition value list")
+
+	cmd.Flags().StringVar(&tableName, "table-name", "", "Table name")
 
 	cmd.Flags().StringVar(&catalogId, "catalog-id", "", "Catalog id")
 
