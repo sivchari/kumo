@@ -27,6 +27,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/iam"
 	"github.com/aws/aws-sdk-go-v2/service/kinesis"
 	"github.com/aws/aws-sdk-go-v2/service/kms"
+	"github.com/aws/aws-sdk-go-v2/service/route53resolver"
 	"github.com/aws/aws-sdk-go-v2/service/secretsmanager"
 	"github.com/aws/aws-sdk-go-v2/service/sfn"
 	"github.com/aws/aws-sdk-go-v2/service/sns"
@@ -141,6 +142,11 @@ var sdkBindings = map[string]sdkBinding{
 		ClientType: reflect.TypeOf(kms.Client{}),
 		ImportPath: "github.com/aws/aws-sdk-go-v2/service/kms",
 		CLIName:    "KMS",
+	},
+	"route53resolver": {
+		ClientType: reflect.TypeOf(route53resolver.Client{}),
+		ImportPath: "github.com/aws/aws-sdk-go-v2/service/route53resolver",
+		CLIName:    "Route53Resolver",
 	},
 	"secretsmanager": {
 		ClientType: reflect.TypeOf(secretsmanager.Client{}),
