@@ -19,7 +19,6 @@ const (
 	ipAddressTypeDualstackWithoutPublicIPv4 = "dualstack-without-public-ipv4"
 
 	lbTypeNetwork = "network"
-	schemeInside  = "internal"
 )
 
 // SetSubnetsRequest represents a SetSubnets request.
@@ -110,10 +109,6 @@ func (lb *LoadBalancer) checkIPAddressType(ipAddressType string) error {
 	known := []string{ipAddressTypeIPv4, ipAddressTypeDualstack, ipAddressTypeDualstackWithoutPublicIPv4}
 	if !slices.Contains(known, ipAddressType) {
 		return &Error{Code: errValidation, Message: "Invalid IpAddressType '" + ipAddressType + "'"}
-	}
-
-	if lb.Scheme == schemeInside && ipAddressType != ipAddressTypeIPv4 {
-		return &Error{Code: errInvalidConfiguration, Message: "Internal load balancers must use ipv4"}
 	}
 
 	if lb.Type != lbTypeApplication && ipAddressType == ipAddressTypeDualstackWithoutPublicIPv4 {
