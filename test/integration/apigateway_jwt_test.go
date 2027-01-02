@@ -3,7 +3,6 @@
 package integration
 
 import (
-	"context"
 	"crypto"
 	"crypto/rand"
 	"crypto/rsa"
@@ -22,7 +21,6 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/apigatewayv2"
 	apigatewayv2types "github.com/aws/aws-sdk-go-v2/service/apigatewayv2/types"
 	"github.com/aws/aws-sdk-go-v2/service/cognitoidentityprovider"
-	"github.com/aws/aws-sdk-go-v2/service/cognitoidentityprovider/types"
 )
 
 // signedInUser is a user of a kumo user pool and the tokens it was issued.
@@ -37,47 +35,42 @@ func signIn(t *testing.T, name string) signedInUser {
 	t.Helper()
 
 	client := newCognitoClient(t)
-
-	pool, err := client.CreateUserPool(t.Context(), &cognitoidentityprovider.CreateUserPoolInput{
+	user := signedInUser{poolID: createCognitoPool(t, client, &cognitoidentityprovider.CreateUserPoolInput{
 		PoolName: aws.String(name),
-	})
-	if err != nil {
-		t.Fatalf("CreateUserPool: %v", err)
-	}
+	})}
+	user.clientID = createCognitoClientID(t, client, user.poolID)
+	createCognitoUser(t, client, user.poolID, name, "email", name+"@example.com")
+	confirmCognitoUser(t, client, user.poolID, name)
 
-	user := signedInUser{poolID: aws.ToString(pool.UserPool.Id)}
-
-	// The pool leaves the ListUserPools golden as it found it.
-	t.Cleanup(func() {
-		_, _ = client.DeleteUserPool(context.Background(), &cognitoidentityprovider.DeleteUserPoolInput{
-			UserPoolId: aws.String(user.poolID),
-		})
-	})
-
-	app, err := client.CreateUserPoolClient(t.Context(), &cognitoidentityprovider.CreateUserPoolClientInput{
-		UserPoolId: aws.String(user.poolID), ClientName: aws.String(name),
-		ExplicitAuthFlows: []types.ExplicitAuthFlowsType{types.ExplicitAuthFlowsTypeAllowUserPasswordAuth},
-	})
-	if err != nil {
-		t.Fatalf("CreateUserPoolClient: %v", err)
-	}
-
-	user.clientID = aws.ToString(app.UserPoolClient.ClientId)
-	signUpAndConfirm(t, client, user.clientID, name, "Password123!", name+"@example.com")
-
-	auth, err := client.InitiateAuth(t.Context(), &cognitoidentityprovider.InitiateAuthInput{
-		ClientId: aws.String(user.clientID), AuthFlow: types.AuthFlowTypeUserPasswordAuth,
-		AuthParameters: map[string]string{"USERNAME": name, "PASSWORD": "Password123!"},
-	})
+	auth, err := signInCognitoUser(t.Context(), client, user.clientID, name, cognitoPassword)
 	if err != nil {
 		t.Fatalf("InitiateAuth: %v", err)
 	}
 
 	user.idToken = aws.ToString(auth.AuthenticationResult.IdToken)
 	user.accessToken = aws.ToString(auth.AuthenticationResult.AccessToken)
-	user.issuer, _ = decodeJWTSegment(t, user.idToken, 1)["iss"].(string)
+	user.issuer, _ = tokenClaims(t, auth.AuthenticationResult.IdToken)["iss"].(string)
 
 	return user
+}
+
+// jwtHeader returns the header of a token, which tokenClaims leaves out.
+func jwtHeader(t *testing.T, token string) map[string]any {
+	t.Helper()
+
+	encoded, _, _ := strings.Cut(token, ".")
+
+	data, err := base64.RawURLEncoding.DecodeString(encoded)
+	if err != nil {
+		t.Fatalf("decode token header: %v", err)
+	}
+
+	header := map[string]any{}
+	if err := json.Unmarshal(data, &header); err != nil {
+		t.Fatalf("unmarshal token header: %v", err)
+	}
+
+	return header
 }
 
 // forgedJWT returns the claims of token signed with a key of the test's own,
@@ -85,7 +78,7 @@ func signIn(t *testing.T, name string) signedInUser {
 func forgedJWT(t *testing.T, token string) string {
 	t.Helper()
 
-	return signedJWT(t, newRSAKey(t), decodeJWTSegment(t, token, 0), decodeJWTSegment(t, token, 1))
+	return signedJWT(t, newRSAKey(t), jwtHeader(t, token), tokenClaims(t, &token))
 }
 
 func newRSAKey(t *testing.T) *rsa.PrivateKey {
@@ -231,7 +224,7 @@ func TestExecuteAPIV2_JWTSignatureOfCognito(t *testing.T) {
 	requireTokenStatuses(t, apiID,
 		map[string]string{
 			"issued": user.idToken, "forged": forgedJWT(t, user.idToken),
-			"unsigned": unsignedJWT(t, decodeJWTSegment(t, user.idToken, 1)),
+			"unsigned": unsignedJWT(t, tokenClaims(t, &user.idToken)),
 		},
 		map[string]int{"issued": http.StatusOK, "forged": http.StatusUnauthorized, "unsigned": http.StatusUnauthorized},
 	)
