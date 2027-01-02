@@ -756,6 +756,28 @@ type GlobalSignOutRequest struct {
 	AccessToken string `json:"AccessToken"`
 }
 
+// TagResourceRequest is the request for TagResource.
+type TagResourceRequest struct {
+	ResourceArn string            `json:"ResourceArn"`
+	Tags        map[string]string `json:"Tags"`
+}
+
+// UntagResourceRequest is the request for UntagResource.
+type UntagResourceRequest struct {
+	ResourceArn string   `json:"ResourceArn"`
+	TagKeys     []string `json:"TagKeys"`
+}
+
+// ListTagsForResourceRequest is the request for ListTagsForResource.
+type ListTagsForResourceRequest struct {
+	ResourceArn string `json:"ResourceArn"`
+}
+
+// ListTagsForResourceResponse is the response for ListTagsForResource.
+type ListTagsForResourceResponse struct {
+	Tags map[string]string `json:"Tags"`
+}
+
 // RevokeTokenRequest is the request for RevokeToken.
 type RevokeTokenRequest struct {
 	ClientID     string `json:"ClientId"`
