@@ -491,6 +491,53 @@ func TestCloudWatch_JSONProtocol_SetAlarmStateWithoutReason(t *testing.T) {
 	golden.New(t).Assert(t.Name(), map[string]any{"status": response.status, "body": string(response.body)})
 }
 
+// A deleted alarm and an alarm never created have no tags to read or change.
+func TestCloudWatch_Tags_Refused(t *testing.T) {
+	client := newCloudWatchClient(t)
+	name := "test-tags-refused"
+	arn := "arn:aws:cloudwatch:us-east-1:000000000000:alarm:" + name
+	tags := []types.Tag{{Key: aws.String("Team"), Value: aws.String("platform")}}
+
+	deleted := validAlarm(name)
+	deleted.Tags = tags
+	putAlarm(t, client, deleted)
+
+	if _, err := client.DeleteAlarms(t.Context(), &cloudwatch.DeleteAlarmsInput{AlarmNames: []string{name}}); err != nil {
+		t.Fatal(err)
+	}
+
+	full := validAlarm("test-tags-full")
+	putAlarm(t, client, full)
+
+	many := make([]types.Tag, 51)
+	for i := range many {
+		many[i] = types.Tag{Key: aws.String(strconv.Itoa(i)), Value: aws.String("v")}
+	}
+
+	tag := func(label, resource string, add []types.Tag) refusedRequest {
+		return refusedRequest{name: label, send: func(t *testing.T) error {
+			_, err := client.TagResource(t.Context(), &cloudwatch.TagResourceInput{ResourceARN: &resource, Tags: add})
+
+			return err
+		}}
+	}
+
+	assertRefusals(t, []refusedRequest{
+		{name: "list", send: func(t *testing.T) error {
+			_, err := client.ListTagsForResource(t.Context(), &cloudwatch.ListTagsForResourceInput{ResourceARN: &arn})
+
+			return err
+		}},
+		{name: "untag", send: func(t *testing.T) error {
+			_, err := client.UntagResource(t.Context(), &cloudwatch.UntagResourceInput{ResourceARN: &arn, TagKeys: []string{"Team"}})
+
+			return err
+		}},
+		tag("tag", arn, tags),
+		tag("moreThanFifty", "arn:aws:cloudwatch:us-east-1:000000000000:alarm:test-tags-full", many),
+	})
+}
+
 // queryAlarm is what terraform-provider-aws reads back of an alarm.
 type queryAlarm struct {
 	Dimensions []struct {

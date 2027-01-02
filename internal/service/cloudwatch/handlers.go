@@ -29,6 +29,10 @@ const (
 	errInvalidCombination   = "InvalidParameterCombination"
 	errValidation           = "ValidationError"
 	errInvalidFormat        = "InvalidFormat"
+
+	// errTaggedResourceNotFound is what the tagging operations answer, unlike
+	// the alarm operations.
+	errTaggedResourceNotFound = "ResourceNotFoundException"
 )
 
 // errUnusableNextToken answers a NextToken that no page of the operation held.
@@ -500,16 +504,20 @@ func (s *Service) DispatchAction(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// errorStatus returns the HTTP status of an error code.
+func errorStatus(code string) int {
+	if code == errResourceNotFound || code == errTaggedResourceNotFound {
+		return http.StatusNotFound
+	}
+
+	return http.StatusBadRequest
+}
+
 // handleCloudWatchError handles CloudWatch errors.
 func handleCloudWatchError(w http.ResponseWriter, r *http.Request, err error) {
 	var cwErr *Error
 	if errors.As(err, &cwErr) {
-		status := http.StatusBadRequest
-		if cwErr.Code == errResourceNotFound {
-			status = http.StatusNotFound
-		}
-
-		writeCloudWatchError(w, r, cwErr.Code, cwErr.Message, status)
+		writeCloudWatchError(w, r, cwErr.Code, cwErr.Message, errorStatus(cwErr.Code))
 
 		return
 	}
@@ -1008,12 +1016,7 @@ func (s *Service) UntagResourceCBOR(w http.ResponseWriter, r *http.Request) {
 func handleCloudWatchCBORError(w http.ResponseWriter, err error) {
 	var cwErr *Error
 	if errors.As(err, &cwErr) {
-		status := http.StatusBadRequest
-		if cwErr.Code == errResourceNotFound {
-			status = http.StatusNotFound
-		}
-
-		server.WriteCBORError(w, cwErr.Code, cwErr.Message, status)
+		server.WriteCBORError(w, cwErr.Code, cwErr.Message, errorStatus(cwErr.Code))
 
 		return
 	}

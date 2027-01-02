@@ -294,7 +294,8 @@ func (s *MemoryStorage) PutMetricAlarm(_ context.Context, req *PutMetricAlarmReq
 		alarm.StateReason = existing.StateReason
 		alarm.StateReasonData = existing.StateReasonData
 		alarm.StateUpdatedAt = existing.StateUpdatedAt
-	} else if len(req.Tags) > 0 {
+	} else {
+		// Snapshots of older versions can hold tags of a deleted alarm.
 		s.Tags[alarmARN] = mergeTags(nil, req.Tags)
 	}
 
@@ -365,7 +366,10 @@ func (s *MemoryStorage) DeleteAlarms(_ context.Context, alarmNames []string) err
 	}
 
 	for _, name := range alarmNames {
-		delete(s.Alarms, name)
+		if alarm, exists := s.Alarms[name]; exists {
+			delete(s.Tags, alarm.AlarmARN)
+			delete(s.Alarms, name)
+		}
 	}
 
 	s.saveLocked()
@@ -821,12 +825,33 @@ func (s *MemoryStorage) matchesDimensionFilters(dimensions []Dimension, filters 
 	return true
 }
 
+// checkTaggedResourceLocked refuses an ARN that names no alarm, which is the
+// only taggable resource kumo has. The caller must hold at least a read lock.
+func (s *MemoryStorage) checkTaggedResourceLocked(resourceARN string) error {
+	for _, alarm := range s.Alarms {
+		if alarm.AlarmARN == resourceARN {
+			return nil
+		}
+	}
+
+	return &Error{Code: errTaggedResourceNotFound, Message: "Resource " + resourceARN + " does not exist"}
+}
+
 // TagResource adds or overwrites tags on a resource identified by its ARN.
 func (s *MemoryStorage) TagResource(_ context.Context, resourceARN string, tags []Tag) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	s.Tags[resourceARN] = mergeTags(s.Tags[resourceARN], tags)
+	if err := s.checkTaggedResourceLocked(resourceARN); err != nil {
+		return err
+	}
+
+	merged := mergeTags(s.Tags[resourceARN], tags)
+	if len(merged) > maxAlarmTags {
+		return invalidParameter("A resource can have %d tags", maxAlarmTags)
+	}
+
+	s.Tags[resourceARN] = merged
 
 	s.saveLocked()
 
@@ -855,6 +880,10 @@ func (s *MemoryStorage) UntagResource(_ context.Context, resourceARN string, tag
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	if err := s.checkTaggedResourceLocked(resourceARN); err != nil {
+		return err
+	}
+
 	existing := s.Tags[resourceARN]
 
 	keySet := make(map[string]bool, len(tagKeys))
@@ -881,6 +910,10 @@ func (s *MemoryStorage) UntagResource(_ context.Context, resourceARN string, tag
 func (s *MemoryStorage) ListTagsForResource(_ context.Context, resourceARN string) ([]Tag, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
+
+	if err := s.checkTaggedResourceLocked(resourceARN); err != nil {
+		return nil, err
+	}
 
 	tags := s.Tags[resourceARN]
 	if tags == nil {
