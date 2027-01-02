@@ -156,6 +156,50 @@ func TestMemoryStorage_LegacySnapshot(t *testing.T) {
 	}
 }
 
+// TestMemoryStorage_RestartKeepsSettings checks that the settings of a stream
+// survive a restart of kumo.
+func TestMemoryStorage_RestartKeepsSettings(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	store := NewMemoryStorage(WithDataDir(dir))
+	svc := New(store)
+
+	for _, call := range [][2]string{
+		{"CreateStream", `{"StreamName":"kept","ShardCount":1,"Tags":{"team":"a"},"MaxRecordSizeInKiB":2048}`},
+		{"IncreaseStreamRetentionPeriod", `{"StreamName":"kept","RetentionPeriodHours":72}`},
+		{"StartStreamEncryption", `{"StreamName":"kept","EncryptionType":"KMS","KeyId":"alias/key"}`},
+	} {
+		if status := jsonCall(t, svc, call[0], call[1], nil); status != http.StatusOK {
+			t.Fatalf("%s: status %d", call[0], status)
+		}
+	}
+
+	if err := svc.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+
+	t.Cleanup(func() { storage.FlushSnapshots() })
+
+	restarted := New(NewMemoryStorage(WithDataDir(dir)))
+
+	var described struct{ StreamDescriptionSummary map[string]any }
+
+	jsonCall(t, restarted, "DescribeStreamSummary", `{"StreamName":"kept"}`, &described)
+
+	var tags struct{ Tags []struct{ Key, Value string } }
+
+	jsonCall(t, restarted, "ListTagsForStream", `{"StreamName":"kept"}`, &tags)
+
+	summary := described.StreamDescriptionSummary
+	got := fmt.Sprintf("%v %v %v %v %v", summary["RetentionPeriodHours"], summary["EncryptionType"], summary["KeyId"],
+		summary["MaxRecordSizeInKiB"], tags.Tags)
+
+	if want := "72 KMS alias/key 2048 [{team a}]"; got != want {
+		t.Errorf("after restart: %s, want %s", got, want)
+	}
+}
+
 // TestGetRecords_LeavesSnapshot checks that reading records changes nothing
 // that kumo persists.
 func TestGetRecords_LeavesSnapshot(t *testing.T) {

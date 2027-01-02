@@ -11,16 +11,26 @@ import (
 // actionHandlers returns the handler of each action the service implements.
 func (s *Service) actionHandlers() map[string]http.HandlerFunc {
 	return map[string]http.HandlerFunc{
-		"CreateStream":          s.CreateStream,
-		"DeleteStream":          s.DeleteStream,
-		"DescribeStream":        s.DescribeStream,
-		"DescribeStreamSummary": s.DescribeStreamSummary,
-		"GetRecords":            s.GetRecords,
-		"GetShardIterator":      s.GetShardIterator,
-		"ListShards":            s.ListShards,
-		"ListStreams":           s.ListStreams,
-		"PutRecord":             s.PutRecord,
-		"PutRecords":            s.PutRecords,
+		"AddTagsToStream":               s.AddTagsToStream,
+		"CreateStream":                  s.CreateStream,
+		"DecreaseStreamRetentionPeriod": s.DecreaseStreamRetentionPeriod,
+		"DeleteStream":                  s.DeleteStream,
+		"DescribeStream":                s.DescribeStream,
+		"DescribeStreamSummary":         s.DescribeStreamSummary,
+		"GetRecords":                    s.GetRecords,
+		"GetShardIterator":              s.GetShardIterator,
+		"IncreaseStreamRetentionPeriod": s.IncreaseStreamRetentionPeriod,
+		"ListShards":                    s.ListShards,
+		"ListStreams":                   s.ListStreams,
+		"ListTagsForResource":           s.ListTagsForResource,
+		"ListTagsForStream":             s.ListTagsForStream,
+		"PutRecord":                     s.PutRecord,
+		"PutRecords":                    s.PutRecords,
+		"RemoveTagsFromStream":          s.RemoveTagsFromStream,
+		"StartStreamEncryption":         s.StartStreamEncryption,
+		"StopStreamEncryption":          s.StopStreamEncryption,
+		"TagResource":                   s.TagResource,
+		"UntagResource":                 s.UntagResource,
 	}
 }
 

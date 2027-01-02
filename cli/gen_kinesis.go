@@ -24,17 +24,86 @@ func newKinesisCmd() *cobra.Command {
 	}
 
 	cmd.AddCommand(
+		newKinesisAddTagsToStreamCmd(),
 		newKinesisCreateStreamCmd(),
+		newKinesisDecreaseStreamRetentionPeriodCmd(),
 		newKinesisDeleteStreamCmd(),
 		newKinesisDescribeStreamCmd(),
 		newKinesisDescribeStreamSummaryCmd(),
 		newKinesisGetRecordsCmd(),
 		newKinesisGetShardIteratorCmd(),
+		newKinesisIncreaseStreamRetentionPeriodCmd(),
 		newKinesisListShardsCmd(),
 		newKinesisListStreamsCmd(),
+		newKinesisListTagsForResourceCmd(),
+		newKinesisListTagsForStreamCmd(),
 		newKinesisPutRecordCmd(),
 		newKinesisPutRecordsCmd(),
+		newKinesisRemoveTagsFromStreamCmd(),
+		newKinesisStartStreamEncryptionCmd(),
+		newKinesisStopStreamEncryptionCmd(),
+		newKinesisTagResourceCmd(),
+		newKinesisUntagResourceCmd(),
 	)
+
+	return cmd
+}
+
+func newKinesisAddTagsToStreamCmd() *cobra.Command {
+	var tags string
+	var streamARN string
+	var streamId string
+	var streamName string
+
+	cmd := &cobra.Command{
+		Use:   "add-tags-to-stream",
+		Short: "AddTagsToStream",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := kinesis.NewFromConfig(cfg, func(o *kinesis.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &kinesis.AddTagsToStreamInput{}
+
+			if tags != "" {
+				if err := json.Unmarshal([]byte(tags), &input.Tags); err != nil {
+					return fmt.Errorf("add-tags-to-stream: parse --tags: %w", err)
+				}
+			}
+
+			if cmd.Flags().Changed("stream-arn") {
+				input.StreamARN = aws.String(streamARN)
+			}
+
+			if cmd.Flags().Changed("stream-id") {
+				input.StreamId = aws.String(streamId)
+			}
+
+			if cmd.Flags().Changed("stream-name") {
+				input.StreamName = aws.String(streamName)
+			}
+
+			_, err = client.AddTagsToStream(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("add-tags-to-stream failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&tags, "tags", "", "Tags (JSON)")
+
+	cmd.Flags().StringVar(&streamARN, "stream-arn", "", "Stream arn")
+
+	cmd.Flags().StringVar(&streamId, "stream-id", "", "Stream id")
+
+	cmd.Flags().StringVar(&streamName, "stream-name", "", "Stream name")
 
 	return cmd
 }
@@ -112,6 +181,63 @@ func newKinesisCreateStreamCmd() *cobra.Command {
 	cmd.Flags().StringVar(&tags, "tags", "", "Tags (JSON)")
 
 	cmd.Flags().Int32Var(&warmThroughputMiBps, "warm-throughput-mi-bps", 0, "Warm throughput mi bps")
+
+	return cmd
+}
+
+func newKinesisDecreaseStreamRetentionPeriodCmd() *cobra.Command {
+	var retentionPeriodHours int32
+	var streamARN string
+	var streamId string
+	var streamName string
+
+	cmd := &cobra.Command{
+		Use:   "decrease-stream-retention-period",
+		Short: "DecreaseStreamRetentionPeriod",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := kinesis.NewFromConfig(cfg, func(o *kinesis.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &kinesis.DecreaseStreamRetentionPeriodInput{}
+
+			if cmd.Flags().Changed("retention-period-hours") {
+				input.RetentionPeriodHours = aws.Int32(retentionPeriodHours)
+			}
+
+			if cmd.Flags().Changed("stream-arn") {
+				input.StreamARN = aws.String(streamARN)
+			}
+
+			if cmd.Flags().Changed("stream-id") {
+				input.StreamId = aws.String(streamId)
+			}
+
+			if cmd.Flags().Changed("stream-name") {
+				input.StreamName = aws.String(streamName)
+			}
+
+			_, err = client.DecreaseStreamRetentionPeriod(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("decrease-stream-retention-period failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().Int32Var(&retentionPeriodHours, "retention-period-hours", 0, "Retention period hours")
+
+	cmd.Flags().StringVar(&streamARN, "stream-arn", "", "Stream arn")
+
+	cmd.Flags().StringVar(&streamId, "stream-id", "", "Stream id")
+
+	cmd.Flags().StringVar(&streamName, "stream-name", "", "Stream name")
 
 	return cmd
 }
@@ -449,6 +575,63 @@ func newKinesisGetShardIteratorCmd() *cobra.Command {
 	return cmd
 }
 
+func newKinesisIncreaseStreamRetentionPeriodCmd() *cobra.Command {
+	var retentionPeriodHours int32
+	var streamARN string
+	var streamId string
+	var streamName string
+
+	cmd := &cobra.Command{
+		Use:   "increase-stream-retention-period",
+		Short: "IncreaseStreamRetentionPeriod",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := kinesis.NewFromConfig(cfg, func(o *kinesis.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &kinesis.IncreaseStreamRetentionPeriodInput{}
+
+			if cmd.Flags().Changed("retention-period-hours") {
+				input.RetentionPeriodHours = aws.Int32(retentionPeriodHours)
+			}
+
+			if cmd.Flags().Changed("stream-arn") {
+				input.StreamARN = aws.String(streamARN)
+			}
+
+			if cmd.Flags().Changed("stream-id") {
+				input.StreamId = aws.String(streamId)
+			}
+
+			if cmd.Flags().Changed("stream-name") {
+				input.StreamName = aws.String(streamName)
+			}
+
+			_, err = client.IncreaseStreamRetentionPeriod(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("increase-stream-retention-period failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().Int32Var(&retentionPeriodHours, "retention-period-hours", 0, "Retention period hours")
+
+	cmd.Flags().StringVar(&streamARN, "stream-arn", "", "Stream arn")
+
+	cmd.Flags().StringVar(&streamId, "stream-id", "", "Stream id")
+
+	cmd.Flags().StringVar(&streamName, "stream-name", "", "Stream name")
+
+	return cmd
+}
+
 func newKinesisListShardsCmd() *cobra.Command {
 	var exclusiveStartShardId string
 	var maxResults int32
@@ -594,6 +777,121 @@ func newKinesisListStreamsCmd() *cobra.Command {
 	cmd.Flags().Int32Var(&limit, "limit", 0, "Limit")
 
 	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
+
+	return cmd
+}
+
+func newKinesisListTagsForResourceCmd() *cobra.Command {
+	var resourceARN string
+	var streamId string
+
+	cmd := &cobra.Command{
+		Use:   "list-tags-for-resource",
+		Short: "ListTagsForResource",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := kinesis.NewFromConfig(cfg, func(o *kinesis.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &kinesis.ListTagsForResourceInput{}
+
+			if cmd.Flags().Changed("resource-arn") {
+				input.ResourceARN = aws.String(resourceARN)
+			}
+
+			if cmd.Flags().Changed("stream-id") {
+				input.StreamId = aws.String(streamId)
+			}
+
+			out, err := client.ListTagsForResource(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("list-tags-for-resource failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&resourceARN, "resource-arn", "", "Resource arn")
+
+	cmd.Flags().StringVar(&streamId, "stream-id", "", "Stream id")
+
+	return cmd
+}
+
+func newKinesisListTagsForStreamCmd() *cobra.Command {
+	var exclusiveStartTagKey string
+	var limit int32
+	var streamARN string
+	var streamId string
+	var streamName string
+
+	cmd := &cobra.Command{
+		Use:   "list-tags-for-stream",
+		Short: "ListTagsForStream",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := kinesis.NewFromConfig(cfg, func(o *kinesis.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &kinesis.ListTagsForStreamInput{}
+
+			if cmd.Flags().Changed("exclusive-start-tag-key") {
+				input.ExclusiveStartTagKey = aws.String(exclusiveStartTagKey)
+			}
+
+			if cmd.Flags().Changed("limit") {
+				input.Limit = aws.Int32(limit)
+			}
+
+			if cmd.Flags().Changed("stream-arn") {
+				input.StreamARN = aws.String(streamARN)
+			}
+
+			if cmd.Flags().Changed("stream-id") {
+				input.StreamId = aws.String(streamId)
+			}
+
+			if cmd.Flags().Changed("stream-name") {
+				input.StreamName = aws.String(streamName)
+			}
+
+			out, err := client.ListTagsForStream(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("list-tags-for-stream failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&exclusiveStartTagKey, "exclusive-start-tag-key", "", "Exclusive start tag key")
+
+	cmd.Flags().Int32Var(&limit, "limit", 0, "Limit")
+
+	cmd.Flags().StringVar(&streamARN, "stream-arn", "", "Stream arn")
+
+	cmd.Flags().StringVar(&streamId, "stream-id", "", "Stream id")
+
+	cmd.Flags().StringVar(&streamName, "stream-name", "", "Stream name")
 
 	return cmd
 }
@@ -745,6 +1043,293 @@ func newKinesisPutRecordsCmd() *cobra.Command {
 	cmd.Flags().StringVar(&streamId, "stream-id", "", "Stream id")
 
 	cmd.Flags().StringVar(&streamName, "stream-name", "", "Stream name")
+
+	return cmd
+}
+
+func newKinesisRemoveTagsFromStreamCmd() *cobra.Command {
+	var tagKeys []string
+	var streamARN string
+	var streamId string
+	var streamName string
+
+	cmd := &cobra.Command{
+		Use:   "remove-tags-from-stream",
+		Short: "RemoveTagsFromStream",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := kinesis.NewFromConfig(cfg, func(o *kinesis.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &kinesis.RemoveTagsFromStreamInput{}
+
+			if len(tagKeys) > 0 {
+				input.TagKeys = tagKeys
+			}
+
+			if cmd.Flags().Changed("stream-arn") {
+				input.StreamARN = aws.String(streamARN)
+			}
+
+			if cmd.Flags().Changed("stream-id") {
+				input.StreamId = aws.String(streamId)
+			}
+
+			if cmd.Flags().Changed("stream-name") {
+				input.StreamName = aws.String(streamName)
+			}
+
+			_, err = client.RemoveTagsFromStream(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("remove-tags-from-stream failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringArrayVar(&tagKeys, "tag-keys", nil, "Tag keys")
+
+	cmd.Flags().StringVar(&streamARN, "stream-arn", "", "Stream arn")
+
+	cmd.Flags().StringVar(&streamId, "stream-id", "", "Stream id")
+
+	cmd.Flags().StringVar(&streamName, "stream-name", "", "Stream name")
+
+	return cmd
+}
+
+func newKinesisStartStreamEncryptionCmd() *cobra.Command {
+	var encryptionType string
+	var keyId string
+	var streamARN string
+	var streamId string
+	var streamName string
+
+	cmd := &cobra.Command{
+		Use:   "start-stream-encryption",
+		Short: "StartStreamEncryption",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := kinesis.NewFromConfig(cfg, func(o *kinesis.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &kinesis.StartStreamEncryptionInput{}
+
+			if cmd.Flags().Changed("encryption-type") {
+				input.EncryptionType = types.EncryptionType(encryptionType)
+			}
+
+			if cmd.Flags().Changed("key-id") {
+				input.KeyId = aws.String(keyId)
+			}
+
+			if cmd.Flags().Changed("stream-arn") {
+				input.StreamARN = aws.String(streamARN)
+			}
+
+			if cmd.Flags().Changed("stream-id") {
+				input.StreamId = aws.String(streamId)
+			}
+
+			if cmd.Flags().Changed("stream-name") {
+				input.StreamName = aws.String(streamName)
+			}
+
+			_, err = client.StartStreamEncryption(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("start-stream-encryption failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&encryptionType, "encryption-type", "", "Encryption type")
+
+	cmd.Flags().StringVar(&keyId, "key-id", "", "Key id")
+
+	cmd.Flags().StringVar(&streamARN, "stream-arn", "", "Stream arn")
+
+	cmd.Flags().StringVar(&streamId, "stream-id", "", "Stream id")
+
+	cmd.Flags().StringVar(&streamName, "stream-name", "", "Stream name")
+
+	return cmd
+}
+
+func newKinesisStopStreamEncryptionCmd() *cobra.Command {
+	var encryptionType string
+	var keyId string
+	var streamARN string
+	var streamId string
+	var streamName string
+
+	cmd := &cobra.Command{
+		Use:   "stop-stream-encryption",
+		Short: "StopStreamEncryption",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := kinesis.NewFromConfig(cfg, func(o *kinesis.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &kinesis.StopStreamEncryptionInput{}
+
+			if cmd.Flags().Changed("encryption-type") {
+				input.EncryptionType = types.EncryptionType(encryptionType)
+			}
+
+			if cmd.Flags().Changed("key-id") {
+				input.KeyId = aws.String(keyId)
+			}
+
+			if cmd.Flags().Changed("stream-arn") {
+				input.StreamARN = aws.String(streamARN)
+			}
+
+			if cmd.Flags().Changed("stream-id") {
+				input.StreamId = aws.String(streamId)
+			}
+
+			if cmd.Flags().Changed("stream-name") {
+				input.StreamName = aws.String(streamName)
+			}
+
+			_, err = client.StopStreamEncryption(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("stop-stream-encryption failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&encryptionType, "encryption-type", "", "Encryption type")
+
+	cmd.Flags().StringVar(&keyId, "key-id", "", "Key id")
+
+	cmd.Flags().StringVar(&streamARN, "stream-arn", "", "Stream arn")
+
+	cmd.Flags().StringVar(&streamId, "stream-id", "", "Stream id")
+
+	cmd.Flags().StringVar(&streamName, "stream-name", "", "Stream name")
+
+	return cmd
+}
+
+func newKinesisTagResourceCmd() *cobra.Command {
+	var resourceARN string
+	var tags string
+	var streamId string
+
+	cmd := &cobra.Command{
+		Use:   "tag-resource",
+		Short: "TagResource",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := kinesis.NewFromConfig(cfg, func(o *kinesis.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &kinesis.TagResourceInput{}
+
+			if cmd.Flags().Changed("resource-arn") {
+				input.ResourceARN = aws.String(resourceARN)
+			}
+
+			if tags != "" {
+				if err := json.Unmarshal([]byte(tags), &input.Tags); err != nil {
+					return fmt.Errorf("tag-resource: parse --tags: %w", err)
+				}
+			}
+
+			if cmd.Flags().Changed("stream-id") {
+				input.StreamId = aws.String(streamId)
+			}
+
+			_, err = client.TagResource(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("tag-resource failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&resourceARN, "resource-arn", "", "Resource arn")
+
+	cmd.Flags().StringVar(&tags, "tags", "", "Tags (JSON)")
+
+	cmd.Flags().StringVar(&streamId, "stream-id", "", "Stream id")
+
+	return cmd
+}
+
+func newKinesisUntagResourceCmd() *cobra.Command {
+	var resourceARN string
+	var tagKeys []string
+	var streamId string
+
+	cmd := &cobra.Command{
+		Use:   "untag-resource",
+		Short: "UntagResource",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := kinesis.NewFromConfig(cfg, func(o *kinesis.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &kinesis.UntagResourceInput{}
+
+			if cmd.Flags().Changed("resource-arn") {
+				input.ResourceARN = aws.String(resourceARN)
+			}
+
+			if len(tagKeys) > 0 {
+				input.TagKeys = tagKeys
+			}
+
+			if cmd.Flags().Changed("stream-id") {
+				input.StreamId = aws.String(streamId)
+			}
+
+			_, err = client.UntagResource(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("untag-resource failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&resourceARN, "resource-arn", "", "Resource arn")
+
+	cmd.Flags().StringArrayVar(&tagKeys, "tag-keys", nil, "Tag keys")
+
+	cmd.Flags().StringVar(&streamId, "stream-id", "", "Stream id")
 
 	return cmd
 }

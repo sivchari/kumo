@@ -310,6 +310,79 @@ type RecordOutput struct {
 	EncryptionType              string    `json:"EncryptionType,omitempty"`
 }
 
+// StreamRetentionPeriodRequest is the request for
+// IncreaseStreamRetentionPeriod and DecreaseStreamRetentionPeriod.
+type StreamRetentionPeriodRequest struct {
+	StreamName           string `json:"StreamName,omitempty"`
+	StreamARN            string `json:"StreamARN,omitempty"`
+	RetentionPeriodHours int32  `json:"RetentionPeriodHours"`
+}
+
+// StreamEncryptionRequest is the request for StartStreamEncryption and
+// StopStreamEncryption.
+type StreamEncryptionRequest struct {
+	StreamName     string `json:"StreamName,omitempty"`
+	StreamARN      string `json:"StreamARN,omitempty"`
+	EncryptionType string `json:"EncryptionType"`
+	KeyID          string `json:"KeyId"`
+}
+
+// Tag is a tag of a stream.
+type Tag struct {
+	Key   string `json:"Key"`
+	Value string `json:"Value"`
+}
+
+// AddTagsToStreamRequest is the request for AddTagsToStream.
+type AddTagsToStreamRequest struct {
+	StreamName string            `json:"StreamName,omitempty"`
+	StreamARN  string            `json:"StreamARN,omitempty"`
+	Tags       map[string]string `json:"Tags"`
+}
+
+// RemoveTagsFromStreamRequest is the request for RemoveTagsFromStream.
+type RemoveTagsFromStreamRequest struct {
+	StreamName string   `json:"StreamName,omitempty"`
+	StreamARN  string   `json:"StreamARN,omitempty"`
+	TagKeys    []string `json:"TagKeys"`
+}
+
+// ListTagsForStreamRequest is the request for ListTagsForStream.
+type ListTagsForStreamRequest struct {
+	StreamName           string `json:"StreamName,omitempty"`
+	StreamARN            string `json:"StreamARN,omitempty"`
+	ExclusiveStartTagKey string `json:"ExclusiveStartTagKey,omitempty"`
+	Limit                *int32 `json:"Limit,omitempty"`
+}
+
+// ListTagsForStreamResponse is the response for ListTagsForStream.
+type ListTagsForStreamResponse struct {
+	Tags        []Tag `json:"Tags"`
+	HasMoreTags bool  `json:"HasMoreTags"`
+}
+
+// TagResourceRequest is the request for TagResource.
+type TagResourceRequest struct {
+	ResourceARN string            `json:"ResourceARN"`
+	Tags        map[string]string `json:"Tags"`
+}
+
+// UntagResourceRequest is the request for UntagResource.
+type UntagResourceRequest struct {
+	ResourceARN string   `json:"ResourceARN"`
+	TagKeys     []string `json:"TagKeys"`
+}
+
+// ListTagsForResourceRequest is the request for ListTagsForResource.
+type ListTagsForResourceRequest struct {
+	ResourceARN string `json:"ResourceARN"`
+}
+
+// ListTagsForResourceResponse is the response for ListTagsForResource.
+type ListTagsForResourceResponse struct {
+	Tags []Tag `json:"Tags"`
+}
+
 // ErrorResponse represents an error response.
 type ErrorResponse struct {
 	Type    string `json:"__type"`
