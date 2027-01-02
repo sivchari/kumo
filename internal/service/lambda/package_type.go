@@ -77,8 +77,8 @@ func checkSettingsOfPackage(packageType, runtime, handler string) error {
 
 // resolveImage returns the URI of an image by its digest, and that digest.
 //
-// kumo asks no registry, so the digest of an image given by a tag is made from
-// the URI: it stays the same as long as the URI does.
+// For an image that no registry of kumo holds, the digest of an image given by
+// a tag is made from the URI: it stays the same as long as the URI does.
 func resolveImage(uri string) (string, string) {
 	if repository, digest, ok := strings.Cut(uri, digestSeparator); ok {
 		return repository + digestSeparator + digest, digest
@@ -105,6 +105,11 @@ func (fn *Function) location(download string) *FunctionCodeLocation {
 		if fn.Code != nil && fn.Code.ImageURI != "" {
 			location.ImageURI = fn.Code.ImageURI
 			location.ResolvedImageURI, _ = resolveImage(fn.Code.ImageURI)
+
+			if fn.Code.ImageDigest != "" {
+				repository, _, _ := strings.Cut(location.ResolvedImageURI, digestSeparator)
+				location.ResolvedImageURI = repository + digestSeparator + fn.Code.ImageDigest
+			}
 		}
 
 		return location

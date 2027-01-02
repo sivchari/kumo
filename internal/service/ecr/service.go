@@ -24,6 +24,11 @@ func New(storage Storage) *Service {
 	}
 }
 
+// Storage returns the storage, which other services read images from.
+func (s *Service) Storage() Storage {
+	return s.storage
+}
+
 // Name returns the service name.
 func (s *Service) Name() string {
 	return "ecr"

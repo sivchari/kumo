@@ -250,6 +250,10 @@ type FunctionCode struct {
 	S3Key           string `json:"S3Key,omitempty"`
 	S3ObjectVersion string `json:"S3ObjectVersion,omitempty"`
 	ImageURI        string `json:"ImageURI,omitempty"`
+	// ImageDigest is the digest, in hexadecimal, that ECR held for the tag of
+	// ImageURI when the code was set. It is empty for an image that kumo does
+	// not hold.
+	ImageDigest string `json:"ImageDigest,omitempty"`
 	// SourceKMSKeyArn encrypts the zip archive. kumo only returns it.
 	SourceKMSKeyArn string `json:"SourceKMSKeyArn,omitempty"`
 }
@@ -391,6 +395,8 @@ type UpdateFunctionCodeRequest struct {
 	PublishTo       string   `json:"PublishTo,omitempty"` // refused, as by PublishVersion
 	Architectures   []string `json:"Architectures,omitempty"`
 	RevisionID      string   `json:"RevisionId,omitempty"`
+	// imageDigest is the FunctionCode.ImageDigest of ImageURI.
+	imageDigest string
 }
 
 // UpdateFunctionConfigurationRequest is the request for UpdateFunctionConfiguration.
