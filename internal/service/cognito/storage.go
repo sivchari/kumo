@@ -69,6 +69,8 @@ type Storage interface {
 	ChangePassword(ctx context.Context, accessToken, previous, proposed string) error
 	GlobalSignOut(ctx context.Context, accessToken string) error
 	AdminUserGlobalSignOut(ctx context.Context, userPoolID, username string) error
+	AdminConfirmSignUp(ctx context.Context, userPoolID, username string) error
+	AdminSetUserEnabled(ctx context.Context, userPoolID, username string, enabled bool) error
 	RevokeToken(ctx context.Context, clientID, clientSecret, token string) error
 	ListUsers(ctx context.Context, userPoolID string, limit int32, paginationToken string, filter ...string) ([]*User, string, error)
 
@@ -777,6 +779,10 @@ func (s *MemoryStorage) signingInLocked(clientID, username string) (*UserPoolCli
 // ensuring the pool has a signing key and the user has a stable sub, which state
 // that earlier versions saved may not have. The caller must hold s.mu.
 func (s *MemoryStorage) signInLocked(client *UserPoolClient, pool *UserPool, user *User) (*AuthContext, error) {
+	if !user.Enabled {
+		return nil, &ServiceError{Code: errNotAuthorized, Message: msgUserDisabled}
+	}
+
 	if user.UserStatus == UserStatusUnconfirmed {
 		return nil, &ServiceError{Code: errUserNotConfirmed, Message: "User is not confirmed."}
 	}

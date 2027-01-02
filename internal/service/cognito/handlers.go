@@ -60,6 +60,9 @@ func (s *Service) getActionHandlers() map[string]handlerFunc {
 		"RevokeToken":           s.RevokeToken,
 		// Operations of an administrator on a user.
 		"AdminUserGlobalSignOut": s.AdminUserGlobalSignOut,
+		"AdminConfirmSignUp":     s.AdminConfirmSignUp,
+		"AdminEnableUser":        s.AdminEnableUser,
+		"AdminDisableUser":       s.AdminDisableUser,
 		// Attribute operations.
 		"AdminUpdateUserAttributes":   s.AdminUpdateUserAttributes,
 		"AdminDeleteUserAttributes":   s.AdminDeleteUserAttributes,
