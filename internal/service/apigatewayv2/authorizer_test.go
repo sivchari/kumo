@@ -10,7 +10,8 @@ import (
 	"time"
 )
 
-const testIssuer = "http://localhost/issuer"
+// testIssuer is not on this machine, so no keys are looked for.
+const testIssuer = "https://issuer.example.com"
 
 // buildTestJWT returns an unsigned token carrying claims.
 func buildTestJWT(t *testing.T, claims map[string]any) string {
