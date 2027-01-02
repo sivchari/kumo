@@ -11,6 +11,11 @@ import (
 // repoRequest is the body of a request that names the repository alone.
 const repoRequest = `{"repositoryName":"repo"}`
 
+// policyRequest is the body of a PutLifecyclePolicy that the repository takes.
+const policyRequest = `{"repositoryName":"repo","lifecyclePolicyText":"{\"rules\":[{\"rulePriority\":1,` +
+	`\"selection\":{\"tagStatus\":\"any\",\"countType\":\"imageCountMoreThan\",\"countNumber\":1},` +
+	`\"action\":{\"type\":\"expire\"}}]}"}`
+
 // call runs the handler on the request body and returns the response body.
 func call(t *testing.T, handler http.HandlerFunc, body string) string {
 	t.Helper()
@@ -37,8 +42,8 @@ func newServiceWithImage(t *testing.T, putImage string) *Service {
 func TestTimes_Milliseconds(t *testing.T) {
 	t.Parallel()
 
-	svc := newServiceWithImage(t, `{"repositoryName":"repo","imageManifest":"m"}`)
-	call(t, svc.PutLifecyclePolicy, `{"repositoryName":"repo","lifecyclePolicyText":"{}"}`)
+	svc := newServiceWithImage(t, `{"repositoryName":"repo","imageManifest":"{}"}`)
+	call(t, svc.PutLifecyclePolicy, policyRequest)
 
 	store, ok := svc.storage.(*MemoryStorage)
 	if !ok {

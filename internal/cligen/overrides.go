@@ -119,6 +119,7 @@ var ignoredBackCompatFlags = map[string]map[string][]string{}
 // must also call {CLIName}OverrideCommands() (implemented in a hand-written
 // cli/{service}_overrides.go) to add commands the generator cannot produce.
 var overrideServices = map[string]bool{
+	"ecr":      true,
 	"s3":       true,
 	"s3api":    true,
 	serviceKMS: true,

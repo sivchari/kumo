@@ -187,9 +187,9 @@ func (s *MemoryStorage) DescribeImages(_ context.Context, req *DescribeImagesReq
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	rd, exists := s.Repositories[req.RepositoryName]
-	if !exists {
-		return nil, "", &ServiceError{Code: errRepositoryNotFound, Message: msgRepositoryNotExist}
+	rd, err := s.repositoryLocked(req.RepositoryName)
+	if err != nil {
+		return nil, "", err
 	}
 
 	tagStatus, imageStatus, err := describeFilter(req.Filter)
@@ -261,9 +261,7 @@ func (s *Service) DescribeImages(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if req.ImageIDs != nil {
-		if len(req.ImageIDs) == 0 || len(req.ImageIDs) > maxImageIDs {
-			writeError(w, errInvalidParameter, fmt.Sprintf(msgImageIDCount, maxImageIDs), http.StatusBadRequest)
-
+		if !checkImageIDCount(w, req.ImageIDs) {
 			return
 		}
 

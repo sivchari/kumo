@@ -31,10 +31,15 @@ func newECRCmd() *cobra.Command {
 		newECRGetAuthorizationTokenCmd(),
 		newECRGetLifecyclePolicyCmd(),
 		newECRListImagesCmd(),
+		newECRListTagsForResourceCmd(),
 		newECRPutImageCmd(),
 		newECRPutImageTagMutabilityCmd(),
 		newECRPutLifecyclePolicyCmd(),
+		newECRTagResourceCmd(),
+		newECRUntagResourceCmd(),
 	)
+
+	cmd.AddCommand(ECROverrideCommands()...)
 
 	return cmd
 }
@@ -671,6 +676,46 @@ func newECRListImagesCmd() *cobra.Command {
 	return cmd
 }
 
+func newECRListTagsForResourceCmd() *cobra.Command {
+	var resourceArn string
+
+	cmd := &cobra.Command{
+		Use:   "list-tags-for-resource",
+		Short: "ListTagsForResource",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ecr.NewFromConfig(cfg, func(o *ecr.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ecr.ListTagsForResourceInput{}
+
+			if cmd.Flags().Changed("resource-arn") {
+				input.ResourceArn = aws.String(resourceArn)
+			}
+
+			out, err := client.ListTagsForResource(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("list-tags-for-resource failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&resourceArn, "resource-arn", "", "Resource arn")
+
+	return cmd
+}
+
 func newECRPutImageCmd() *cobra.Command {
 	var imageManifest string
 	var repositoryName string
@@ -861,6 +906,96 @@ func newECRPutLifecyclePolicyCmd() *cobra.Command {
 	cmd.Flags().StringVar(&repositoryName, "repository-name", "", "Repository name")
 
 	cmd.Flags().StringVar(&registryId, "registry-id", "", "Registry id")
+
+	return cmd
+}
+
+func newECRTagResourceCmd() *cobra.Command {
+	var resourceArn string
+	var tags []string
+
+	cmd := &cobra.Command{
+		Use:   "tag-resource",
+		Short: "TagResource",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ecr.NewFromConfig(cfg, func(o *ecr.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ecr.TagResourceInput{}
+
+			if cmd.Flags().Changed("resource-arn") {
+				input.ResourceArn = aws.String(resourceArn)
+			}
+
+			for _, raw := range tags {
+				var val types.Tag
+				if err := cligen.SetFieldsFromKV(reflect.ValueOf(&val).Elem(), raw); err != nil {
+					return fmt.Errorf("tag-resource: parse --tags: %w", err)
+				}
+				input.Tags = append(input.Tags, val)
+			}
+
+			_, err = client.TagResource(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("tag-resource failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&resourceArn, "resource-arn", "", "Resource arn")
+
+	cmd.Flags().StringArrayVar(&tags, "tags", nil, "Tags (key=value,key2=value2, repeatable)")
+
+	return cmd
+}
+
+func newECRUntagResourceCmd() *cobra.Command {
+	var resourceArn string
+	var tagKeys []string
+
+	cmd := &cobra.Command{
+		Use:   "untag-resource",
+		Short: "UntagResource",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ecr.NewFromConfig(cfg, func(o *ecr.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ecr.UntagResourceInput{}
+
+			if cmd.Flags().Changed("resource-arn") {
+				input.ResourceArn = aws.String(resourceArn)
+			}
+
+			if len(tagKeys) > 0 {
+				input.TagKeys = tagKeys
+			}
+
+			_, err = client.UntagResource(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("untag-resource failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&resourceArn, "resource-arn", "", "Resource arn")
+
+	cmd.Flags().StringArrayVar(&tagKeys, "tag-keys", nil, "Tag keys")
 
 	return cmd
 }

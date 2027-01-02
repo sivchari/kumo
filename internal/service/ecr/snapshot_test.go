@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"net/http"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -20,6 +22,47 @@ const singleTagSnapshot = `{"repositories":{"repo":{"repository":{"RepositoryNam
 	"sha256:bare":{"ImageDigest":"sha256:bare","ImageID":{"imageDigest":"sha256:bare"},
 		"PushedAt":"2026-01-04T00:00:00Z"}}}}}`
 
+// laxSnapshot is a snapshot of a version that took any name, tag, manifest and
+// lifecycle policy, and stored no setting that the request left out.
+const laxSnapshot = `{"repositories":{"Bad Name!":{"repository":{"RepositoryName":"Bad Name!","RegistryID":"000000000000",
+	"ImageScanningConfiguration":null,"EncryptionConfiguration":null},"lifecyclePolicyText":"policy",
+	"images":{"sha256:aa":{"ImageDigest":"sha256:aa","ImageManifest":"not a manifest","Tags":["bad tag"]},
+		"sha256:bb":{"ImageDigest":"sha256:bb","ImageManifest":"{\"manifests\":[{\"digest\":\"sha256:gone\"}]}"}}}}}`
+
+// What earlier versions stored stays readable and deletable, and answers the
+// default settings.
+func TestMemoryStorage_LaxSnapshot(t *testing.T) {
+	t.Parallel()
+
+	svc := New(loadSnapshot(t, []byte(laxSnapshot)))
+	name := `"repositoryName":"Bad Name!"`
+
+	for request, want := range map[*struct {
+		handler http.HandlerFunc
+		body    string
+	}][]string{
+		{svc.DescribeRepositories, `{"repositoryNames":["Bad Name!"]}`}: {
+			`"imageTagMutability":"MUTABLE"`, `"imageScanningConfiguration":{"scanOnPush":false}`,
+			`"encryptionConfiguration":{"encryptionType":"AES256"}`,
+		},
+		{svc.BatchGetImage, `{` + name + `,"imageIds":[{"imageTag":"bad tag"}]}`}: {`"imageManifest":"not a manifest"`},
+		{svc.GetLifecyclePolicy, `{` + name + `}`}:                                {`"lifecyclePolicyText":"policy"`},
+		{svc.DescribeImages, `{` + name + `}`}:                                    {"sha256:aa", "sha256:bb"},
+	} {
+		got := call(t, request.handler, request.body)
+		for _, part := range want {
+			if !strings.Contains(got, part) {
+				t.Errorf("response = %s, want %s", got, part)
+			}
+		}
+	}
+
+	got := call(t, svc.BatchDeleteImage, `{`+name+`,"imageIds":[{"imageTag":"bad tag"},{"imageDigest":"sha256:bb"}]}`)
+	if strings.Contains(got, "failures") {
+		t.Errorf("delete = %s, want no failures", got)
+	}
+}
+
 // A restart from the data directory keeps everything the API reads back.
 func TestMemoryStorage_Restart(t *testing.T) {
 	t.Parallel()
@@ -30,17 +73,21 @@ func TestMemoryStorage_Restart(t *testing.T) {
 	call(t, before.CreateRepository, `{"repositoryName":"repo","imageTagMutability":"IMMUTABLE_WITH_EXCLUSION",`+
 		`"imageTagMutabilityExclusionFilters":[{"filter":"dev-*","filterType":"WILDCARD"}],`+
 		`"imageScanningConfiguration":{"scanOnPush":true},`+
-		`"encryptionConfiguration":{"encryptionType":"KMS","kmsKey":"key"}}`)
+		`"encryptionConfiguration":{"encryptionType":"KMS","kmsKey":"key"},`+
+		`"tags":[{"Key":"env","Value":"dev"},{"Key":"owner","Value":"a"}]}`)
 
 	for _, tag := range []string{"v1", "v2"} {
 		call(t, before.PutImage,
 			`{"repositoryName":"repo","imageManifest":"{}","imageManifestMediaType":"given","imageTag":"`+tag+`"}`)
 	}
 
-	call(t, before.PutLifecyclePolicy, `{"repositoryName":"repo","lifecyclePolicyText":"policy"}`)
+	call(t, before.PutLifecyclePolicy, policyRequest)
+
+	const arn = `{"resourceArn":"arn:aws:ecr:us-east-1:000000000000:repository/repo"}`
 
 	read := func(svc *Service) []string {
 		return []string{
+			call(t, svc.ListTagsForResource, arn),
 			call(t, svc.DescribeRepositories, `{}`),
 			call(t, svc.DescribeImages, repoRequest),
 			call(t, svc.BatchGetImage, `{"repositoryName":"repo","imageIds":[{"imageTag":"v2"}]}`),

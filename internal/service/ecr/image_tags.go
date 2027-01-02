@@ -102,7 +102,7 @@ func (rd *repositoryData) lookupImage(id ImageIdentifier) (*Image, *ImageFailure
 
 	switch {
 	case img == nil || (id.ImageTag != "" && tagged == nil):
-		return fail(failureImageNotFound, "Image not found")
+		return fail(failureImageNotFound, "Requested image not found")
 	case id.ImageTag != "" && tagged != img:
 		return fail(failureTagMismatch, "Invalid request parameters: given tag does not map to the given digest")
 	}

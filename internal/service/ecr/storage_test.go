@@ -12,20 +12,25 @@ import (
 func TestMemoryStorage_ConcurrentRequests(t *testing.T) {
 	t.Parallel()
 
-	svc := newServiceWithImage(t, `{"repositoryName":"repo","imageManifest":"m","imageTag":"v0"}`)
+	svc := newServiceWithImage(t, `{"repositoryName":"repo","imageManifest":"{\"n\":0}","imageTag":"v0"}`)
 
 	var wg sync.WaitGroup
+
+	const resource = `"resourceArn":"arn:aws:ecr:us-east-1:000000000000:repository/repo"`
 
 	for _, request := range []struct {
 		handler http.HandlerFunc
 		body    string
 	}{
 		// The first and third keep adding a tag to an image and taking it away.
-		{svc.PutImage, `{"repositoryName":"repo","imageManifest":"m","imageTag":"v1"}`},
-		{svc.PutImage, `{"repositoryName":"repo","imageManifest":"n","imageTag":"v2"}`},
+		{svc.PutImage, `{"repositoryName":"repo","imageManifest":"{\"n\":0}","imageTag":"v1"}`},
+		{svc.PutImage, `{"repositoryName":"repo","imageManifest":"{\"n\":1}","imageTag":"v2"}`},
 		{svc.BatchDeleteImage, `{"repositoryName":"repo","imageIds":[{"imageTag":"v1"}]}`},
 		{svc.PutImageTagMutability, `{"repositoryName":"repo","imageTagMutability":"MUTABLE"}`},
-		{svc.PutLifecyclePolicy, `{"repositoryName":"repo","lifecyclePolicyText":"{}"}`},
+		{svc.TagResource, `{` + resource + `,"tags":[{"Key":"env","Value":"dev"}]}`},
+		{svc.UntagResource, `{` + resource + `,"tagKeys":["env"]}`},
+		{svc.ListTagsForResource, `{` + resource + `}`},
+		{svc.PutLifecyclePolicy, policyRequest},
 		{svc.DeleteLifecyclePolicy, repoRequest},
 		{svc.GetLifecyclePolicy, repoRequest},
 		{svc.DescribeRepositories, `{}`},
