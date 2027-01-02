@@ -40,6 +40,32 @@ const (
 	resourceTypeParameter = "Parameter"
 )
 
+// withLegacyFilters adds the older Filters of DescribeParameters to its
+// ParameterFilters: a name matches by prefix, a type or key in full.
+func withLegacyFilters(filters []ParameterFilter, legacy []ParametersFilter) ([]ParameterFilter, error) {
+	for _, f := range legacy {
+		option := optionEquals
+
+		switch f.Key {
+		case filterName:
+			option = optionBeginsWith
+		case filterType, filterKeyID:
+		default:
+			return nil, &ParameterError{Type: ErrInvalidFilterKey, Message: "The following filter key is not valid: " + f.Key}
+		}
+
+		// Unlike a ParameterFilter, one of these has to name its values.
+		if len(f.Values) == 0 {
+			return nil, &ParameterError{Type: ErrInvalidFilterValue, Message: fmt.Sprintf(
+				"A filter takes 1 to %d values of 1 to %d characters: %s", maxFilterValues, maxFilterValueLength, f.Key)}
+		}
+
+		filters = append(filters, ParameterFilter{Key: f.Key, Values: f.Values, Option: option})
+	}
+
+	return filters, nil
+}
+
 // validateFilters checks the filters of DescribeParameters, or of
 // GetParametersByPath when byPath is set, which takes fewer keys.
 func validateFilters(filters []ParameterFilter, byPath bool) error {

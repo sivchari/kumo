@@ -908,6 +908,62 @@ func TestSSM_ParameterLabels(t *testing.T) {
 	golden.New(t, ignored).Assert(t.Name()+"_steps", steps)
 }
 
+// DescribeParameters still takes the older Filters, alone or along with
+// ParameterFilters.
+func TestSSM_DescribeParametersLegacyFilters(t *testing.T) {
+	client := newSSMClient(t)
+	ctx := t.Context()
+	first, second, other := "/zz-legacy/first", "/zz-legacy/second", "/zz-legacyother"
+
+	ssmDelete(t, client, first, second, other)
+
+	for _, in := range []*ssm.PutParameterInput{
+		{Name: aws.String(first), Type: types.ParameterTypeString},
+		{Name: aws.String(second), Type: types.ParameterTypeSecureString, KeyId: aws.String("alias/zz-legacy")},
+		{Name: aws.String(other), Type: types.ParameterTypeString},
+	} {
+		in.Value = aws.String("v")
+
+		if _, err := client.PutParameter(ctx, in); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	filter := func(key types.ParametersFilterKey, values ...string) types.ParametersFilter {
+		return types.ParametersFilter{Key: key, Values: values}
+	}
+	under := filter(types.ParametersFilterKeyName, "/zz-legacy/")
+	listed := map[string]any{}
+
+	for step, in := range map[string]*ssm.DescribeParametersInput{
+		"name_prefix": {Filters: []types.ParametersFilter{under}},
+		"type":        {Filters: []types.ParametersFilter{under, filter(types.ParametersFilterKeyType, "SecureString")}},
+		"key":         {Filters: []types.ParametersFilter{filter(types.ParametersFilterKeyKeyId, "alias/zz-legacy")}},
+		"both_kinds": {
+			Filters:          []types.ParametersFilter{under},
+			ParameterFilters: []types.ParameterStringFilter{ssmFilter("Type", "", "String")},
+		},
+	} {
+		out, err := client.DescribeParameters(ctx, in)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		listed[step] = parameterNames(out.Parameters, func(p types.ParameterMetadata) *string { return p.Name }, out.NextToken)
+	}
+
+	for step, legacy := range map[string]types.ParametersFilter{
+		"unknown_key": filter("Path", "/zz-legacy"),
+		"no_values":   filter(types.ParametersFilterKeyName, []string{}...),
+		"empty_value": filter(types.ParametersFilterKeyName, ""),
+	} {
+		_, err := client.DescribeParameters(ctx, &ssm.DescribeParametersInput{Filters: []types.ParametersFilter{legacy}})
+		listed[step] = apiErrorOf(t, err)
+	}
+
+	golden.New(t).Assert(t.Name()+"_listed", listed)
+}
+
 // Tags go on parameters that exist, and the "aws:" keys are AWS's own.
 func TestSSM_TagsRefused(t *testing.T) {
 	client := newSSMClient(t)
