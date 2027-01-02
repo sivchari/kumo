@@ -133,6 +133,10 @@ func TestIAM_UnsignedRequest(t *testing.T) {
 		t.Errorf("path = %q", got)
 	}
 
+	if got := aws.ToString(group.Group.GroupName); got != name {
+		t.Errorf("name = %q, want %s", got, name)
+	}
+
 	policy := iamOK[*iam.GetPolicyOutput](t)(client.GetPolicy(ctx, &iam.GetPolicyInput{PolicyArn: arn}))
 	if got := aws.ToString(policy.Policy.DefaultVersionId); got != "v2" {
 		t.Errorf("default version = %s, want v2", got)
