@@ -44,9 +44,11 @@ func (s *MemoryStorage) EmailIdentityNames(_ context.Context) []string {
 	return slices.Sorted(maps.Keys(s.EmailIdentities))
 }
 
-// Codes of the errors of RecordEmail, for SES v1 to answer with its own.
+// Codes of the errors of the store, for SES v1 to answer with its own.
 const (
 	CodeNotFound      = errNotFound
+	CodeAlreadyExists = errAlreadyExists
+	CodeBadRequest    = errBadRequest
 	CodeSendingPaused = "SendingPausedException"
 )
 

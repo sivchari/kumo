@@ -95,6 +95,62 @@ type GetIdentityVerificationAttributesRequest struct {
 
 // XML response types for Query protocol.
 
+// xmlResponse is the envelope of the response of an action.
+type xmlResponse struct {
+	XMLName          xml.Name
+	Xmlns            string `xml:"xmlns,attr"`
+	Result           any
+	ResponseMetadata ResponseMetadata `xml:"ResponseMetadata"`
+}
+
+// xmlEmptyResult is a result without fields.
+type xmlEmptyResult struct {
+	XMLName xml.Name
+}
+
+// XMLConfigurationSet names a configuration set.
+type XMLConfigurationSet struct {
+	Name string `xml:"Name"`
+}
+
+// XMLListConfigurationSetsResult is the result of ListConfigurationSets.
+type XMLListConfigurationSetsResult struct {
+	XMLName           xml.Name             `xml:"ListConfigurationSetsResult"`
+	ConfigurationSets XMLConfigurationSets `xml:"ConfigurationSets"`
+	NextToken         string               `xml:"NextToken,omitempty"`
+}
+
+// XMLConfigurationSets is a wrapper for configuration set members.
+type XMLConfigurationSets struct {
+	Member []XMLConfigurationSet `xml:"member"`
+}
+
+// XMLDescribeConfigurationSetResult is the result of DescribeConfigurationSet.
+type XMLDescribeConfigurationSetResult struct {
+	XMLName           xml.Name              `xml:"DescribeConfigurationSetResult"`
+	ConfigurationSet  XMLConfigurationSet   `xml:"ConfigurationSet"`
+	DeliveryOptions   *XMLDeliveryOptions   `xml:"DeliveryOptions,omitempty"`
+	TrackingOptions   *XMLTrackingOptions   `xml:"TrackingOptions,omitempty"`
+	ReputationOptions *XMLReputationOptions `xml:"ReputationOptions,omitempty"`
+}
+
+// XMLDeliveryOptions is the delivery options of a configuration set.
+type XMLDeliveryOptions struct {
+	TLSPolicy string `xml:"TlsPolicy"`
+}
+
+// XMLTrackingOptions is the tracking options of a configuration set.
+type XMLTrackingOptions struct {
+	CustomRedirectDomain string `xml:"CustomRedirectDomain,omitempty"`
+}
+
+// XMLReputationOptions is the reputation options of a configuration set.
+type XMLReputationOptions struct {
+	SendingEnabled           bool   `xml:"SendingEnabled"`
+	ReputationMetricsEnabled bool   `xml:"ReputationMetricsEnabled"`
+	LastFreshStart           string `xml:"LastFreshStart,omitempty"`
+}
+
 // XMLVerifyEmailIdentityResponse is the XML response for VerifyEmailIdentity.
 type XMLVerifyEmailIdentityResponse struct {
 	XMLName                   xml.Name         `xml:"VerifyEmailIdentityResponse"`

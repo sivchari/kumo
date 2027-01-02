@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -21,7 +22,8 @@ const (
 	errAlreadyExists = "AlreadyExistsException"
 	errBadRequest    = "BadRequestException"
 
-	msgEmailTemplateNotExist = "The email template does not exist"
+	msgEmailTemplateNotExist    = "The email template does not exist"
+	msgConfigurationSetNotExist = "The configuration set does not exist"
 
 	msgTemplateNameRequired = "TemplateName is required"
 	msgDestinationRequired  = "Destination is required"
@@ -43,6 +45,7 @@ type Storage interface {
 	GetConfigurationSet(ctx context.Context, name string) (*ConfigurationSet, error)
 	ListConfigurationSets(ctx context.Context, nextToken string, pageSize int32) ([]string, string, error)
 	DeleteConfigurationSet(ctx context.Context, name string) error
+	UpdateConfigurationSet(ctx context.Context, name string, change func(*ConfigurationSet) error) error
 
 	// Email Template operations.
 	CreateEmailTemplate(ctx context.Context, req *CreateEmailTemplateRequest) (*EmailTemplate, error)
@@ -324,34 +327,43 @@ func (s *MemoryStorage) GetConfigurationSet(_ context.Context, name string) (*Co
 
 	configSet, exists := s.ConfigurationSets[name]
 	if !exists {
-		return nil, &IdentityError{
-			Code:    errNotFound,
-			Message: "The configuration set does not exist",
-		}
+		return nil, &IdentityError{Code: errNotFound, Message: msgConfigurationSetNotExist}
 	}
 
 	return configSet.clone(), nil
 }
 
 // ListConfigurationSets lists all configuration sets.
-func (s *MemoryStorage) ListConfigurationSets(_ context.Context, _ string, pageSize int32) ([]string, string, error) {
+func (s *MemoryStorage) ListConfigurationSets(_ context.Context, nextToken string, pageSize int32) ([]string, string, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	if pageSize <= 0 {
-		pageSize = 100
+	names := slices.Collect(maps.Keys(s.ConfigurationSets))
+
+	return Paginate(names, func(name string) string { return name }, nextToken, int(pageSize))
+}
+
+// UpdateConfigurationSet applies change to the set name. The set stays as it
+// was if change returns an error.
+func (s *MemoryStorage) UpdateConfigurationSet(_ context.Context, name string, change func(*ConfigurationSet) error) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	set, exists := s.ConfigurationSets[name]
+	if !exists {
+		return &IdentityError{Code: errNotFound, Message: msgConfigurationSetNotExist}
 	}
 
-	names := make([]string, 0, len(s.ConfigurationSets))
-	for name := range s.ConfigurationSets {
-		names = append(names, name)
+	changed := set.clone()
+	if err := change(changed); err != nil {
+		return err
 	}
 
-	if len(names) > int(pageSize) {
-		names = names[:pageSize]
-	}
+	s.ConfigurationSets[name] = changed
 
-	return names, "", nil
+	s.saveLocked()
+
+	return nil
 }
 
 // DeleteConfigurationSet deletes a configuration set.
@@ -360,10 +372,7 @@ func (s *MemoryStorage) DeleteConfigurationSet(_ context.Context, name string) e
 	defer s.mu.Unlock()
 
 	if _, exists := s.ConfigurationSets[name]; !exists {
-		return &IdentityError{
-			Code:    errNotFound,
-			Message: "The configuration set does not exist",
-		}
+		return &IdentityError{Code: errNotFound, Message: msgConfigurationSetNotExist}
 	}
 
 	delete(s.ConfigurationSets, name)

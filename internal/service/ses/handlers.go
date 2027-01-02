@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"encoding/xml"
 	"errors"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -283,13 +284,31 @@ func (s *Service) GetMailbox(w http.ResponseWriter, r *http.Request) {
 
 // actionHandlers returns a map of action names to handler functions.
 func (s *Service) actionHandlers() map[string]func(http.ResponseWriter, *http.Request) {
-	return map[string]func(http.ResponseWriter, *http.Request){
+	handlers := map[string]func(http.ResponseWriter, *http.Request){
 		"VerifyEmailIdentity":               s.VerifyEmailIdentity,
 		"SendEmail":                         s.SendEmail,
 		"SendRawEmail":                      s.SendRawEmail,
 		"ListIdentities":                    s.ListIdentities,
 		"DeleteIdentity":                    s.DeleteIdentity,
 		"GetIdentityVerificationAttributes": s.GetIdentityVerificationAttributes,
+	}
+	maps.Copy(handlers, s.configurationSetHandlers())
+
+	return handlers
+}
+
+func (s *Service) configurationSetHandlers() map[string]func(http.ResponseWriter, *http.Request) {
+	return map[string]func(http.ResponseWriter, *http.Request){
+		"CreateConfigurationSet":                         s.CreateConfigurationSet,
+		"DeleteConfigurationSet":                         s.DeleteConfigurationSet,
+		"ListConfigurationSets":                          s.ListConfigurationSets,
+		"DescribeConfigurationSet":                       s.DescribeConfigurationSet,
+		"PutConfigurationSetDeliveryOptions":             s.PutConfigurationSetDeliveryOptions,
+		"UpdateConfigurationSetSendingEnabled":           s.UpdateConfigurationSetSendingEnabled,
+		"UpdateConfigurationSetReputationMetricsEnabled": s.UpdateConfigurationSetReputationMetricsEnabled,
+		"CreateConfigurationSetTrackingOptions":          s.CreateConfigurationSetTrackingOptions,
+		"UpdateConfigurationSetTrackingOptions":          s.UpdateConfigurationSetTrackingOptions,
+		"DeleteConfigurationSetTrackingOptions":          s.DeleteConfigurationSetTrackingOptions,
 	}
 }
 

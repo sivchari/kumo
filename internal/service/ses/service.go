@@ -3,6 +3,8 @@ package ses
 import (
 	"fmt"
 	"io"
+	"maps"
+	"slices"
 
 	"github.com/sivchari/kumo/internal/service"
 	"github.com/sivchari/kumo/internal/service/sesv2"
@@ -48,14 +50,7 @@ func (s *Service) TargetPrefix() string {
 
 // Actions returns the list of action names this service handles.
 func (s *Service) Actions() []string {
-	return []string{
-		"VerifyEmailIdentity",
-		"SendEmail",
-		"SendRawEmail",
-		"ListIdentities",
-		"DeleteIdentity",
-		"GetIdentityVerificationAttributes",
-	}
+	return slices.Sorted(maps.Keys(s.actionHandlers()))
 }
 
 // ServiceIdentifier returns the SDK service identifier for User-Agent disambiguation.
