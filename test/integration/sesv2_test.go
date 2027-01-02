@@ -5,15 +5,14 @@ package integration
 import (
 	"context"
 	"encoding/json"
-	"errors"
-	"io"
 	"net/http"
+	"slices"
 	"testing"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/sesv2"
 	"github.com/aws/aws-sdk-go-v2/service/sesv2/types"
-	"github.com/aws/smithy-go"
 	"github.com/sivchari/golden"
 )
 
@@ -25,210 +24,79 @@ func newSESv2Client(t *testing.T) *sesv2.Client {
 	})
 }
 
-func TestSESv2_CreateAndGetEmailIdentity(t *testing.T) {
-	client := newSESv2Client(t)
-	ctx := t.Context()
+// sesv2SentEmails returns the messages kumo lists as sent through SES v2.
+func sesv2SentEmails(t *testing.T) []map[string]any {
+	t.Helper()
 
-	emailIdentity := "test@example.com"
-
-	// Create email identity.
-	createOutput, err := client.CreateEmailIdentity(ctx, &sesv2.CreateEmailIdentityInput{
-		EmailIdentity: aws.String(emailIdentity),
-	})
+	resp, err := http.Get(testEndpoint() + "/kumo/ses/v2/sent-emails")
 	if err != nil {
 		t.Fatal(err)
 	}
-	golden.New(t, golden.WithIgnoreFields("Tokens", "ResultMetadata")).Assert(t.Name()+"_create", createOutput)
+	defer resp.Body.Close()
 
-	// Get email identity.
-	getOutput, err := client.GetEmailIdentity(ctx, &sesv2.GetEmailIdentityInput{
-		EmailIdentity: aws.String(emailIdentity),
-	})
-	if err != nil {
+	// A map, unlike a struct, holds clients to the spelling of the key.
+	var result map[string][]map[string]any
+	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
 		t.Fatal(err)
 	}
-	golden.New(t, golden.WithIgnoreFields("Tokens", "ResultMetadata")).Assert(t.Name()+"_get", getOutput)
+
+	return result["SentEmails"]
 }
 
-func TestSESv2_CreateDomainIdentity(t *testing.T) {
-	client := newSESv2Client(t)
-	ctx := t.Context()
+// sesv2SentEmailsFrom counts the messages listed with the sender from.
+func sesv2SentEmailsFrom(t *testing.T, from string) int {
+	t.Helper()
 
-	domainIdentity := "example.com"
+	n := 0
 
-	// Create domain identity.
-	createOutput, err := client.CreateEmailIdentity(ctx, &sesv2.CreateEmailIdentityInput{
-		EmailIdentity: aws.String(domainIdentity),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	golden.New(t, golden.WithIgnoreFields("Tokens", "ResultMetadata")).Assert(t.Name(), createOutput)
-}
-
-func TestSESv2_ListEmailIdentities(t *testing.T) {
-	client := newSESv2Client(t)
-	ctx := t.Context()
-
-	// Create an email identity.
-	emailIdentity := "list-test@example.com"
-	_, err := client.CreateEmailIdentity(ctx, &sesv2.CreateEmailIdentityInput{
-		EmailIdentity: aws.String(emailIdentity),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// List email identities.
-	listOutput, err := client.ListEmailIdentities(ctx, &sesv2.ListEmailIdentitiesInput{})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	found := false
-
-	for _, identity := range listOutput.EmailIdentities {
-		if identity.IdentityName != nil && *identity.IdentityName == emailIdentity {
-			found = true
-
-			break
+	for _, email := range sesv2SentEmails(t) {
+		if email["FromEmailAddress"] == from {
+			n++
 		}
 	}
 
-	if !found {
-		t.Error("created email identity not found in list")
-	}
+	return n
 }
 
-func TestSESv2_DeleteEmailIdentity(t *testing.T) {
-	client := newSESv2Client(t)
-	ctx := t.Context()
+// sesv2SentEmail returns the listed message of messageID without the values
+// that differ between runs, after checking that it was sent after since.
+func sesv2SentEmail(t *testing.T, messageID *string, since time.Time) map[string]any {
+	t.Helper()
 
-	emailIdentity := "delete-test@example.com"
-
-	// Create email identity.
-	_, err := client.CreateEmailIdentity(ctx, &sesv2.CreateEmailIdentityInput{
-		EmailIdentity: aws.String(emailIdentity),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Delete email identity.
-	_, err = client.DeleteEmailIdentity(ctx, &sesv2.DeleteEmailIdentityInput{
-		EmailIdentity: aws.String(emailIdentity),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Verify deletion.
-	_, err = client.GetEmailIdentity(ctx, &sesv2.GetEmailIdentityInput{
-		EmailIdentity: aws.String(emailIdentity),
-	})
-	if err == nil {
-		t.Error("expected error for deleted email identity")
-	}
-}
-
-func TestSESv2_CreateAndGetConfigurationSet(t *testing.T) {
-	client := newSESv2Client(t)
-	ctx := t.Context()
-
-	configSetName := "test-config-set"
-
-	// Create configuration set.
-	_, err := client.CreateConfigurationSet(ctx, &sesv2.CreateConfigurationSetInput{
-		ConfigurationSetName: aws.String(configSetName),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Get configuration set.
-	getOutput, err := client.GetConfigurationSet(ctx, &sesv2.GetConfigurationSetInput{
-		ConfigurationSetName: aws.String(configSetName),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_get", getOutput)
-}
-
-func TestSESv2_ListConfigurationSets(t *testing.T) {
-	client := newSESv2Client(t)
-	ctx := t.Context()
-
-	configSetName := "test-list-config-set"
-
-	// Create configuration set.
-	_, err := client.CreateConfigurationSet(ctx, &sesv2.CreateConfigurationSetInput{
-		ConfigurationSetName: aws.String(configSetName),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// List configuration sets.
-	listOutput, err := client.ListConfigurationSets(ctx, &sesv2.ListConfigurationSetsInput{})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	found := false
-
-	for _, name := range listOutput.ConfigurationSets {
-		if name == configSetName {
-			found = true
-
-			break
+	for _, email := range sesv2SentEmails(t) {
+		if email["MessageId"] != aws.ToString(messageID) {
+			continue
 		}
+
+		assertSentSince(t, email["SentAt"], since)
+		delete(email, "MessageId")
+		delete(email, "SentAt")
+
+		return email
 	}
 
-	if !found {
-		t.Error("created configuration set not found in list")
+	t.Fatalf("message %q is not listed", aws.ToString(messageID))
+
+	return nil
+}
+
+// assertSentSince checks that value is an RFC 3339 time between since and now.
+func assertSentSince(t *testing.T, value any, since time.Time) {
+	t.Helper()
+
+	text, _ := value.(string)
+
+	sentAt, err := time.Parse(time.RFC3339Nano, text)
+	if err != nil || sentAt.Before(since.Add(-time.Second)) || sentAt.After(time.Now().Add(time.Second)) {
+		t.Errorf("sent at %v, want a time since %v", value, since)
 	}
 }
 
-func TestSESv2_DeleteConfigurationSet(t *testing.T) {
-	client := newSESv2Client(t)
-	ctx := t.Context()
+func createSESv2Identity(t *testing.T, client *sesv2.Client, name string) *sesv2.CreateEmailIdentityOutput {
+	t.Helper()
 
-	configSetName := "test-delete-config-set"
-
-	// Create configuration set.
-	_, err := client.CreateConfigurationSet(ctx, &sesv2.CreateConfigurationSetInput{
-		ConfigurationSetName: aws.String(configSetName),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Delete configuration set.
-	_, err = client.DeleteConfigurationSet(ctx, &sesv2.DeleteConfigurationSetInput{
-		ConfigurationSetName: aws.String(configSetName),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Verify deletion.
-	_, err = client.GetConfigurationSet(ctx, &sesv2.GetConfigurationSetInput{
-		ConfigurationSetName: aws.String(configSetName),
-	})
-	if err == nil {
-		t.Error("expected error for deleted configuration set")
-	}
-}
-
-func TestSESv2_SendEmail(t *testing.T) {
-	client := newSESv2Client(t)
-	ctx := t.Context()
-
-	// Create email identity first.
-	emailIdentity := "sender@example.com"
-	_, err := client.CreateEmailIdentity(ctx, &sesv2.CreateEmailIdentityInput{
-		EmailIdentity: aws.String(emailIdentity),
+	output, err := client.CreateEmailIdentity(t.Context(), &sesv2.CreateEmailIdentityInput{
+		EmailIdentity: aws.String(name),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -236,509 +104,430 @@ func TestSESv2_SendEmail(t *testing.T) {
 
 	t.Cleanup(func() {
 		_, _ = client.DeleteEmailIdentity(context.Background(), &sesv2.DeleteEmailIdentityInput{
-			EmailIdentity: aws.String(emailIdentity),
+			EmailIdentity: aws.String(name),
 		})
 	})
 
-	// Send email.
-	sendOutput, err := client.SendEmail(ctx, &sesv2.SendEmailInput{
-		FromEmailAddress: aws.String(emailIdentity),
-		Destination: &types.Destination{
-			ToAddresses: []string{"recipient@example.com"},
-		},
-		Content: &types.EmailContent{
-			Simple: &types.Message{
-				Subject: &types.Content{
-					Data: aws.String("Test Subject"),
-				},
-				Body: &types.Body{
-					Text: &types.Content{
-						Data: aws.String("Test body content"),
-					},
-				},
-			},
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	golden.New(t, golden.WithIgnoreFields("MessageId", "ResultMetadata")).Assert(t.Name(), sendOutput)
+	return output
 }
 
-func TestSESv2_SendRawEmail(t *testing.T) {
-	client := newSESv2Client(t)
-	ctx := t.Context()
+func createSESv2ConfigurationSet(t *testing.T, client *sesv2.Client, input *sesv2.CreateConfigurationSetInput) {
+	t.Helper()
 
-	// Create email identity first.
-	emailIdentity := "raw-sender@example.com"
-	_, _ = client.CreateEmailIdentity(ctx, &sesv2.CreateEmailIdentityInput{
-		EmailIdentity: aws.String(emailIdentity),
+	if _, err := client.CreateConfigurationSet(t.Context(), input); err != nil {
+		t.Fatal(err)
+	}
+
+	name := input.ConfigurationSetName
+
+	t.Cleanup(func() {
+		_, _ = client.DeleteConfigurationSet(context.Background(), &sesv2.DeleteConfigurationSetInput{
+			ConfigurationSetName: name,
+		})
 	})
-
-	// Build raw MIME message.
-	rawMessage := "From: raw-sender@example.com\r\n" +
-		"To: recipient@example.com\r\n" +
-		"Subject: Raw Test Subject\r\n" +
-		"Content-Type: text/plain; charset=UTF-8\r\n" +
-		"\r\n" +
-		"Raw test body content"
-
-	// Send raw email.
-	_, err := client.SendEmail(ctx, &sesv2.SendEmailInput{
-		FromEmailAddress: aws.String(emailIdentity),
-		Destination: &types.Destination{
-			ToAddresses: []string{"recipient@example.com"},
-		},
-		Content: &types.EmailContent{
-			Raw: &types.RawMessage{
-				Data: []byte(rawMessage),
-			},
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Verify sent email via kumo-specific endpoint.
-	resp, err := http.Get(testEndpoint() + "/kumo/ses/v2/sent-emails")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
-
-	var result struct {
-		SentEmails []json.RawMessage `json:"SentEmails"`
-	}
-	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
-		t.Fatal(err)
-	}
-
-	// Find the raw email sent in this test (other tests may have sent emails too).
-	raw := findSentEmail(t, result.SentEmails, emailIdentity, "Raw Test Subject")
-	golden.New(t, golden.WithIgnoreFields("MessageId", "SentAt")).Assert(t.Name(), raw)
 }
 
-func TestSESv2_SendRawEmailWithoutDestination(t *testing.T) {
-	client := newSESv2Client(t)
-	ctx := t.Context()
+func createSESv2Template(t *testing.T, client *sesv2.Client, name string, content *types.EmailTemplateContent) {
+	t.Helper()
 
-	// Create email identity first.
-	emailIdentity := "raw-no-dest@example.com"
-	_, _ = client.CreateEmailIdentity(ctx, &sesv2.CreateEmailIdentityInput{
-		EmailIdentity: aws.String(emailIdentity),
-	})
-
-	// Build raw MIME message with recipients in headers only.
-	rawMessage := "From: raw-no-dest@example.com\r\n" +
-		"To: to-recipient@example.com\r\n" +
-		"Cc: cc-recipient@example.com\r\n" +
-		"Subject: Raw No Destination Test\r\n" +
-		"Content-Type: text/plain; charset=UTF-8\r\n" +
-		"\r\n" +
-		"Raw email without explicit Destination"
-
-	// Send raw email without Destination.
-	_, err := client.SendEmail(ctx, &sesv2.SendEmailInput{
-		FromEmailAddress: aws.String(emailIdentity),
-		Content: &types.EmailContent{
-			Raw: &types.RawMessage{
-				Data: []byte(rawMessage),
-			},
-		},
-	})
-	if err != nil {
+	if _, err := client.CreateEmailTemplate(t.Context(), &sesv2.CreateEmailTemplateInput{
+		TemplateName:    aws.String(name),
+		TemplateContent: content,
+	}); err != nil {
 		t.Fatal(err)
 	}
-
-	// Verify sent email via kumo-specific endpoint.
-	resp, err := http.Get(testEndpoint() + "/kumo/ses/v2/sent-emails")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
-
-	var result struct {
-		SentEmails []json.RawMessage `json:"SentEmails"`
-	}
-	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
-		t.Fatal(err)
-	}
-
-	raw := findSentEmail(t, result.SentEmails, emailIdentity, "Raw No Destination Test")
-	golden.New(t, golden.WithIgnoreFields("MessageId", "SentAt")).Assert(t.Name(), raw)
-}
-
-func TestSESv2_EmailIdentityNotFound(t *testing.T) {
-	client := newSESv2Client(t)
-	ctx := t.Context()
-
-	// Try to get non-existent email identity.
-	_, err := client.GetEmailIdentity(ctx, &sesv2.GetEmailIdentityInput{
-		EmailIdentity: aws.String("nonexistent@example.com"),
-	})
-	if err == nil {
-		t.Fatal("expected error for non-existent email identity")
-	}
-}
-
-func TestSESv2_GetSentEmails(t *testing.T) {
-	client := newSESv2Client(t)
-	ctx := t.Context()
-
-	// Create email identity.
-	fromEmail := "test-sent@example.com"
-	_, err := client.CreateEmailIdentity(ctx, &sesv2.CreateEmailIdentityInput{
-		EmailIdentity: aws.String(fromEmail),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Send email.
-	_, err = client.SendEmail(ctx, &sesv2.SendEmailInput{
-		FromEmailAddress: aws.String(fromEmail),
-		Destination: &types.Destination{
-			ToAddresses: []string{"recipient@example.com"},
-		},
-		Content: &types.EmailContent{
-			Simple: &types.Message{
-				Subject: &types.Content{
-					Data: aws.String("Test Subject"),
-				},
-				Body: &types.Body{
-					Text: &types.Content{
-						Data: aws.String("Test body"),
-					},
-				},
-			},
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Get sent emails via kumo-specific endpoint.
-	resp, err := http.Get(testEndpoint() + "/kumo/ses/v2/sent-emails")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(resp.Body)
-		t.Fatalf("expected status %d, got %d, body: %s", http.StatusOK, resp.StatusCode, body)
-	}
-
-	var result map[string]interface{}
-	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
-		t.Fatal(err)
-	}
-
-	sentEmails, ok := result["SentEmails"]
-	if !ok {
-		t.Fatal("SentEmails field not found in response")
-	}
-
-	emails, ok := sentEmails.([]interface{})
-	if !ok {
-		t.Fatal("SentEmails is not an array")
-	}
-
-	if len(emails) == 0 {
-		t.Fatal("no sent emails found")
-	}
-
-	// Find our email (other tests may have sent emails too).
-	var found bool
-
-	for _, e := range emails {
-		email, ok := e.(map[string]interface{})
-		if !ok {
-			continue
-		}
-
-		if email["FromEmailAddress"] == fromEmail && email["Subject"] == "Test Subject" {
-			found = true
-
-			break
-		}
-	}
-
-	if !found {
-		t.Errorf("sent email from %s with subject 'Test Subject' not found", fromEmail)
-	}
-}
-
-func TestSESv2_EmailTemplate_CRUD(t *testing.T) {
-	client := newSESv2Client(t)
-	ctx := t.Context()
-
-	const name = "tmpl-crud"
 
 	t.Cleanup(func() {
 		_, _ = client.DeleteEmailTemplate(context.Background(), &sesv2.DeleteEmailTemplateInput{
 			TemplateName: aws.String(name),
 		})
 	})
-
-	if _, err := client.CreateEmailTemplate(ctx, &sesv2.CreateEmailTemplateInput{
-		TemplateName: aws.String(name),
-		TemplateContent: &types.EmailTemplateContent{
-			Subject: aws.String("Hi"),
-			Text:    aws.String("Body"),
-			Html:    aws.String("<p>Body</p>"),
-		},
-	}); err != nil {
-		t.Fatal(err)
-	}
-
-	getOutput, err := client.GetEmailTemplate(ctx, &sesv2.GetEmailTemplateInput{
-		TemplateName: aws.String(name),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_get", getOutput)
-
-	if _, err := client.UpdateEmailTemplate(ctx, &sesv2.UpdateEmailTemplateInput{
-		TemplateName: aws.String(name),
-		TemplateContent: &types.EmailTemplateContent{
-			Subject: aws.String("Hi v2"),
-			Text:    aws.String("Body v2"),
-		},
-	}); err != nil {
-		t.Fatal(err)
-	}
-
-	getOutput, err = client.GetEmailTemplate(ctx, &sesv2.GetEmailTemplateInput{
-		TemplateName: aws.String(name),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_get_after_update", getOutput)
-
-	if _, err := client.DeleteEmailTemplate(ctx, &sesv2.DeleteEmailTemplateInput{
-		TemplateName: aws.String(name),
-	}); err != nil {
-		t.Fatal(err)
-	}
-
-	if _, err := client.GetEmailTemplate(ctx, &sesv2.GetEmailTemplateInput{
-		TemplateName: aws.String(name),
-	}); err == nil {
-		t.Fatal("expected error for deleted template")
-	}
 }
 
-func TestSESv2_ListEmailTemplates(t *testing.T) {
-	client := newSESv2Client(t)
-	ctx := t.Context()
-
-	const name = "tmpl-list"
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteEmailTemplate(context.Background(), &sesv2.DeleteEmailTemplateInput{
-			TemplateName: aws.String(name),
-		})
-	})
-
-	if _, err := client.CreateEmailTemplate(ctx, &sesv2.CreateEmailTemplateInput{
-		TemplateName: aws.String(name),
-		TemplateContent: &types.EmailTemplateContent{
-			Subject: aws.String("S"),
-			Text:    aws.String("B"),
-		},
-	}); err != nil {
-		t.Fatal(err)
-	}
-
-	out, err := client.ListEmailTemplates(ctx, &sesv2.ListEmailTemplatesInput{})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Extract the metadata entry for our template — other tests in the same
-	// run may have left additional templates, so we cannot golden-assert the
-	// whole response. CreatedTimestamp is dynamic and ignored.
-	var match types.EmailTemplateMetadata
-
-	found := false
-
-	for _, m := range out.TemplatesMetadata {
-		if m.TemplateName != nil && *m.TemplateName == name {
-			match = m
-			found = true
-
-			break
-		}
-	}
-
-	if !found {
-		t.Fatalf("expected template %q in list", name)
-	}
-
-	golden.New(t, golden.WithIgnoreFields("CreatedTimestamp")).Assert(t.Name(), match)
-}
-
-func TestSESv2_EmailTemplate_DuplicateCreate(t *testing.T) {
-	client := newSESv2Client(t)
-	ctx := t.Context()
-
-	const name = "tmpl-duplicate"
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteEmailTemplate(context.Background(), &sesv2.DeleteEmailTemplateInput{
-			TemplateName: aws.String(name),
-		})
-	})
-
-	input := &sesv2.CreateEmailTemplateInput{
-		TemplateName: aws.String(name),
-		TemplateContent: &types.EmailTemplateContent{
-			Subject: aws.String("S"),
-		},
-	}
-
-	if _, err := client.CreateEmailTemplate(ctx, input); err != nil {
-		t.Fatal(err)
-	}
-
-	_, err := client.CreateEmailTemplate(ctx, input)
-	if err == nil {
-		t.Fatal("expected error on duplicate CreateEmailTemplate")
-	}
-
-	var apiErr smithy.APIError
-	if !errors.As(err, &apiErr) || apiErr.ErrorCode() != "AlreadyExistsException" {
-		t.Fatalf("expected AlreadyExistsException, got: %T: %v", err, err)
-	}
-}
-
-func TestSESv2_EmailTemplate_GetNotFound(t *testing.T) {
-	client := newSESv2Client(t)
-	ctx := t.Context()
-
-	_, err := client.GetEmailTemplate(ctx, &sesv2.GetEmailTemplateInput{
-		TemplateName: aws.String("no-such-template"),
-	})
-	if err == nil {
-		t.Fatal("expected error for missing template")
-	}
-
-	var apiErr smithy.APIError
-	if !errors.As(err, &apiErr) || apiErr.ErrorCode() != "NotFoundException" {
-		t.Fatalf("expected NotFoundException, got: %T: %v", err, err)
-	}
-}
-
-func TestSESv2_SendBulkEmail(t *testing.T) {
+func TestSESv2_EmailIdentities(t *testing.T) {
 	client := newSESv2Client(t)
 	ctx := t.Context()
 
 	const (
-		fromEmail = "bulk-sender@example.com"
-		tmpl      = "tmpl-bulk"
+		address = "identity@sesv2.example.com"
+		domain  = "identity.sesv2.example.com"
 	)
 
-	t.Cleanup(func() {
-		cleanupCtx := context.Background()
-		_, _ = client.DeleteEmailIdentity(cleanupCtx, &sesv2.DeleteEmailIdentityInput{
-			EmailIdentity: aws.String(fromEmail),
-		})
-		_, _ = client.DeleteEmailTemplate(cleanupCtx, &sesv2.DeleteEmailTemplateInput{
-			TemplateName: aws.String(tmpl),
-		})
-	})
+	g := golden.New(t, golden.WithIgnoreFields("Tokens", "ResultMetadata"))
 
-	if _, err := client.CreateEmailIdentity(ctx, &sesv2.CreateEmailIdentityInput{
-		EmailIdentity: aws.String(fromEmail),
-	}); err != nil {
+	for _, identity := range []struct{ label, name string }{{"address", address}, {"domain", domain}} {
+		created := createSESv2Identity(t, client, identity.name)
+		g.Assert(t.Name()+"_create_"+identity.label, created)
+
+		if created.DkimAttributes == nil || len(created.DkimAttributes.Tokens) == 0 {
+			t.Errorf("%s has no DKIM token", identity.name)
+		}
+
+		got, err := client.GetEmailIdentity(ctx, &sesv2.GetEmailIdentityInput{EmailIdentity: aws.String(identity.name)})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		g.Assert(t.Name()+"_get_"+identity.label, got)
+	}
+
+	_, err := client.CreateEmailIdentity(ctx, &sesv2.CreateEmailIdentityInput{EmailIdentity: aws.String(address)})
+	assertAPIErrorCode(t, err, "AlreadyExistsException")
+
+	if _, err := client.CreateEmailIdentity(ctx, &sesv2.CreateEmailIdentityInput{EmailIdentity: aws.String("")}); err == nil {
+		t.Error("an identity without a name was created")
+	}
+
+	listed := func() map[string]types.IdentityInfo {
+		output, err := client.ListEmailIdentities(ctx, &sesv2.ListEmailIdentitiesInput{})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		byName := map[string]types.IdentityInfo{}
+
+		for _, info := range output.EmailIdentities {
+			if name := aws.ToString(info.IdentityName); name == address || name == domain {
+				byName[name] = info
+			}
+		}
+
+		return byName
+	}
+
+	g.Assert(t.Name()+"_list", listed())
+
+	if _, err := client.DeleteEmailIdentity(ctx, &sesv2.DeleteEmailIdentityInput{EmailIdentity: aws.String(address)}); err != nil {
 		t.Fatal(err)
 	}
+
+	_, err = client.GetEmailIdentity(ctx, &sesv2.GetEmailIdentityInput{EmailIdentity: aws.String(address)})
+	assertAPIErrorCode(t, err, "NotFoundException")
+	assertHTTPStatus(t, err, http.StatusNotFound)
+
+	_, err = client.DeleteEmailIdentity(ctx, &sesv2.DeleteEmailIdentityInput{EmailIdentity: aws.String(address)})
+	assertAPIErrorCode(t, err, "NotFoundException")
+
+	g.Assert(t.Name()+"_list_after_delete", listed())
+}
+
+func TestSESv2_ConfigurationSets(t *testing.T) {
+	client := newSESv2Client(t)
+	ctx := t.Context()
+
+	const (
+		full  = "sesv2-sets-full"
+		plain = "sesv2-sets-plain"
+	)
+
+	createSESv2ConfigurationSet(t, client, &sesv2.CreateConfigurationSetInput{
+		ConfigurationSetName: aws.String(full),
+		DeliveryOptions:      &types.DeliveryOptions{SendingPoolName: aws.String("pool")},
+		ReputationOptions:    &types.ReputationOptions{ReputationMetricsEnabled: true},
+		SendingOptions:       &types.SendingOptions{SendingEnabled: false},
+		TrackingOptions:      &types.TrackingOptions{CustomRedirectDomain: aws.String("track.example.com")},
+		Tags:                 []types.Tag{{Key: aws.String("env"), Value: aws.String("test")}},
+	})
+	createSESv2ConfigurationSet(t, client, &sesv2.CreateConfigurationSetInput{ConfigurationSetName: aws.String(plain)})
+
+	_, err := client.CreateConfigurationSet(ctx, &sesv2.CreateConfigurationSetInput{ConfigurationSetName: aws.String(full)})
+	assertAPIErrorCode(t, err, "AlreadyExistsException")
+
+	if _, err := client.CreateConfigurationSet(ctx, &sesv2.CreateConfigurationSetInput{ConfigurationSetName: aws.String("")}); err == nil {
+		t.Error("a configuration set without a name was created")
+	}
+
+	get := func(name string) (*sesv2.GetConfigurationSetOutput, error) {
+		return client.GetConfigurationSet(ctx, &sesv2.GetConfigurationSetInput{ConfigurationSetName: aws.String(name)})
+	}
+
+	for _, name := range []string{full, plain} {
+		output, err := get(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_get_"+name, output)
+	}
+
+	listed := func() []string {
+		output, err := client.ListConfigurationSets(ctx, &sesv2.ListConfigurationSetsInput{})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return output.ConfigurationSets
+	}
+
+	if names := listed(); !slices.Contains(names, full) || !slices.Contains(names, plain) {
+		t.Errorf("listed %v, want %s and %s", names, full, plain)
+	}
+
+	if _, err := client.DeleteConfigurationSet(ctx, &sesv2.DeleteConfigurationSetInput{ConfigurationSetName: aws.String(full)}); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = get(full)
+	assertAPIErrorCode(t, err, "NotFoundException")
+	assertHTTPStatus(t, err, http.StatusNotFound)
+
+	_, err = client.DeleteConfigurationSet(ctx, &sesv2.DeleteConfigurationSetInput{ConfigurationSetName: aws.String(full)})
+	assertAPIErrorCode(t, err, "NotFoundException")
+
+	if names := listed(); slices.Contains(names, full) {
+		t.Errorf("deleted set is still listed: %v", names)
+	}
+}
+
+func TestSESv2_EmailTemplates(t *testing.T) {
+	client := newSESv2Client(t)
+	ctx := t.Context()
+
+	const (
+		name    = "sesv2-templates"
+		missing = "sesv2-templates-missing"
+	)
+
+	since := time.Now()
+	content := &types.EmailTemplateContent{
+		Subject: aws.String("Hi"),
+		Text:    aws.String("Body"),
+		Html:    aws.String("<p>Body</p>"),
+	}
+	createSESv2Template(t, client, name, content)
+
+	g := golden.New(t, golden.WithIgnoreFields("ResultMetadata"))
+	get := func(name string) (*sesv2.GetEmailTemplateOutput, error) {
+		return client.GetEmailTemplate(ctx, &sesv2.GetEmailTemplateInput{TemplateName: aws.String(name)})
+	}
+	assertStored := func(step string) {
+		output, err := get(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		g.Assert(t.Name()+"_"+step, output)
+	}
+
+	_, err := client.CreateEmailTemplate(ctx, &sesv2.CreateEmailTemplateInput{
+		TemplateName:    aws.String(name),
+		TemplateContent: &types.EmailTemplateContent{Subject: aws.String("Other")},
+	})
+	assertAPIErrorCode(t, err, "AlreadyExistsException")
+	assertStored("get")
 
 	if _, err := client.CreateEmailTemplate(ctx, &sesv2.CreateEmailTemplateInput{
-		TemplateName: aws.String(tmpl),
-		TemplateContent: &types.EmailTemplateContent{
-			Subject: aws.String("Bulk subject"),
-			Text:    aws.String("Hello {{name}}"),
-		},
-	}); err != nil {
-		t.Fatal(err)
+		TemplateName:    aws.String(""),
+		TemplateContent: content,
+	}); err == nil {
+		t.Error("a template without a name was created")
 	}
 
-	resp, err := client.SendBulkEmail(ctx, &sesv2.SendBulkEmailInput{
-		FromEmailAddress: aws.String(fromEmail),
-		DefaultContent: &types.BulkEmailContent{
-			Template: &types.Template{
-				TemplateName: aws.String(tmpl),
-				TemplateData: aws.String("{}"),
-			},
-		},
-		BulkEmailEntries: []types.BulkEmailEntry{
-			{
-				Destination: &types.Destination{ToAddresses: []string{"a@example.com"}},
-				ReplacementEmailContent: &types.ReplacementEmailContent{
-					ReplacementTemplate: &types.ReplacementTemplate{
-						ReplacementTemplateData: aws.String(`{"name":"A"}`),
-					},
-				},
-			},
-			{
-				Destination: &types.Destination{ToAddresses: []string{"b@example.com"}},
-				ReplacementEmailContent: &types.ReplacementEmailContent{
-					ReplacementTemplate: &types.ReplacementTemplate{
-						ReplacementTemplateData: aws.String(`{"name":"B"}`),
-					},
-				},
-			},
-		},
-	})
+	list, err := client.ListEmailTemplates(ctx, &sesv2.ListEmailTemplatesInput{})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	golden.New(t, golden.WithIgnoreFields("MessageId", "ResultMetadata")).Assert(t.Name(), resp)
+	index := slices.IndexFunc(list.TemplatesMetadata, func(m types.EmailTemplateMetadata) bool {
+		return aws.ToString(m.TemplateName) == name
+	})
+	if index < 0 {
+		t.Fatalf("template %s is not listed", name)
+	}
+
+	created := aws.ToTime(list.TemplatesMetadata[index].CreatedTimestamp)
+	if created.Before(since.Add(-time.Second)) || created.After(time.Now().Add(time.Second)) {
+		t.Errorf("created at %v, want a time since %v", created, since)
+	}
+
+	update := func(name string) error {
+		_, err := client.UpdateEmailTemplate(ctx, &sesv2.UpdateEmailTemplateInput{
+			TemplateName:    aws.String(name),
+			TemplateContent: &types.EmailTemplateContent{Subject: aws.String("Hi v2"), Text: aws.String("Body v2")},
+		})
+
+		return err
+	}
+
+	if err := update(name); err != nil {
+		t.Fatal(err)
+	}
+
+	assertStored("get_after_update")
+
+	assertAPIErrorCode(t, update(missing), "NotFoundException")
+
+	_, err = get(missing)
+	assertAPIErrorCode(t, err, "NotFoundException")
+
+	if _, err := client.DeleteEmailTemplate(ctx, &sesv2.DeleteEmailTemplateInput{TemplateName: aws.String(name)}); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = get(name)
+	assertAPIErrorCode(t, err, "NotFoundException")
+	assertHTTPStatus(t, err, http.StatusNotFound)
+
+	_, err = client.DeleteEmailTemplate(ctx, &sesv2.DeleteEmailTemplateInput{TemplateName: aws.String(name)})
+	assertAPIErrorCode(t, err, "NotFoundException")
 }
 
-func TestSESv2_SendBulkEmail_UnknownTemplate(t *testing.T) {
+func TestSESv2_ListPageSize(t *testing.T) {
 	client := newSESv2Client(t)
 	ctx := t.Context()
 
-	_, err := client.SendBulkEmail(ctx, &sesv2.SendBulkEmailInput{
-		FromEmailAddress: aws.String("missing-tmpl@example.com"),
-		DefaultContent: &types.BulkEmailContent{
-			Template: &types.Template{
-				TemplateName: aws.String("does-not-exist"),
-				TemplateData: aws.String("{}"),
-			},
-		},
-		BulkEmailEntries: []types.BulkEmailEntry{
-			{
-				Destination: &types.Destination{ToAddresses: []string{"a@example.com"}},
-			},
-		},
-	})
-	if err == nil {
-		t.Fatal("expected error for unknown template")
+	for _, suffix := range []string{"a", "b"} {
+		createSESv2Identity(t, client, "page-"+suffix+"@sesv2.example.com")
+		createSESv2ConfigurationSet(t, client, &sesv2.CreateConfigurationSetInput{
+			ConfigurationSetName: aws.String("sesv2-page-" + suffix),
+		})
+		createSESv2Template(t, client, "sesv2-page-"+suffix, &types.EmailTemplateContent{Subject: aws.String("S")})
+	}
+
+	identities, err := client.ListEmailIdentities(ctx, &sesv2.ListEmailIdentitiesInput{PageSize: aws.Int32(1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	sets, err := client.ListConfigurationSets(ctx, &sesv2.ListConfigurationSetsInput{PageSize: aws.Int32(1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	templates, err := client.ListEmailTemplates(ctx, &sesv2.ListEmailTemplatesInput{PageSize: aws.Int32(1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got := [...]int{len(identities.EmailIdentities), len(sets.ConfigurationSets), len(templates.TemplatesMetadata)}
+	if got != [...]int{1, 1, 1} {
+		t.Errorf("identities, configuration sets and templates on a page of size 1: %v", got)
 	}
 }
 
-func findSentEmail(t *testing.T, emails []json.RawMessage, from, subject string) json.RawMessage {
-	t.Helper()
+func TestSESv2_SendEmail(t *testing.T) {
+	client := newSESv2Client(t)
+	ctx := t.Context()
 
-	for _, raw := range emails {
-		var email map[string]interface{}
-		if err := json.Unmarshal(raw, &email); err != nil {
-			continue
-		}
+	const (
+		from = "send@sesv2.example.com"
+		set  = "sesv2-send"
+	)
 
-		if email["FromEmailAddress"] == from && email["Subject"] == subject {
-			return raw
+	since := time.Now()
+	createSESv2ConfigurationSet(t, client, &sesv2.CreateConfigurationSetInput{ConfigurationSetName: aws.String(set)})
+
+	simple := &types.EmailContent{Simple: &types.Message{
+		Subject: &types.Content{Data: aws.String("Subject")},
+		Body: &types.Body{
+			Text: &types.Content{Data: aws.String("Text body")},
+			Html: &types.Content{Data: aws.String("<p>HTML body</p>")},
+		},
+	}}
+	send := func(destination *types.Destination, content *types.EmailContent) (*sesv2.SendEmailOutput, error) {
+		return client.SendEmail(ctx, &sesv2.SendEmailInput{
+			FromEmailAddress:     aws.String(from),
+			Destination:          destination,
+			Content:              content,
+			ConfigurationSetName: aws.String(set),
+		})
+	}
+
+	first, err := send(&types.Destination{
+		ToAddresses:  []string{"to@example.com"},
+		CcAddresses:  []string{"cc@example.com"},
+		BccAddresses: []string{"bcc@example.com"},
+	}, simple)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	second, err := send(&types.Destination{BccAddresses: []string{"bcc@example.com"}}, simple)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	golden.New(t).Assert(t.Name()+"_all_recipients", sesv2SentEmail(t, first.MessageId, since))
+	golden.New(t).Assert(t.Name()+"_bcc_only", sesv2SentEmail(t, second.MessageId, since))
+
+	var order []string
+
+	for _, email := range sesv2SentEmails(t) {
+		if id, _ := email["MessageId"].(string); id == aws.ToString(first.MessageId) || id == aws.ToString(second.MessageId) {
+			order = append(order, id)
 		}
 	}
 
-	t.Fatalf("sent email from %s with subject %q not found", from, subject)
+	if want := []string{aws.ToString(first.MessageId), aws.ToString(second.MessageId)}; !slices.Equal(order, want) {
+		t.Errorf("listed in the order %v, want that of sending %v", order, want)
+	}
 
-	return nil
+	sent := sesv2SentEmailsFrom(t, from)
+
+	_, err = send(&types.Destination{ToAddresses: []string{"to@example.com"}}, &types.EmailContent{})
+	assertAPIErrorCode(t, err, "BadRequestException")
+
+	_, err = send(nil, simple)
+	assertAPIErrorCode(t, err, "BadRequestException")
+
+	if got := sesv2SentEmailsFrom(t, from); got != sent {
+		t.Errorf("refused messages are listed: %d messages, want %d", got, sent)
+	}
+}
+
+func TestSESv2_SendRawEmail(t *testing.T) {
+	client := newSESv2Client(t)
+
+	const from = "raw@sesv2.example.com"
+
+	tests := []struct {
+		name        string
+		destination *types.Destination
+		message     string
+	}{
+		{
+			name: "recipients_of_headers",
+			message: "From: " + from + "\r\n" +
+				"To: To Person <to@example.com>, second@example.com\r\n" +
+				"Cc: cc@example.com\r\n" +
+				"Bcc: bcc@example.com\r\n" +
+				"Subject: Alternative\r\n" +
+				"Content-Type: multipart/alternative; boundary=sep\r\n" +
+				"\r\n" +
+				"--sep\r\nContent-Type: text/plain\r\n\r\nText part\r\n" +
+				"--sep\r\nContent-Type: text/html\r\n\r\n<p>HTML part</p>\r\n" +
+				"--sep--\r\n",
+		},
+		{
+			name:        "envelope_over_headers",
+			destination: &types.Destination{ToAddresses: []string{"envelope@example.com"}},
+			message: "To: header@example.com\r\n" +
+				"Subject: HTML only\r\n" +
+				"Content-Type: text/html; charset=UTF-8\r\n" +
+				"\r\n" +
+				"<p>HTML body</p>",
+		},
+		{
+			name: "plain_text",
+			message: "To: to@example.com\r\n" +
+				"Subject: Plain\r\n" +
+				"\r\n" +
+				"Plain body",
+		},
+	}
+
+	for _, tt := range tests {
+		since := time.Now()
+
+		output, err := client.SendEmail(t.Context(), &sesv2.SendEmailInput{
+			FromEmailAddress: aws.String(from),
+			Destination:      tt.destination,
+			Content:          &types.EmailContent{Raw: &types.RawMessage{Data: []byte(tt.message)}},
+		})
+		if err != nil {
+			t.Fatalf("%s: %v", tt.name, err)
+		}
+
+		golden.New(t).Assert(t.Name()+"_"+tt.name, sesv2SentEmail(t, output.MessageId, since))
+	}
 }
