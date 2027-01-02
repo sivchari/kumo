@@ -900,11 +900,13 @@ func (s *MemoryStorage) SigningPublicKey(_ context.Context, userPoolID string) (
 		return nil, "", &ServiceError{Code: errUserPoolNotFound, Message: msgUserPoolNotFound}
 	}
 
-	if err := ensureSigningKey(pool); err != nil {
-		return nil, "", err
-	}
+	if pool.SigningKey == nil {
+		if err := ensureSigningKey(pool); err != nil {
+			return nil, "", err
+		}
 
-	s.saveLocked()
+		s.saveLocked()
+	}
 
 	return &pool.SigningKey.PrivateKey.PublicKey, pool.SigningKey.KeyID, nil
 }

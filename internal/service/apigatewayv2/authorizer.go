@@ -34,10 +34,16 @@ const (
 // attach to the event's requestContext. ok is false when the request must be
 // rejected with 401 Unauthorized.
 //
-// The signature is not checked.
+// The signature is checked only when the issuer's keys are within reach, as
+// execapi.JWT.SignatureAccepted describes.
 func authorizeJWT(r *http.Request, authorizer *Authorizer) (*execapi.AuthorizerContext, bool) {
 	token, ok := execapi.ParseJWT(requestToken(r, authorizer.IdentitySource))
 	if !ok || !validateJWTClaims(token, authorizer.JWTConfiguration) {
+		return nil, false
+	}
+
+	cfg := authorizer.JWTConfiguration
+	if cfg != nil && !token.SignatureAccepted(r.Context(), cfg.Issuer) {
 		return nil, false
 	}
 

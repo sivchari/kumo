@@ -3,6 +3,7 @@ package service
 
 import (
 	"context"
+	"crypto/rsa"
 	"net/http"
 	"net/url"
 )
@@ -132,6 +133,14 @@ type FunctionURLHandler interface {
 	// returns false when no function URL with that id exists, so the router
 	// can answer the way AWS does for an unknown URL.
 	HandleFunctionURL(w http.ResponseWriter, r *http.Request, urlID string) bool
+}
+
+// TokenKeyProvider is an optional interface for services that sign tokens, so
+// that a service verifying them takes the key without an HTTP request.
+type TokenKeyProvider interface {
+	// TokenKey returns the public key that verifies the tokens of a user pool
+	// and its key id, and false when the service has no such pool.
+	TokenKey(ctx context.Context, userPoolID string) (key *rsa.PublicKey, keyID string, ok bool)
 }
 
 // LinkActionService is an optional interface for services that put a link to
