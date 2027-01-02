@@ -615,12 +615,10 @@ func (m *MemoryStorage) findSecret(secretID string) *Secret {
 	// Try by partial ARN (without random suffix).
 	// AWS allows GetSecretValue with "arn:aws:secretsmanager:REGION:ACCOUNT:secret:NAME"
 	// even though the full ARN is "arn:aws:secretsmanager:REGION:ACCOUNT:secret:NAME-SUFFIX".
-	if strings.HasPrefix(secretID, "arn:aws:secretsmanager:") {
-		parts := strings.SplitN(secretID, arnSecretMarker, 2)
-		if len(parts) == 2 {
-			if secret, exists := m.Secrets[parts[1]]; exists {
-				return m.liveOrNil(secret)
-			}
+	if prefix, name, ok := strings.Cut(secretID, arnSecretMarker); ok {
+		// The region and account have to be the secret's own.
+		if secret, exists := m.Secrets[name]; exists && strings.HasPrefix(secret.ARN, prefix+arnSecretMarker) {
+			return m.liveOrNil(secret)
 		}
 	}
 
