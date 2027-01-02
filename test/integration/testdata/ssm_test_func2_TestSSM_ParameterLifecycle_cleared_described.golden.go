@@ -2,12 +2,12 @@
   "NextToken": null,
   "Parameters": [
     {
-      "ARN": null,
+      "ARN": "arn:aws:ssm:us-east-1:000000000000:parameter/zz-lifecycle/param",
       "AllowedPattern": null,
       "DataType": "text",
       "Description": null,
       "KeyId": null,
-      "LastModifiedDate": "2027-01-02T07:52:00.393Z",
+      "LastModifiedDate": "2027-01-02T09:04:26.933Z",
       "LastModifiedUser": null,
       "Name": "/zz-lifecycle/param",
       "Policies": null,

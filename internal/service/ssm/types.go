@@ -49,6 +49,7 @@ type ParameterMetadata struct {
 	LastModifiedDate float64 `json:"LastModifiedDate"`
 	Tier             string  `json:"Tier,omitempty"`
 	DataType         string  `json:"DataType,omitempty"`
+	ARN              string  `json:"ARN,omitempty"`
 }
 
 // PutParameterRequest is the request for PutParameter.
