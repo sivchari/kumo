@@ -228,7 +228,14 @@ func (s *Service) DescribeParameters(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	params, nextToken, err := s.storage.DescribeParameters(r.Context(), req.ParameterFilters, maxResults, req.NextToken)
+	filters, err := withLegacyFilters(req.ParameterFilters, req.Filters)
+	if err != nil {
+		handleSSMError(w, err)
+
+		return
+	}
+
+	params, nextToken, err := s.storage.DescribeParameters(r.Context(), filters, maxResults, req.NextToken)
 	if err != nil {
 		handleSSMError(w, err)
 

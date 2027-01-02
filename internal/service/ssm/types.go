@@ -201,11 +201,19 @@ type ParameterFilter struct {
 	Option string   `json:"Option,omitempty"`
 }
 
+// ParametersFilter is a filter of the older Filters member of
+// DescribeParameters.
+type ParametersFilter struct {
+	Key    string   `json:"Key"`
+	Values []string `json:"Values"`
+}
+
 // DescribeParametersRequest is the request for DescribeParameters.
 type DescribeParametersRequest struct {
-	ParameterFilters []ParameterFilter `json:"ParameterFilters,omitempty"`
-	MaxResults       *int              `json:"MaxResults,omitempty"`
-	NextToken        string            `json:"NextToken,omitempty"`
+	Filters          []ParametersFilter `json:"Filters,omitempty"`
+	ParameterFilters []ParameterFilter  `json:"ParameterFilters,omitempty"`
+	MaxResults       *int               `json:"MaxResults,omitempty"`
+	NextToken        string             `json:"NextToken,omitempty"`
 }
 
 // DescribeParametersResponse is the response for DescribeParameters.
