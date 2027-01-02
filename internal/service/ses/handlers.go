@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"encoding/xml"
+	"errors"
 	"net/http"
 	"slices"
 	"strings"
@@ -91,7 +92,7 @@ func (s *Service) SendEmail(w http.ResponseWriter, r *http.Request) {
 
 	messageID, err := s.storage.SendEmail(r.Context(), email)
 	if err != nil {
-		writeError(w, errInternalServiceError, "Internal server error", http.StatusInternalServerError)
+		writeSendError(w, err)
 
 		return
 	}
@@ -150,7 +151,7 @@ func (s *Service) SendRawEmail(w http.ResponseWriter, r *http.Request) {
 
 	messageID, err := s.storage.SendEmail(r.Context(), email)
 	if err != nil {
-		writeError(w, errInternalServiceError, "Internal server error", http.StatusInternalServerError)
+		writeSendError(w, err)
 
 		return
 	}
@@ -316,6 +317,26 @@ func writeXMLResponse(w http.ResponseWriter, v any) {
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write([]byte(xml.Header))
 	_ = xml.NewEncoder(w).Encode(v)
+}
+
+// writeSendError answers a message that was not recorded with the codes of SES
+// v1.
+func writeSendError(w http.ResponseWriter, err error) {
+	var refused *Error
+	if errors.As(err, &refused) {
+		switch refused.Code {
+		case sesv2.CodeNotFound:
+			writeError(w, "ConfigurationSetDoesNotExist", refused.Message, http.StatusBadRequest)
+
+			return
+		case sesv2.CodeSendingPaused:
+			writeError(w, "ConfigurationSetSendingPausedException", refused.Message, http.StatusBadRequest)
+
+			return
+		}
+	}
+
+	writeError(w, errInternalServiceError, "Internal server error", http.StatusInternalServerError)
 }
 
 // writeError writes an SES error response in XML format.

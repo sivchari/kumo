@@ -497,6 +497,9 @@ func (s *MemoryStorage) ListEmailTemplates(_ context.Context, _ string, pageSize
 }
 
 // SendEmail sends an email (stores it for testing).
+//
+// A sender that is not verified is accepted, unlike AWS, as many setups send
+// without verifying one first.
 func (s *MemoryStorage) SendEmail(_ context.Context, req *SendEmailRequest) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -527,6 +530,10 @@ func (s *MemoryStorage) SendEmail(_ context.Context, req *SendEmailRequest) (str
 			Code:    errBadRequest,
 			Message: msgDestinationRequired,
 		}
+	}
+
+	if err := s.checkConfigurationSet(req.ConfigurationSetName); err != nil {
+		return "", err
 	}
 
 	sentEmail := envelopeOf(req)
@@ -661,6 +668,10 @@ func (s *MemoryStorage) validateBulkEmailRequest(req *SendBulkEmailRequest) (*Em
 			Code:    errBadRequest,
 			Message: "DefaultContent.Template is required",
 		}
+	}
+
+	if err := s.checkConfigurationSet(req.ConfigurationSetName); err != nil {
+		return nil, nil, err
 	}
 
 	defaultTemplate := req.DefaultContent.Template

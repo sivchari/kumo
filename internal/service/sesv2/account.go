@@ -44,11 +44,22 @@ func (s *MemoryStorage) EmailIdentityNames(_ context.Context) []string {
 	return slices.Sorted(maps.Keys(s.EmailIdentities))
 }
 
+// Codes of the errors of RecordEmail, for SES v1 to answer with its own.
+const (
+	CodeNotFound      = errNotFound
+	CodeSendingPaused = "SendingPausedException"
+)
+
 // RecordEmail adds a message to the sent list, giving it its message ID and
-// time of sending.
+// time of sending. It refuses one that names a configuration set which does not
+// exist or does not send.
 func (s *MemoryStorage) RecordEmail(_ context.Context, email *SentEmail) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
+	if err := s.checkConfigurationSet(email.ConfigurationSetName); err != nil {
+		return "", err
+	}
 
 	recorded := *email
 	recorded.MessageID = uuid.New().String()
@@ -59,4 +70,23 @@ func (s *MemoryStorage) RecordEmail(_ context.Context, email *SentEmail) (string
 	s.saveLocked()
 
 	return recorded.MessageID, nil
+}
+
+// checkConfigurationSet returns an error unless name is empty or names a set
+// that sends. It must be called with s.mu held.
+func (s *MemoryStorage) checkConfigurationSet(name string) error {
+	if name == "" {
+		return nil
+	}
+
+	set, exists := s.ConfigurationSets[name]
+
+	switch {
+	case !exists:
+		return &IdentityError{Code: CodeNotFound, Message: "Configuration set " + name + " does not exist"}
+	case set.SendingOptions != nil && !set.SendingOptions.SendingEnabled:
+		return &IdentityError{Code: CodeSendingPaused, Message: "Sending is paused for configuration set " + name}
+	}
+
+	return nil
 }
