@@ -65,6 +65,7 @@ func (s *Service) HandleExecuteAPI(w http.ResponseWriter, r *http.Request, apiID
 			ResourcePath:   resolved.resource.Path,
 			PathParameters: resolved.pathParams,
 			StageVariables: resolved.stage.Variables,
+			Authorizer:     resolved.authorizer,
 		},
 	)
 
@@ -79,6 +80,7 @@ type resolvedTarget struct {
 	method     Method
 	stage      *Stage
 	pathParams map[string]string
+	authorizer *execapi.AuthorizerContext // set once an authorizer allowed it
 }
 
 // resolveExecuteTarget validates the stage and resolves the resource, method,
