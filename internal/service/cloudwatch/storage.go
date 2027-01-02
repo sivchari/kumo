@@ -317,7 +317,7 @@ func newAlarm(req *PutMetricAlarmRequest, arn string, now time.Time) *Alarm {
 		Dimensions:         req.Dimensions,
 		Period:             req.Period,
 		EvaluationPeriods:  req.EvaluationPeriods,
-		Threshold:          req.Threshold,
+		Threshold:          *req.Threshold,
 		ComparisonOperator: req.ComparisonOperator,
 		ActionsEnabled:     req.ActionsEnabled == nil || *req.ActionsEnabled,
 		AlarmActions:       req.AlarmActions,
