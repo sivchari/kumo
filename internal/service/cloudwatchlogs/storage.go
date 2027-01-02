@@ -1,8 +1,10 @@
 package cloudwatchlogs
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -160,10 +162,14 @@ func (m *MemoryStorage) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// upgradeSnapshot completes the streams of a group that an older kumo saved.
+// upgradeSnapshot completes a group that an older kumo saved, and its streams.
 func upgradeSnapshot(group *LogGroupData) {
 	if group == nil {
 		return
+	}
+
+	if group.Group != nil {
+		group.Group.LogGroupClass = cmp.Or(group.Group.LogGroupClass, classStandard)
 	}
 
 	for _, stream := range group.Streams {
@@ -218,7 +224,7 @@ func (m *MemoryStorage) Close() error {
 
 // CreateLogGroup creates a new log group.
 func (m *MemoryStorage) CreateLogGroup(_ context.Context, req *CreateLogGroupRequest) error {
-	if err := validateLogGroupName(req.LogGroupName); err != nil {
+	if err := errors.Join(validateLogGroupName(req.LogGroupName), validateLogGroupClass(req.LogGroupClass)); err != nil {
 		return err
 	}
 
@@ -242,7 +248,7 @@ func (m *MemoryStorage) CreateLogGroup(_ context.Context, req *CreateLogGroupReq
 		LogGroupARN:   m.buildLogGroupARN(req.LogGroupName),
 		CreationTime:  now,
 		KmsKeyID:      req.KmsKeyID,
-		LogGroupClass: req.LogGroupClass,
+		LogGroupClass: cmp.Or(req.LogGroupClass, classStandard),
 		Tags:          copyStringMap(req.Tags),
 	}
 
@@ -754,6 +760,10 @@ func (m *MemoryStorage) DescribeLogGroups(_ context.Context, req *DescribeLogGro
 		return nil, err
 	}
 
+	if err := validateLogGroupClass(req.LogGroupClass); err != nil {
+		return nil, err
+	}
+
 	groups := m.filterLogGroups(req)
 
 	sort.Slice(groups, func(i, j int) bool {
@@ -806,7 +816,7 @@ func (m *MemoryStorage) matchLogGroupFilters(name string, group *LogGroup, req *
 		return false
 	}
 
-	if req.LogGroupClass != "" && group.LogGroupClass != req.LogGroupClass {
+	if req.LogGroupClass != "" && !selectsClass(req.LogGroupClass, group.LogGroupClass) {
 		return false
 	}
 
