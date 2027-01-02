@@ -44,6 +44,11 @@ var endpointFilters = filterFields[*ResolverEndpoint]{
 var ruleFilters = filterFields[*ResolverRule]{
 	filterCreatorRequestID: func(r *ResolverRule) []string { return []string{r.CreatorRequestID} },
 	"domainname": func(r *ResolverRule) []string {
+		// A DELEGATE rule has none, which must not read as the root domain.
+		if r.DomainName == "" {
+			return nil
+		}
+
 		name := strings.TrimSuffix(r.DomainName, ".")
 
 		return []string{name, name + "."}

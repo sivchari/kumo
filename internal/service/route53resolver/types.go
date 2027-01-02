@@ -61,6 +61,7 @@ type ResolverRule struct {
 	CreationTime       string
 	ModificationTime   string
 	Tags               []Tag
+	DelegationRecord   string // DELEGATE rules have one instead of a DomainName
 }
 
 // TargetAddress represents a target IP address for forwarding.
@@ -171,7 +172,8 @@ type CreateResolverRuleRequest struct {
 	CreatorRequestID   string          `json:"CreatorRequestId"`
 	Name               string          `json:"Name,omitempty"`
 	RuleType           string          `json:"RuleType"`
-	DomainName         string          `json:"DomainName"`
+	DomainName         string          `json:"DomainName,omitempty"`
+	DelegationRecord   string          `json:"DelegationRecord,omitempty"`
 	TargetIPs          []TargetAddress `json:"TargetIps,omitempty"`
 	ResolverEndpointID string          `json:"ResolverEndpointId,omitempty"`
 	Tags               []Tag           `json:"Tags,omitempty"`
@@ -187,7 +189,8 @@ type ResolverRuleOutput struct {
 	ID                 string          `json:"Id"`
 	CreatorRequestID   string          `json:"CreatorRequestId"`
 	ARN                string          `json:"Arn"`
-	DomainName         string          `json:"DomainName"`
+	DomainName         string          `json:"DomainName,omitempty"`
+	DelegationRecord   string          `json:"DelegationRecord,omitempty"`
 	Status             string          `json:"Status"`
 	StatusMessage      string          `json:"StatusMessage,omitempty"`
 	RuleType           string          `json:"RuleType"`

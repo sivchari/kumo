@@ -366,6 +366,7 @@ func (s *MemoryStorage) CreateResolverRule(_ context.Context, req *CreateResolve
 		CreatorRequestID:   req.CreatorRequestID,
 		ARN:                fmt.Sprintf("arn:aws:route53resolver:%s:%s:resolver-rule/%s", s.region, s.accountID, id),
 		DomainName:         req.DomainName,
+		DelegationRecord:   req.DelegationRecord,
 		Status:             "COMPLETE",
 		RuleType:           req.RuleType,
 		Name:               req.Name,

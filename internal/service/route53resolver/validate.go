@@ -191,13 +191,31 @@ func checkRuleType(ruleType string, targets []TargetAddress) error {
 	return nil
 }
 
-// checkRuleRequest checks the values of a CreateResolverRule request. DomainName
-// is required here although the API reference says otherwise.
+// checkRuleDomain checks that a new rule names its domain the way its type does.
+// The API reference marks both parameters optional; the Developer Guide has the
+// delegation record for DELEGATE rules and the domain name for the others.
+func checkRuleDomain(req *CreateResolverRuleRequest) error {
+	if req.RuleType != ruleTypeDelegate {
+		if req.DelegationRecord != "" {
+			return &ResolverError{Code: errInvalidRequest, Message: "DelegationRecord is for rules of type DELEGATE only"}
+		}
+
+		return checkLength("DomainName", req.DomainName, 1, maxDomainName)
+	}
+
+	if req.DomainName != "" {
+		return &ResolverError{Code: errInvalidRequest, Message: "Rules of type DELEGATE take a DelegationRecord, not a DomainName"}
+	}
+
+	return checkLength("DelegationRecord", req.DelegationRecord, 1, maxDomainName)
+}
+
+// checkRuleRequest checks the values of a CreateResolverRule request.
 func checkRuleRequest(req *CreateResolverRuleRequest) error {
 	for _, err := range []error{
 		checkLength("CreatorRequestId", req.CreatorRequestID, 1, maxCreatorRequestID),
 		checkRuleType(req.RuleType, req.TargetIPs),
-		checkLength("DomainName", req.DomainName, 1, maxDomainName),
+		checkRuleDomain(req),
 		checkName(req.Name),
 		checkLength("ResolverEndpointId", req.ResolverEndpointID, 0, maxIDLength),
 		checkTags(req.Tags),
