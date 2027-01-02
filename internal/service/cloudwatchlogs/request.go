@@ -5,19 +5,47 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
-// maxGroupFilterLength bounds logGroupNamePrefix and logGroupNamePattern.
-const maxGroupFilterLength = 512
+// maxNameLength bounds the name of a log group or stream, and with it
+// logGroupNamePrefix and logGroupNamePattern.
+const maxNameLength = 512
 
-// groupNamePattern is what logGroupNamePattern can hold. The prefix is not held
-// to it, as CreateLogGroup is not either.
+// reservedGroupPrefix starts the names AWS keeps for its own log groups.
+const reservedGroupPrefix = "aws/"
+
+// groupNamePattern is what a log group name or logGroupNamePattern can hold.
+// The prefix of DescribeLogGroups is not held to it, so that it still finds the
+// groups an older kumo let be created.
 var groupNamePattern = regexp.MustCompile(`^[.\-_/#A-Za-z0-9]*$`)
 
 // retentionDays are the values retentionInDays can have.
 var retentionDays = []int32{
 	1, 3, 5, 7, 14, 30, 60, 90, 120, 150, 180, 365, 400, 545, 731,
 	1096, 1827, 2192, 2557, 2922, 3288, 3653,
+}
+
+// validateLogGroupName reports a name that no log group can be created with.
+func validateLogGroupName(name string) error {
+	if strings.HasPrefix(name, reservedGroupPrefix) {
+		return invalidParameter("Log groups starting with AWS/ are reserved for AWS.")
+	}
+
+	if len(name) > maxNameLength || !groupNamePattern.MatchString(name) {
+		return invalidParameter("1 validation error detected: Value at 'logGroupName' failed to satisfy constraint: Member must have length less than or equal to %d and satisfy regular expression pattern: [\\.\\-_/#A-Za-z0-9]+", maxNameLength)
+	}
+
+	return nil
+}
+
+// validateLogStreamName reports a name that no log stream can be created with.
+func validateLogStreamName(name string) error {
+	if utf8.RuneCountInString(name) > maxNameLength || strings.ContainsAny(name, ":*") {
+		return invalidParameter("1 validation error detected: Value at 'logStreamName' failed to satisfy constraint: Member must have length less than or equal to %d and satisfy regular expression pattern: [^:*]*", maxNameLength)
+	}
+
+	return nil
 }
 
 // validateRetention reports a retentionInDays AWS does not offer.
@@ -41,12 +69,12 @@ func validateGroupNameFilter(prefix, pattern string) error {
 		return invalidParameter("LogGroup name prefix and LogGroup name pattern are mutually exclusive parameters.")
 	}
 
-	if len(prefix) > maxGroupFilterLength {
-		return invalidParameter("1 validation error detected: Value at 'logGroupNamePrefix' failed to satisfy constraint: Member must have length less than or equal to %d", maxGroupFilterLength)
+	if len(prefix) > maxNameLength {
+		return invalidParameter("1 validation error detected: Value at 'logGroupNamePrefix' failed to satisfy constraint: Member must have length less than or equal to %d", maxNameLength)
 	}
 
-	if len(pattern) > maxGroupFilterLength || !groupNamePattern.MatchString(pattern) {
-		return invalidParameter("1 validation error detected: Value at 'logGroupNamePattern' failed to satisfy constraint: Member must have length less than or equal to %d and satisfy regular expression pattern: [\\.\\-_/#A-Za-z0-9]*", maxGroupFilterLength)
+	if len(pattern) > maxNameLength || !groupNamePattern.MatchString(pattern) {
+		return invalidParameter("1 validation error detected: Value at 'logGroupNamePattern' failed to satisfy constraint: Member must have length less than or equal to %d and satisfy regular expression pattern: [\\.\\-_/#A-Za-z0-9]*", maxNameLength)
 	}
 
 	return nil
