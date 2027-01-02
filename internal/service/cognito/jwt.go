@@ -10,6 +10,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math/big"
 	"net/http"
 	"path"
@@ -103,6 +104,24 @@ func signRS256(headerJSON, claimsJSON []byte, key *rsa.PrivateKey) (string, erro
 	return signingInput + "." + enc.EncodeToString(sig), nil
 }
 
+// attributeClaims returns the claims of the ID token that the attributes of a
+// user give: one for each, of which the "_verified" ones are booleans.
+func attributeClaims(attributes []UserAttribute) map[string]any {
+	claims := map[string]any{}
+
+	for _, attribute := range attributes {
+		switch {
+		case attribute.Value == "":
+		case strings.HasSuffix(attribute.Name, verifiedSuffix):
+			claims[attribute.Name] = attribute.Value == "true"
+		default:
+			claims[attribute.Name] = attribute.Value
+		}
+	}
+
+	return claims
+}
+
 // issueTokens builds and signs the RS256 ID and access tokens for a successful
 // authentication. expiresIn is the access token lifetime in seconds.
 func issueTokens(auth *AuthContext, issuer string, now time.Time) (idToken, accessToken string, expiresIn int32, err error) {
@@ -115,21 +134,19 @@ func issueTokens(auth *AuthContext, issuer string, now time.Time) (idToken, acce
 
 	iat := now.Unix()
 
-	claims := map[string]any{
+	claims := attributeClaims(user.Attributes)
+	// These are set after the attributes, which cannot replace them.
+	maps.Copy(claims, map[string]any{
 		attrNameSub:        user.Sub,
 		"aud":              client.ClientID,
 		"iss":              issuer,
 		"token_use":        idTokenUse,
 		"cognito:username": user.Username,
-		attrNameEmail:      userAttributeValue(user.Attributes, attrNameEmail),
 		"auth_time":        auth.AuthTime.Unix(),
 		"iat":              iat,
 		"exp":              now.Add(client.idTokenLifetime()).Unix(),
 		"jti":              uuid.New().String(),
-	}
-	if phoneNumber := userAttributeValue(user.Attributes, attrNamePhoneNumber); phoneNumber != "" {
-		claims[attrNamePhoneNumber] = phoneNumber
-	}
+	})
 
 	idClaims, err := json.Marshal(claims)
 	if err != nil {

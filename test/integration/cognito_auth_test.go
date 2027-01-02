@@ -105,6 +105,36 @@ func TestCognito_TokenValidity(t *testing.T) {
 	}
 }
 
+// An application reads who signed in from the ID token.
+func TestCognito_IDTokenClaims(t *testing.T) {
+	client := newCognitoClient(t)
+	ctx := t.Context()
+	poolID := createCognitoPool(t, client, &cognitoidentityprovider.CreateUserPoolInput{})
+	clientID := createCognitoClientID(t, client, poolID)
+	createCognitoUser(t, client, poolID, "alice",
+		"name", "Alice", "custom:tenant", "acme", "phone_number", "+15555550100", "phone_number_verified", "false",
+		"aud", "another-client")
+	confirmCognitoUser(t, client, poolID, "alice")
+
+	out, err := signInCognitoUser(ctx, client, clientID, "alice", cognitoPassword)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	claims := tokenClaims(t, out.AuthenticationResult.IdToken)
+	for name, want := range map[string]any{
+		"name": "Alice", "custom:tenant": "acme", "phone_number": "+15555550100", "phone_number_verified": false,
+		// An attribute does not replace what the token says of itself.
+		"aud": clientID,
+		// The user has no email address, which is not an empty one.
+		"email": nil,
+	} {
+		if got := claims[name]; got != want {
+			t.Errorf("claim %s = %#v, want %#v", name, got, want)
+		}
+	}
+}
+
 // Every way of setting a password holds it to the policy of the pool.
 func TestCognito_PasswordPolicy(t *testing.T) {
 	client := newCognitoClient(t)
