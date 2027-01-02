@@ -5,6 +5,7 @@ package integration
 import (
 	"context"
 	"errors"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -386,6 +387,17 @@ func TestCognito_Users(t *testing.T) {
 		if other := attributeMap(attributes); sub == "" || other["sub"] != sub || other["email"] != "alice@example.com" {
 			t.Errorf("%s gave attributes %v, want those of AdminGetUser with sub %q", reading, other, sub)
 		}
+	}
+
+	requested, err := client.ListUsers(ctx, &cognitoidentityprovider.ListUsersInput{
+		UserPoolId: aws.String(poolID), AttributesToGet: []string{"email"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := attributeMap(requested.Users[0].Attributes); !maps.Equal(got, map[string]string{"email": "alice@example.com"}) {
+		t.Errorf("ListUsers asked for email gave %v", got)
 	}
 
 	_, err = client.AdminCreateUser(ctx, input)

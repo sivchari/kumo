@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/google/uuid"
@@ -405,6 +406,7 @@ func (s *Service) ListUsers(w http.ResponseWriter, r *http.Request) {
 
 	for i, user := range users {
 		outputs[i] = *userToOutput(user)
+		outputs[i].Attributes = requestedAttributes(outputs[i].Attributes, req.AttributesToGet)
 	}
 
 	resp := &ListUsersResponse{
@@ -728,6 +730,16 @@ func userAttributesOutput(user *User) []UserAttributeOutput {
 	}
 
 	return append([]UserAttributeOutput{{Name: attrNameSub, Value: user.Sub}}, attrs...)
+}
+
+// requestedAttributes returns the attributes called one of names, or all of
+// them when there are no names.
+func requestedAttributes(attributes []UserAttributeOutput, names []string) []UserAttributeOutput {
+	if len(names) == 0 {
+		return attributes
+	}
+
+	return slices.DeleteFunc(attributes, func(a UserAttributeOutput) bool { return !slices.Contains(names, a.Name) })
 }
 
 // convertAttributes converts UserAttribute slice to UserAttributeOutput slice.
