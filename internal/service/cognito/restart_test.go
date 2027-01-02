@@ -32,7 +32,7 @@ func TestRestart(t *testing.T) {
 	passwordErr := store.AdminSetUserPassword(t.Context(), &AdminSetUserPasswordRequest{
 		UserPoolID: pool.ID, Username: testAddress, Password: testPassword, Permanent: true,
 	})
-	mfaErr := store.SetUserPoolMfaConfig(t.Context(), pool.ID, &MfaConfig{MfaConfiguration: "OPTIONAL"})
+	mfaErr := store.SetUserPoolMfaConfig(t.Context(), pool.ID, &MfaConfig{MfaConfiguration: mfaOptional})
 	key, kid, keyErr := store.SigningPublicKey(t.Context(), pool.ID)
 
 	if err := errors.Join(signUpErr, createErr, passwordErr, mfaErr, keyErr, New(store).Close()); err != nil {
@@ -60,7 +60,7 @@ func TestRestart(t *testing.T) {
 		t.Errorf("after a restart, the pool signs with key %s, want %s", kidAfter, kid)
 	}
 
-	if cfg, err := restarted.GetUserPoolMfaConfig(t.Context(), pool.ID); err != nil || cfg.MfaConfiguration != "OPTIONAL" {
+	if cfg, err := restarted.GetUserPoolMfaConfig(t.Context(), pool.ID); err != nil || cfg.MfaConfiguration != mfaOptional {
 		t.Errorf("after a restart, MFA configuration = %+v, %v", cfg, err)
 	}
 

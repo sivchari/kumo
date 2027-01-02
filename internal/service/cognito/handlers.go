@@ -2,6 +2,7 @@
 package cognito
 
 import (
+	"cmp"
 	"context"
 	"crypto/rsa"
 	"encoding/json"
@@ -842,7 +843,7 @@ func (s *Service) SetUserPoolMfaConfig(w http.ResponseWriter, r *http.Request) {
 	}
 
 	resp := &SetUserPoolMfaConfigResponse{
-		MfaConfiguration: cfg.MfaConfiguration,
+		MfaConfiguration: cmp.Or(cfg.MfaConfiguration, defaultMfaConfiguration),
 	}
 
 	if cfg.SmsMfaConfiguration != nil {
