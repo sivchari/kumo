@@ -34,8 +34,10 @@ func TestCreateGrant_LimitExceeded(t *testing.T) {
 	storage := NewMemoryStorage()
 	key := newGrantTestKey(t, storage)
 
+	// Filled in place: storage hands out copies.
+	stored := storage.Keys[key.KeyID]
 	for range maxGrantsPerKey {
-		key.Grants = append(key.Grants, &Grant{GrantID: "filler", KeyID: key.KeyID})
+		stored.Grants = append(stored.Grants, &Grant{GrantID: "filler", KeyID: key.KeyID})
 	}
 
 	_, _, err := storage.CreateGrant(ctx, key.KeyID, &CreateGrantParams{GranteePrincipal: testGranteeARN, Operations: []string{opEncrypt}})
@@ -162,12 +164,12 @@ func callKMS(t *testing.T, svc *Service, action string, body any) *httptest.Resp
 func errorCodeOf(t *testing.T, rec *httptest.ResponseRecorder) string {
 	t.Helper()
 
-	var body ErrorResponse
+	var body map[string]string
 	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 		t.Fatalf("decode error body %s: %v", rec.Body, err)
 	}
 
-	return body.Type
+	return body["__type"]
 }
 
 func assertServiceErrorCode(t *testing.T, err error, want string) {

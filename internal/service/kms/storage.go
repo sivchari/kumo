@@ -177,7 +177,6 @@ type Storage interface {
 	DeleteAlias(ctx context.Context, aliasName string) error
 	UpdateAlias(ctx context.Context, aliasName, targetKeyID string) error
 	ListAliases(ctx context.Context, keyID string, limit int32, marker string) ([]*Alias, string, error)
-	GetAlias(ctx context.Context, aliasName string) (*Alias, error)
 
 	// Grant operations.
 	// CreateGrant returns the grant and the Origin of the key it was created on.
@@ -486,13 +485,23 @@ func (s *MemoryStorage) CreateKey(_ context.Context, req *CreateKeyRequest) (*Ke
 	s.Keys[keyID] = key
 	s.saveLocked()
 
-	return key, nil
+	return key.snapshot(), nil
 }
 
-// snapshot returns a copy of the key's scalar state. Imported key material can
-// expire at any time, so callers read a snapshot instead of the live key.
+// snapshot returns a copy of the key that a caller can read after s.mu is
+// released, while other requests change the key. The grants are left out; they
+// are read through ListGrants.
 func (k *Key) snapshot() *Key {
 	c := *k
+	c.Tags = maps.Clone(k.Tags)
+	c.Grants = nil
+
+	if k.MultiRegionConfig != nil {
+		config := *k.MultiRegionConfig
+		config.ReplicaKeys = slices.Clone(config.ReplicaKeys)
+		c.MultiRegionConfig = &config
+	}
+
 	c.snapshotMaterials()
 
 	return &c
@@ -756,7 +765,7 @@ func (s *MemoryStorage) dataKey(keyID string, keySize int32, encryptionContext m
 		return nil, nil, nil, err
 	}
 
-	return plaintext, encryptedKey, key, nil
+	return plaintext, encryptedKey, key.snapshot(), nil
 }
 
 // generateDataKeyLocked returns a random data key of keySize bytes together
@@ -850,7 +859,7 @@ func (s *MemoryStorage) ReEncrypt(_ context.Context, ciphertextBlob []byte, sour
 		return nil, nil, nil, err
 	}
 
-	return reEncrypted, source, destination, nil
+	return reEncrypted, source.snapshot(), destination.snapshot(), nil
 }
 
 // requireEnabled rejects keys that cannot be used for cryptographic operations,
@@ -935,7 +944,7 @@ func (s *MemoryStorage) Sign(_ context.Context, keyID string, message []byte, al
 		return nil, nil, wrapSigningError(err)
 	}
 
-	return signature, key, nil
+	return signature, key.snapshot(), nil
 }
 
 // Verify verifies a signature against a message with an asymmetric key.
@@ -961,7 +970,7 @@ func (s *MemoryStorage) Verify(_ context.Context, keyID string, message, signatu
 		return false, nil, wrapSigningError(err)
 	}
 
-	return valid, key, nil
+	return valid, key.snapshot(), nil
 }
 
 // GetPublicKey returns the DER-encoded public key of an asymmetric key.
@@ -993,7 +1002,7 @@ func (s *MemoryStorage) GetPublicKey(_ context.Context, keyID string) ([]byte, *
 		return nil, nil, wrapSigningError(err)
 	}
 
-	return der, key, nil
+	return der, key.snapshot(), nil
 }
 
 // wrapSigningError returns the error as-is when it is already a ServiceError,
@@ -1148,24 +1157,13 @@ func (s *MemoryStorage) ListAliases(_ context.Context, keyID string, limit int32
 
 	for _, name := range slices.Sorted(maps.Keys(s.Aliases)) {
 		if alias := s.Aliases[name]; targetID == "" || alias.TargetKeyID == targetID {
-			aliases = append(aliases, alias)
+			// UpdateAlias changes the alias in place.
+			listed := *alias
+			aliases = append(aliases, &listed)
 		}
 	}
 
 	return pageByMarker(aliases, func(a *Alias) string { return a.AliasName }, listScope(aliasMarkerPrefix, targetID), pageLimit(limit, defaultAliasesPageSize), marker)
-}
-
-// GetAlias retrieves an alias by name.
-func (s *MemoryStorage) GetAlias(_ context.Context, aliasName string) (*Alias, error) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-
-	alias, ok := s.Aliases[aliasName]
-	if !ok {
-		return nil, &ServiceError{Code: errNotFound, Message: "Alias " + aliasName + " is not found."}
-	}
-
-	return alias, nil
 }
 
 // GetKeyPolicy returns the policy for a key.

@@ -30,8 +30,8 @@ const (
 // handlerFunc is a type alias for handler functions.
 type handlerFunc func(http.ResponseWriter, *http.Request)
 
-// getActionHandlers returns a map of action names to handler functions.
-func (s *Service) getActionHandlers() map[string]handlerFunc {
+// actionHandlers returns the handler of each action.
+func (s *Service) actionHandlers() map[string]handlerFunc {
 	return map[string]handlerFunc{
 		"CreateKey":           s.CreateKey,
 		"DescribeKey":         s.DescribeKey,
@@ -85,8 +85,7 @@ func (s *Service) DispatchAction(w http.ResponseWriter, r *http.Request) {
 	target := r.Header.Get("X-Amz-Target")
 	action := strings.TrimPrefix(target, "TrentService.")
 
-	handlers := s.getActionHandlers()
-	if handler, ok := handlers[action]; ok {
+	if handler, ok := s.handlers[action]; ok {
 		handler(w, r)
 
 		return

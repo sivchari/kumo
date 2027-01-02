@@ -7,7 +7,6 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
-	"math"
 )
 
 // AES Key Wrap with Padding (RFC 5649), the AES half of the RSA_AES_KEY_WRAP
@@ -27,37 +26,8 @@ var kwpIVPrefix = [4]byte{0xA6, 0x59, 0x59, 0xA6}
 // errKeyUnwrap reports a wrapped key that fails the RFC 5649 integrity check.
 var errKeyUnwrap = errors.New("kms: key unwrap failed")
 
-// aesKeyWrapPad wraps plaintext under kek per RFC 5649. The plaintext must not
-// be empty.
-func aesKeyWrapPad(kek, plaintext []byte) ([]byte, error) {
-	block, err := aes.NewCipher(kek)
-	if err != nil {
-		return nil, fmt.Errorf("new AES cipher: %w", err)
-	}
-
-	if len(plaintext) == 0 || len(plaintext) > math.MaxUint32 {
-		return nil, errKeyUnwrap
-	}
-
-	paddedLen := (len(plaintext) + kwBlockSize - 1) / kwBlockSize * kwBlockSize
-	buf := make([]byte, kwBlockSize+paddedLen)
-	copy(buf, kwpIVPrefix[:])
-	binary.BigEndian.PutUint32(buf[4:kwBlockSize], uint32(len(plaintext)&math.MaxUint32))
-	copy(buf[kwBlockSize:], plaintext)
-
-	if paddedLen == kwBlockSize {
-		block.Encrypt(buf, buf)
-
-		return buf, nil
-	}
-
-	kwWrap(block, buf)
-
-	return buf, nil
-}
-
-// aesKeyUnwrapPad reverses aesKeyWrapPad, failing when the integrity check
-// does not hold.
+// aesKeyUnwrapPad unwraps a key wrapped under kek per RFC 5649, failing when
+// the integrity check does not hold.
 func aesKeyUnwrapPad(kek, wrapped []byte) ([]byte, error) {
 	block, err := aes.NewCipher(kek)
 	if err != nil {
@@ -97,27 +67,6 @@ func aesKeyUnwrapPad(kek, wrapped []byte) ([]byte, error) {
 // semiblock i of n.
 func roundCounter(n, j, i int) uint64 {
 	return uint64(max(n*j+i, 0))
-}
-
-// kwWrap runs the RFC 3394 wrapping rounds over buf, which holds the initial
-// value followed by the semiblocks to wrap.
-func kwWrap(block cipher.Block, buf []byte) {
-	n := len(buf)/kwBlockSize - 1
-
-	var b [2 * kwBlockSize]byte
-
-	for j := range kwRounds {
-		for i := 1; i <= n; i++ {
-			copy(b[:kwBlockSize], buf[:kwBlockSize])
-			copy(b[kwBlockSize:], buf[i*kwBlockSize:(i+1)*kwBlockSize])
-			block.Encrypt(b[:], b[:])
-
-			binary.BigEndian.PutUint64(b[:kwBlockSize], binary.BigEndian.Uint64(b[:kwBlockSize])^roundCounter(n, j, i))
-
-			copy(buf[:kwBlockSize], b[:kwBlockSize])
-			copy(buf[i*kwBlockSize:(i+1)*kwBlockSize], b[kwBlockSize:])
-		}
-	}
 }
 
 // kwUnwrap runs the RFC 3394 unwrapping rounds over buf in place.
