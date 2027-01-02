@@ -249,6 +249,12 @@ func (s *Service) RunTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if req.Count < 0 || req.Count > maxTasksPerRun {
+		writeECSError(w, errInvalidParameter, msgRunCount, http.StatusBadRequest)
+
+		return
+	}
+
 	// The addresses of tasks are handed out one request at a time.
 	s.scheduling.Lock()
 	defer s.scheduling.Unlock()
@@ -364,8 +370,8 @@ func (s *Service) CreateService(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if req.DesiredCount < 0 {
-		writeECSError(w, errInvalidParameter, "desiredCount must not be negative", http.StatusBadRequest)
+	if !validDesiredCount(req.DesiredCount) {
+		writeECSError(w, errInvalidParameter, msgDesiredCount, http.StatusBadRequest)
 
 		return
 	}
@@ -450,8 +456,8 @@ func (s *Service) UpdateService(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if req.DesiredCount != nil && *req.DesiredCount < 0 {
-		writeECSError(w, errInvalidParameter, "desiredCount must not be negative", http.StatusBadRequest)
+	if req.DesiredCount != nil && !validDesiredCount(*req.DesiredCount) {
+		writeECSError(w, errInvalidParameter, msgDesiredCount, http.StatusBadRequest)
 
 		return
 	}

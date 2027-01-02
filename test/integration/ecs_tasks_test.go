@@ -279,3 +279,50 @@ func TestECS_CreateServiceRefusals(t *testing.T) {
 
 	golden.New(t).Assert(t.Name(), got)
 }
+
+// A count beyond the quotas of ECS is a mistake, not that many tasks.
+func TestECS_TaskQuotas(t *testing.T) {
+	client := newECSClient(t)
+	ctx := t.Context()
+	cluster := aws.String(uniqueECSName("quotas"))
+	createECSCluster(t, client, *cluster)
+	task := registerECSTask(t, client, &ecs.RegisterTaskDefinitionInput{Family: aws.String("quotas")}).TaskDefinitionArn
+
+	run := func(count int32) (*ecs.RunTaskOutput, error) {
+		return client.RunTask(ctx, &ecs.RunTaskInput{Cluster: cluster, TaskDefinition: task, Count: aws.Int32(count)})
+	}
+
+	ran, err := run(10)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(ran.Tasks) != 10 {
+		t.Errorf("run of 10 tasks started %d", len(ran.Tasks))
+	}
+
+	got := map[string]string{}
+
+	for name, count := range map[string]int32{"run of 11 tasks": 11, "run of -1 tasks": -1} {
+		_, err := run(count)
+		got[name] = ecsCodeOf(t, err)
+	}
+
+	_, err = client.CreateService(ctx, &ecs.CreateServiceInput{
+		Cluster: cluster, ServiceName: aws.String("huge"), TaskDefinition: task, DesiredCount: aws.Int32(5001),
+	})
+	got["create of 5001 tasks"] = ecsCodeOf(t, err)
+
+	if _, err := client.CreateService(ctx, &ecs.CreateServiceInput{
+		Cluster: cluster, ServiceName: aws.String("web"), TaskDefinition: task, DesiredCount: aws.Int32(1),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = client.UpdateService(ctx, &ecs.UpdateServiceInput{
+		Cluster: cluster, Service: aws.String("web"), DesiredCount: aws.Int32(5001),
+	})
+	got["update to 5001 tasks"] = ecsCodeOf(t, err)
+
+	golden.New(t).Assert(t.Name(), got)
+}

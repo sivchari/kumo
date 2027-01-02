@@ -26,7 +26,20 @@ const (
 
 	// failureMissing is why a describe action has nothing for a name.
 	failureMissing = "MISSING"
+
+	// The quotas of Amazon ECS on the tasks of one service and of one RunTask
+	// request. They also keep a mistyped count from filling the memory.
+	maxTasksPerService = 5000
+	maxTasksPerRun     = 10
+
+	msgDesiredCount = "desiredCount must be between 0 and 5000"
+	msgRunCount     = "count must be between 1 and 10"
 )
+
+// validDesiredCount reports whether a service may have count tasks.
+func validDesiredCount(count int) bool {
+	return count >= 0 && count <= maxTasksPerService
+}
 
 // clone returns a copy that no later update changes.
 func (s *ServiceResource) clone() *ServiceResource {
