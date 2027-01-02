@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -210,7 +211,7 @@ func (s *MemoryStorage) CreateEmailIdentity(_ context.Context, req *CreateEmailI
 
 	s.saveLocked()
 
-	return identity, nil
+	return identity.clone(), nil
 }
 
 // GetEmailIdentity retrieves an email identity.
@@ -226,7 +227,7 @@ func (s *MemoryStorage) GetEmailIdentity(_ context.Context, emailIdentity string
 		}
 	}
 
-	return identity, nil
+	return identity.clone(), nil
 }
 
 // ListEmailIdentities lists all email identities.
@@ -240,7 +241,7 @@ func (s *MemoryStorage) ListEmailIdentities(_ context.Context, _ string, pageSiz
 
 	identities := make([]*EmailIdentity, 0, len(s.EmailIdentities))
 	for _, identity := range s.EmailIdentities {
-		identities = append(identities, identity)
+		identities = append(identities, identity.clone())
 	}
 
 	// Simple pagination (no actual cursor).
@@ -306,7 +307,7 @@ func (s *MemoryStorage) CreateConfigurationSet(_ context.Context, req *CreateCon
 
 	s.saveLocked()
 
-	return configSet, nil
+	return configSet.clone(), nil
 }
 
 // GetConfigurationSet retrieves a configuration set.
@@ -322,7 +323,7 @@ func (s *MemoryStorage) GetConfigurationSet(_ context.Context, name string) (*Co
 		}
 	}
 
-	return configSet, nil
+	return configSet.clone(), nil
 }
 
 // ListConfigurationSets lists all configuration sets.
@@ -393,7 +394,7 @@ func (s *MemoryStorage) CreateEmailTemplate(_ context.Context, req *CreateEmailT
 
 	tmpl := &EmailTemplate{
 		Name:             req.TemplateName,
-		TemplateContent:  cloneTemplateContent(req.TemplateContent),
+		TemplateContent:  clonePointer(req.TemplateContent),
 		CreatedTimestamp: time.Now(),
 	}
 
@@ -401,7 +402,7 @@ func (s *MemoryStorage) CreateEmailTemplate(_ context.Context, req *CreateEmailT
 
 	s.saveLocked()
 
-	return tmpl, nil
+	return tmpl.clone(), nil
 }
 
 // GetEmailTemplate retrieves an email template.
@@ -417,7 +418,7 @@ func (s *MemoryStorage) GetEmailTemplate(_ context.Context, name string) (*Email
 		}
 	}
 
-	return tmpl, nil
+	return tmpl.clone(), nil
 }
 
 // UpdateEmailTemplate replaces the content of an existing email template.
@@ -440,11 +441,11 @@ func (s *MemoryStorage) UpdateEmailTemplate(_ context.Context, name string, req 
 		}
 	}
 
-	tmpl.TemplateContent = cloneTemplateContent(req.TemplateContent)
+	tmpl.TemplateContent = clonePointer(req.TemplateContent)
 
 	s.saveLocked()
 
-	return tmpl, nil
+	return tmpl.clone(), nil
 }
 
 // DeleteEmailTemplate deletes an email template.
@@ -477,7 +478,7 @@ func (s *MemoryStorage) ListEmailTemplates(_ context.Context, _ string, pageSize
 
 	templates := make([]*EmailTemplate, 0, len(s.EmailTemplates))
 	for _, tmpl := range s.EmailTemplates {
-		templates = append(templates, tmpl)
+		templates = append(templates, tmpl.clone())
 	}
 
 	if len(templates) > int(pageSize) {
@@ -485,17 +486,6 @@ func (s *MemoryStorage) ListEmailTemplates(_ context.Context, _ string, pageSize
 	}
 
 	return templates, "", nil
-}
-
-// cloneTemplateContent returns a deep copy of the template content to avoid aliasing.
-func cloneTemplateContent(src *EmailTemplateContent) *EmailTemplateContent {
-	if src == nil {
-		return nil
-	}
-
-	clone := *src
-
-	return &clone
 }
 
 // SendEmail sends an email (stores it for testing).
@@ -715,7 +705,8 @@ func (s *MemoryStorage) GetSentEmails(_ context.Context) ([]*SentEmail, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	return s.SentEmails, nil
+	// Recorded messages are never changed, so the list alone is copied.
+	return slices.Clone(s.SentEmails), nil
 }
 
 // populateRawEmail fills sent with what the raw message data shows. The sender
