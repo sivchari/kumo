@@ -239,16 +239,18 @@ type Alias struct {
 
 // CreateKeyRequest is the request for CreateKey.
 type CreateKeyRequest struct {
-	Description         string `json:"Description,omitempty"`
-	KeyUsage            string `json:"KeyUsage,omitempty"`
-	KeySpec             string `json:"KeySpec,omitempty"`
-	Origin              string `json:"Origin,omitempty"`
-	CustomKeyStoreID    string `json:"CustomKeyStoreId,omitempty"`
-	BypassPolicyLockout bool   `json:"BypassPolicyLockoutSafetyCheck,omitempty"`
-	Policy              string `json:"Policy,omitempty"`
-	Tags                []Tag  `json:"Tags,omitempty"`
-	MultiRegion         bool   `json:"MultiRegion,omitempty"`
-	XksKeyID            string `json:"XksKeyId,omitempty"`
+	Description string `json:"Description,omitempty"`
+	KeyUsage    string `json:"KeyUsage,omitempty"`
+	KeySpec     string `json:"KeySpec,omitempty"`
+	// CustomerMasterKeySpec is the deprecated name of KeySpec.
+	CustomerMasterKeySpec string `json:"CustomerMasterKeySpec,omitempty"`
+	Origin                string `json:"Origin,omitempty"`
+	CustomKeyStoreID      string `json:"CustomKeyStoreId,omitempty"`
+	BypassPolicyLockout   bool   `json:"BypassPolicyLockoutSafetyCheck,omitempty"`
+	Policy                string `json:"Policy,omitempty"`
+	Tags                  []Tag  `json:"Tags,omitempty"`
+	MultiRegion           bool   `json:"MultiRegion,omitempty"`
+	XksKeyID              string `json:"XksKeyId,omitempty"`
 }
 
 // Tag represents a tag.
