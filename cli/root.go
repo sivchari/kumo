@@ -81,6 +81,7 @@ func NewRootCmd() *cobra.Command {
 		newKMSCmd(),
 		newKinesisCmd(),
 		newLogsCmd(),
+		newRoute53ResolverCmd(),
 		newSecretsManagerCmd(),
 		newSFNCmd(),
 		newSNSCmd(),
