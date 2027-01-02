@@ -40,7 +40,12 @@ func (s *Service) Name() string {
 	return "securitylake"
 }
 
-// RegisterRoutes registers the Security Lake routes.
+// SigningName returns the SigV4 credential scope service name for Security Lake.
+func (s *Service) SigningName() string {
+	return "securitylake"
+}
+
+// RegisterRoutes registers the AWS-faithful Security Lake routes.
 func (s *Service) RegisterRoutes(r service.Router) {
 	// Data Lake operations
 	r.Handle("POST", "/v1/datalake", s.CreateDataLake)
