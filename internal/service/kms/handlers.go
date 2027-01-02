@@ -739,6 +739,12 @@ func (s *Service) GetKeyPolicy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if req.PolicyName != "" && req.PolicyName != defaultKeyPolicyName {
+		handleKMSError(w, &ServiceError{Code: errNotFound, Message: "No such policy exists: " + req.PolicyName + "."})
+
+		return
+	}
+
 	policy, err := s.storage.GetKeyPolicy(r.Context(), req.KeyID)
 	if err != nil {
 		handleKMSError(w, err)
@@ -758,6 +764,12 @@ func (s *Service) PutKeyPolicy(w http.ResponseWriter, r *http.Request) {
 	err := json.NewDecoder(r.Body).Decode(&req)
 
 	if !requireKMSKeyID(w, err, req.KeyID) {
+		return
+	}
+
+	if req.PolicyName != "" && req.PolicyName != defaultKeyPolicyName {
+		writeKMSError(w, errValidation, "The only valid value for PolicyName is "+defaultKeyPolicyName+".", http.StatusBadRequest)
+
 		return
 	}
 
