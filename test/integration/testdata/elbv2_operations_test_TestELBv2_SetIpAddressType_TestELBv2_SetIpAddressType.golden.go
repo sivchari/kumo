@@ -16,8 +16,8 @@
   ],
   [
     "dualstack",
-    "InvalidConfigurationRequest",
-    "ipv4"
+    "changed",
+    "dualstack"
   ],
   [
     "ipv9",
