@@ -23,6 +23,11 @@ func sourceSettings(source, more string) string {
 		out = "{" + selfManaged
 	}
 
+	// A mapping of a Kinesis stream has to say where to start.
+	if source == kinesisARN {
+		out += `, "StartingPosition": "LATEST"`
+	}
+
 	if more != "" {
 		out += ", " + more
 	}

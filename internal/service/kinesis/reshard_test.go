@@ -1,6 +1,8 @@
 package kinesis
 
 import (
+	"errors"
+	"fmt"
 	"math/big"
 	"strings"
 	"testing"
@@ -94,6 +96,86 @@ func checkLineage(t *testing.T, sd *StreamData) {
 		if start.Cmp(low) < 0 || end.Cmp(high) > 0 {
 			t.Errorf("%s covers %s-%s, outside its parents' %s-%s", id, start, end, low, high)
 		}
+	}
+}
+
+// createShards creates a stream of count shards.
+func createShards(t *testing.T, store *MemoryStorage, name string, count int32) {
+	t.Helper()
+
+	if err := store.CreateStream(t.Context(), &CreateStreamRequest{StreamName: name, ShardCount: &count}); err != nil {
+		t.Fatalf("CreateStream %s: %v", name, err)
+	}
+}
+
+// A stream has at most 10000 shards by UpdateShardCount, a larger one can only
+// be brought below that, and the account has at most 20000 open shards.
+func TestUpdateShardCount_Limits(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		streams []int32
+		target  int32
+		want    string
+	}{
+		{name: "above what a stream holds", streams: []int32{6000}, target: 10001, want: errLimitExceeded},
+		{name: "a larger stream down to the limit", streams: []int32{12000}, target: 10000, want: errLimitExceeded},
+		{name: "a larger stream below the limit", streams: []int32{12000}, target: 9999},
+		{name: "past the account's shards", streams: []int32{2, 9999, 9999}, target: 3, want: errLimitExceeded},
+		{name: "down in a full account", streams: []int32{2, 9999, 9999}, target: 1},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			store := NewMemoryStorage()
+
+			for i, shards := range tt.streams {
+				createShards(t, store, fmt.Sprintf("%s-%d", testStreamName, i), shards)
+			}
+
+			_, err := store.UpdateShardCount(t.Context(), testStreamName+"-0", tt.target)
+
+			var got string
+
+			var svcErr *ServiceError
+			if errors.As(err, &svcErr) {
+				got = svcErr.Code
+			}
+
+			if got != tt.want || (tt.want == "") != (err == nil) {
+				t.Errorf("reshard to %d: %v, want %q", tt.target, err, tt.want)
+			}
+		})
+	}
+}
+
+// The largest reshard is done in one pass: sorting the shards for each new
+// range kept the stream locked for longer than go test waits.
+func TestUpdateShardCount_Largest(t *testing.T) {
+	t.Parallel()
+
+	store := NewMemoryStorage()
+	createShards(t, store, testStreamName, maxStreamShards/2)
+
+	if _, err := store.UpdateShardCount(t.Context(), testStreamName, maxStreamShards); err != nil {
+		t.Fatalf("UpdateShardCount: %v", err)
+	}
+
+	if open := openRanges(t, store); len(open) != maxStreamShards {
+		t.Fatalf("%d open shards, want %d", len(open), maxStreamShards)
+	}
+
+	// A record goes to the shard that holds its hash key.
+	shardID, _, err := store.PutRecord(t.Context(), testStreamName, []byte("x"), "pk", maxHashKeyString)
+	if err != nil {
+		t.Fatalf("PutRecord: %v", err)
+	}
+
+	if last := openRanges(t, store)[maxStreamShards-1].ShardID; shardID != last {
+		t.Errorf("the highest hash key went to %s, want %s", shardID, last)
 	}
 }
 

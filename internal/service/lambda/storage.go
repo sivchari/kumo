@@ -110,10 +110,12 @@ type MemoryStorage struct {
 	Releases            map[string]*releases           `json:"releases,omitempty"`     // keyed by function name
 	// EventInvokeConfigs is keyed by function name and qualifier.
 	EventInvokeConfigs map[string]*FunctionEventInvokeConfig `json:"eventInvokeConfigs,omitempty"`
-	baseURL            string
-	region             string
-	accountID          string
-	dataDir            string
+	// StreamCheckpoints is keyed by the UUID of an event source mapping.
+	StreamCheckpoints map[string]*streamCheckpoint `json:"streamCheckpoints,omitempty"`
+	baseURL           string
+	region            string
+	accountID         string
+	dataDir           string
 }
 
 // NewMemoryStorage creates a new in-memory storage.
@@ -129,6 +131,7 @@ func NewMemoryStorage(baseURL string, opts ...Option) *MemoryStorage {
 		FunctionURLs:        make(map[string]*FunctionURLConfig),
 		Releases:            make(map[string]*releases),
 		EventInvokeConfigs:  make(map[string]*FunctionEventInvokeConfig),
+		StreamCheckpoints:   make(map[string]*streamCheckpoint),
 		baseURL:             baseURL,
 		region:              region,
 		accountID:           service.AccountID(),
@@ -208,6 +211,10 @@ func (s *MemoryStorage) UnmarshalJSON(data []byte) error {
 
 	if s.EventInvokeConfigs == nil {
 		s.EventInvokeConfigs = make(map[string]*FunctionEventInvokeConfig)
+	}
+
+	if s.StreamCheckpoints == nil {
+		s.StreamCheckpoints = make(map[string]*streamCheckpoint)
 	}
 
 	return nil
@@ -1000,6 +1007,11 @@ func (s *MemoryStorage) CreateEventSourceMapping(_ context.Context, req *CreateE
 
 	s.EventSourceMappings[mapping.UUID] = mapping
 
+	// A mapping that starts at LATEST reads what arrives from now on.
+	if mapping.readsKinesis() {
+		s.StreamCheckpoints[mapping.UUID] = &streamCheckpoint{Since: time.Now()}
+	}
+
 	s.saveLocked()
 
 	return mapping.clone(), nil
@@ -1034,6 +1046,7 @@ func (s *MemoryStorage) DeleteEventSourceMapping(_ context.Context, uuid string)
 	}
 
 	delete(s.EventSourceMappings, uuid)
+	delete(s.StreamCheckpoints, uuid)
 
 	s.saveLocked()
 

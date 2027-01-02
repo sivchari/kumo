@@ -71,21 +71,27 @@ type InputTransformer struct {
 
 // Target represents a rule target.
 type Target struct {
-	ID               string            `json:"id"`
-	Arn              string            `json:"arn"`
-	RoleArn          string            `json:"roleArn,omitempty"`
-	Input            string            `json:"input,omitempty"`
-	InputPath        string            `json:"inputPath,omitempty"`
-	InputTransformer *InputTransformer `json:"inputTransformer,omitempty"`
-	HTTPParameters   *HTTPParameters   `json:"httpParameters,omitempty"`
-	SQSParameters    *SQSParameters    `json:"sqsParameters,omitempty"`
-	DeadLetterConfig *DeadLetterConfig `json:"deadLetterConfig,omitempty"`
-	RetryPolicy      *RetryPolicy      `json:"retryPolicy,omitempty"`
+	ID                string             `json:"id"`
+	Arn               string             `json:"arn"`
+	RoleArn           string             `json:"roleArn,omitempty"`
+	Input             string             `json:"input,omitempty"`
+	InputPath         string             `json:"inputPath,omitempty"`
+	InputTransformer  *InputTransformer  `json:"inputTransformer,omitempty"`
+	HTTPParameters    *HTTPParameters    `json:"httpParameters,omitempty"`
+	SQSParameters     *SQSParameters     `json:"sqsParameters,omitempty"`
+	KinesisParameters *KinesisParameters `json:"kinesisParameters,omitempty"`
+	DeadLetterConfig  *DeadLetterConfig  `json:"deadLetterConfig,omitempty"`
+	RetryPolicy       *RetryPolicy       `json:"retryPolicy,omitempty"`
 }
 
 // SQSParameters holds the settings of an SQS queue target.
 type SQSParameters struct {
 	MessageGroupID string `json:"MessageGroupId,omitempty"`
+}
+
+// KinesisParameters holds the settings of a Kinesis stream target.
+type KinesisParameters struct {
+	PartitionKeyPath string `json:"PartitionKeyPath,omitempty"`
 }
 
 // DeadLetterConfig names the SQS queue that receives undeliverable events.
@@ -360,8 +366,10 @@ type TargetInput struct {
 	InputTransformer *InputTransformerInput `json:"InputTransformer,omitempty"`
 	HTTPParameters   *HTTPParameters        `json:"HttpParameters,omitempty"`
 	SQSParameters    *SQSParameters         `json:"SqsParameters,omitempty"`
-	DeadLetterConfig *DeadLetterConfig      `json:"DeadLetterConfig,omitempty"`
-	RetryPolicy      *RetryPolicy           `json:"RetryPolicy,omitempty"`
+	// KinesisParameters are those of a Kinesis stream target.
+	KinesisParameters *KinesisParameters `json:"KinesisParameters,omitempty"`
+	DeadLetterConfig  *DeadLetterConfig  `json:"DeadLetterConfig,omitempty"`
+	RetryPolicy       *RetryPolicy       `json:"RetryPolicy,omitempty"`
 }
 
 // PutTargetsRequest is the request for PutTargets.
@@ -440,8 +448,10 @@ type TargetOutput struct {
 	InputTransformer *InputTransformerOutput `json:"InputTransformer,omitempty"`
 	HTTPParameters   *HTTPParameters         `json:"HttpParameters,omitempty"`
 	SQSParameters    *SQSParameters          `json:"SqsParameters,omitempty"`
-	DeadLetterConfig *DeadLetterConfig       `json:"DeadLetterConfig,omitempty"`
-	RetryPolicy      *RetryPolicy            `json:"RetryPolicy,omitempty"`
+	// KinesisParameters are those of a Kinesis stream target.
+	KinesisParameters *KinesisParameters `json:"KinesisParameters,omitempty"`
+	DeadLetterConfig  *DeadLetterConfig  `json:"DeadLetterConfig,omitempty"`
+	RetryPolicy       *RetryPolicy       `json:"RetryPolicy,omitempty"`
 }
 
 // ListTargetsByRuleResponse is the response for ListTargetsByRule.

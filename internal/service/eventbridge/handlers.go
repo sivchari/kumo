@@ -370,9 +370,10 @@ func (s *Service) ListTargetsByRule(w http.ResponseWriter, r *http.Request) {
 			InputPath:      target.InputPath,
 			HTTPParameters: target.HTTPParameters,
 
-			SQSParameters:    target.SQSParameters,
-			DeadLetterConfig: target.DeadLetterConfig,
-			RetryPolicy:      target.RetryPolicy,
+			SQSParameters:     target.SQSParameters,
+			KinesisParameters: target.KinesisParameters,
+			DeadLetterConfig:  target.DeadLetterConfig,
+			RetryPolicy:       target.RetryPolicy,
 		}
 
 		if target.InputTransformer != nil {

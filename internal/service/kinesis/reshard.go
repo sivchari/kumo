@@ -1,6 +1,7 @@
 package kinesis
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"math/big"
@@ -11,6 +12,9 @@ import (
 
 const (
 	uniformScaling = "UNIFORM_SCALING"
+
+	// maxStreamShards is the most shards that UpdateShardCount gives a stream.
+	maxStreamShards = 10000
 
 	// boundarySlack is how far apart two hash keys may be and still count as the
 	// same boundary. Equal ranges of different shard counts differ by a few keys,
@@ -32,6 +36,18 @@ func (s *Shard) hashKeys() (*big.Int, *big.Int) {
 	return start, end
 }
 
+// compareHashKeys compares two hash keys written as decimal numbers without
+// leading zeros, as shards and checked requests have them.
+func compareHashKeys(a, b string) int {
+	return cmp.Or(cmp.Compare(len(a), len(b)), cmp.Compare(a, b))
+}
+
+// covers reports whether the hash key is in the range of the shard.
+func (s *Shard) covers(hashKey string) bool {
+	return compareHashKeys(hashKey, s.HashKeyRange.StartingHashKey) >= 0 &&
+		compareHashKeys(hashKey, s.HashKeyRange.EndingHashKey) <= 0
+}
+
 // openShards returns the open shards of the stream in the order of their hash
 // key ranges.
 func (sd *StreamData) openShards() []*Shard {
@@ -44,10 +60,7 @@ func (sd *StreamData) openShards() []*Shard {
 	}
 
 	slices.SortFunc(open, func(a, b *Shard) int {
-		first, _ := a.hashKeys()
-		second, _ := b.hashKeys()
-
-		return first.Cmp(second)
+		return compareHashKeys(a.HashKeyRange.StartingHashKey, b.HashKeyRange.StartingHashKey)
 	})
 
 	return open
@@ -72,12 +85,14 @@ func (s *MemoryStorage) closeShard(shard *Shard, now time.Time) {
 }
 
 // split replaces the shard by two, the second of which starts at the hash key
-// at.
-func (s *MemoryStorage) split(sd *StreamData, shard *Shard, at *big.Int) {
+// at, and returns them.
+func (s *MemoryStorage) split(sd *StreamData, shard *Shard, at *big.Int) (*Shard, *Shard) {
 	start, end := shard.hashKeys()
 	s.closeShard(shard, time.Now())
-	s.addShard(sd, start, new(big.Int).Sub(at, big.NewInt(1)), shard.ShardID, "")
-	s.addShard(sd, at, end, shard.ShardID, "")
+	lower := s.addShard(sd, start, new(big.Int).Sub(at, big.NewInt(1)), shard.ShardID, "")
+	upper := s.addShard(sd, at, end, shard.ShardID, "")
+
+	return sd.Shards[lower].Shard, sd.Shards[upper].Shard
 }
 
 // merge replaces two adjacent shards by one and returns it.
@@ -104,8 +119,10 @@ func (s *MemoryStorage) merge(sd *StreamData, shard, adjacent *Shard) *Shard {
 func (sd *StreamData) countShards() {
 	var count int32
 
-	for range sd.openShards() {
-		count++
+	for _, data := range sd.Shards {
+		if data.Shard.open() {
+			count++
+		}
 	}
 
 	sd.Stream.ShardCount, sd.Stream.OpenShardCount = count, count
@@ -232,7 +249,7 @@ func (s *MemoryStorage) UpdateShardCount(_ context.Context, streamName string, t
 		}
 
 		current = sd.Stream.OpenShardCount
-		if err := checkShardCountTarget(current, target); err != nil {
+		if err := checkShardCountTarget(current, target, s.openShardCountLocked()); err != nil {
 			return err
 		}
 
@@ -246,88 +263,85 @@ func (s *MemoryStorage) UpdateShardCount(_ context.Context, streamName string, t
 }
 
 // checkShardCountTarget refuses a target above double or below half of the
-// current shard count.
-func checkShardCountTarget(current, target int32) error {
+// current shard count, above what a stream holds, or past the shard limit of
+// the account, whose streams have accountShards open.
+func checkShardCountTarget(current, target, accountShards int32) error {
 	var message string
+
+	code := errLimitExceeded
 
 	switch {
 	case target < 1:
 		return &ServiceError{Code: errValidation, Message: "TargetShardCount must be at least 1"}
 	case int64(target) > 2*int64(current):
-		message = "UpdateShardCount cannot scale up over double your current open shard count."
+		code, message = errInvalidArgument, "UpdateShardCount cannot scale up over double your current open shard count."
 	case 2*int64(target) < int64(current):
-		message = "UpdateShardCount cannot scale down below half your current open shard count."
+		code, message = errInvalidArgument, "UpdateShardCount cannot scale down below half your current open shard count."
+	case target > maxStreamShards:
+		message = fmt.Sprintf("UpdateShardCount cannot scale up to more than %d shards in a stream.", maxStreamShards)
+	case current > maxStreamShards && target == maxStreamShards:
+		message = fmt.Sprintf("A stream with more than %d shards can only be scaled down to less than that.", maxStreamShards)
+	case target > current && int64(accountShards)-int64(current)+int64(target) > shardLimit:
+		message = fmt.Sprintf("UpdateShardCount cannot exceed the account's limit of %d open shards.", shardLimit)
 	default:
 		return nil
 	}
 
 	return &ServiceError{
-		Code:    errInvalidArgument,
+		Code:    code,
 		Message: fmt.Sprintf("%s Current open shard count: %d Target shard count: %d", message, current, target),
 	}
 }
 
 // reshard splits the open shards at the boundaries of target equal ranges, then
-// merges those within each range.
+// merges those within each range. The stream is locked meanwhile: the shards
+// and the boundaries are both in the order of their hash keys, so that one pass
+// over each does it.
 func (s *MemoryStorage) reshard(sd *StreamData, target int32) {
-	ranges := calculateHashKeyRanges(target)
-	boundaries := make([]*big.Int, 0, len(ranges))
-
-	for _, r := range ranges {
-		boundary, _ := new(big.Int).SetString(r.StartingHashKey, 10)
-		boundaries = append(boundaries, s.splitAt(sd, boundary))
-	}
-
-	for i, start := range boundaries {
-		var next *big.Int
-		if i+1 < len(boundaries) {
-			next = boundaries[i+1]
+	for _, shards := range s.splitAtBoundaries(sd, target) {
+		merged := shards[0]
+		for _, shard := range shards[1:] {
+			merged = s.merge(sd, merged, shard)
 		}
-
-		s.mergeRange(sd, start, next)
 	}
 }
 
-// splitAt makes a shard start at the boundary, and returns the hash key that
-// one starts at.
-func (s *MemoryStorage) splitAt(sd *StreamData, boundary *big.Int) *big.Int {
+// splitAtBoundaries splits the open shards so that one starts at each boundary
+// of target equal ranges, and returns the open shards of each range.
+func (s *MemoryStorage) splitAtBoundaries(sd *StreamData, target int32) [][]*Shard {
+	open := sd.openShards()
+	groups := make([][]*Shard, 0, target)
 	slack := big.NewInt(boundarySlack)
 
-	for _, shard := range sd.openShards() {
-		start, end := shard.hashKeys()
-		if new(big.Int).Abs(new(big.Int).Sub(start, boundary)).Cmp(slack) <= 0 {
-			return start
+	for _, r := range calculateHashKeyRanges(target) {
+		boundary, _ := new(big.Int).SetString(r.StartingHashKey, 10)
+
+		// The shards before the boundary belong to the range before it.
+		for len(open) > 0 {
+			start, end := open[0].hashKeys()
+			if new(big.Int).Abs(new(big.Int).Sub(start, boundary)).Cmp(slack) <= 0 {
+				break
+			}
+
+			if end.Cmp(boundary) >= 0 {
+				var lower *Shard
+
+				lower, open[0] = s.split(sd, open[0], boundary)
+				groups[len(groups)-1] = append(groups[len(groups)-1], lower)
+
+				break
+			}
+
+			groups[len(groups)-1] = append(groups[len(groups)-1], open[0])
+			open = open[1:]
 		}
 
-		if boundary.Cmp(start) > 0 && boundary.Cmp(end) <= 0 {
-			s.split(sd, shard, boundary)
-
-			break
-		}
+		groups = append(groups, nil)
 	}
 
-	return boundary
-}
+	groups[len(groups)-1] = open
 
-// mergeRange merges the open shards that start at from or above and below to,
-// which is nil for the last range.
-func (s *MemoryStorage) mergeRange(sd *StreamData, from, to *big.Int) {
-	var merged *Shard
-
-	for _, shard := range sd.openShards() {
-		start, _ := shard.hashKeys()
-		if start.Cmp(from) < 0 || (to != nil && start.Cmp(to) >= 0) {
-			continue
-		}
-
-		if merged == nil {
-			merged = shard
-
-			continue
-		}
-
-		merged = s.merge(sd, merged, shard)
-	}
+	return groups
 }
 
 // SplitShard handles the SplitShard API.

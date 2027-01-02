@@ -148,6 +148,7 @@ type MemoryStorage struct {
 	stateMachineStarter StateMachineStarter
 	queueSender         QueueSender
 	functionInvoker     FunctionInvoker
+	streamPublisher     StreamPublisher
 	// tokens holds the accessToken of each *Connection that authorizes with
 	// OAuth. It is not saved, so a token is asked for again after a restart.
 	tokens sync.Map
@@ -566,9 +567,10 @@ func convertTargetInput(t *TargetInput) *Target {
 		InputPath:      t.InputPath,
 		HTTPParameters: t.HTTPParameters,
 
-		SQSParameters:    t.SQSParameters,
-		DeadLetterConfig: t.DeadLetterConfig,
-		RetryPolicy:      t.RetryPolicy,
+		SQSParameters:     t.SQSParameters,
+		KinesisParameters: t.KinesisParameters,
+		DeadLetterConfig:  t.DeadLetterConfig,
+		RetryPolicy:       t.RetryPolicy,
 	}
 
 	if t.InputTransformer != nil {
@@ -613,8 +615,9 @@ func (s *MemoryStorage) PutTargets(_ context.Context, eventBusName, ruleName str
 
 	var failedEntries []PutTargetsResultEntry
 
-	for _, t := range targets {
-		target := convertTargetInput(&t)
+	for n := range targets {
+		t := &targets[n]
+		target := convertTargetInput(t)
 
 		// Find and update existing target or add new one.
 		found := false
@@ -831,7 +834,7 @@ func (s *MemoryStorage) targetSender(target *Target, event []byte, rule matchedR
 
 	dest := s.resolveAPIDestination(target.Arn)
 	publisher, starter := s.snsPublisher, s.stateMachineStarter
-	queues, functions := s.queueSender, s.functionInvoker
+	queues, functions, streams := s.queueSender, s.functionInvoker, s.streamPublisher
 
 	switch {
 	case dest != nil:
@@ -848,6 +851,8 @@ func (s *MemoryStorage) targetSender(target *Target, event []byte, rule matchedR
 		return func() error { return s.deliverToSNS(publisher, target, payload) }
 	case isStateMachineArn(target.Arn) && starter != nil:
 		return func() error { return s.deliverToStateMachine(starter, target, payload) }
+	case isKinesisStreamArn(target.Arn) && streams != nil:
+		return func() error { return s.deliverToKinesis(streams, target, event, payload) }
 	default:
 		return nil
 	}

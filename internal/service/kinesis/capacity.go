@@ -91,17 +91,30 @@ func (s *MemoryStorage) Limits(_ context.Context) (*DescribeLimitsResponse, erro
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	limits := &DescribeLimitsResponse{ShardLimit: shardLimit, OnDemandStreamCountLimit: onDemandStreamLimit}
+	limits := &DescribeLimitsResponse{
+		ShardLimit:               shardLimit,
+		OpenShardCount:           s.openShardCountLocked(),
+		OnDemandStreamCountLimit: onDemandStreamLimit,
+	}
 
 	for _, sd := range s.Streams {
-		limits.OpenShardCount += sd.Stream.OpenShardCount
-
 		if sd.Stream.mode() == streamModeOnDemand {
 			limits.OnDemandStreamCount++
 		}
 	}
 
 	return limits, nil
+}
+
+// openShardCountLocked returns how many shards the account has open.
+func (s *MemoryStorage) openShardCountLocked() int32 {
+	var count int32
+
+	for _, sd := range s.Streams {
+		count += sd.Stream.OpenShardCount
+	}
+
+	return count
 }
 
 // UpdateStreamMode handles the UpdateStreamMode API.

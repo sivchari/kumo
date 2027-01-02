@@ -133,6 +133,10 @@ func validateTarget(t *TargetInput) error {
 		return fmt.Errorf("SqsParameters.MessageGroupId (maximum length %d)", maxMessageGroupIDLength)
 	}
 
+	if err := validateKinesisParameters(t.KinesisParameters); err != nil {
+		return err
+	}
+
 	if c := t.DeadLetterConfig; c != nil && c.Arn != "" && !isStandardQueueArn(c.Arn) {
 		return fmt.Errorf("DeadLetterConfig.Arn (%s is not the ARN of a standard SQS queue)", c.Arn)
 	}
