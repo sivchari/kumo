@@ -96,6 +96,12 @@ func TestMemoryStorage_OlderSnapshot(t *testing.T) {
 	if err != nil || len(got.Events) != 3 || got.Events[0].IngestionTime != 7 {
 		t.Fatalf("GetLogEvents() = %+v, %v, want three events ingested at 7", got, err)
 	}
+
+	// It saved no class for a group created without one.
+	groups, err := storage.DescribeLogGroups(t.Context(), &DescribeLogGroupsRequest{LogGroupClass: classStandard})
+	if err != nil || len(groups.LogGroups) != 1 {
+		t.Fatalf("DescribeLogGroups() = %+v, %v, want the group as a Standard one", groups, err)
+	}
 }
 
 // The test module's SDK has no FilterLogEvents startFromHead to ask for this.
