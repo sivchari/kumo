@@ -21,7 +21,7 @@
       "CustomerOwnedIpv4Pool": null,
       "DNSName": "elb-internal dns",
       "EnablePrefixForIpv6SourceNat": "",
-      "EnforceSecurityGroupInboundRulesOnPrivateLinkTraffic": null,
+      "EnforceSecurityGroupInboundRulesOnPrivateLinkTraffic": "on",
       "IpAddressType": "dualstack",
       "IpamPools": null,
       "LoadBalancerArn": "elb-internal arn",
