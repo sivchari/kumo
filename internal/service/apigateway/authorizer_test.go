@@ -297,6 +297,9 @@ func TestEvaluateAuthorizerResponse(t *testing.T) {
 	allowOf := func(resource string) string {
 		return policy(`{"Effect":"Allow","Resource":"` + resource + `"}`)
 	}
+	allowTo := func(action string) string {
+		return policy(`{"Action":` + action + `,"Effect":"Allow","Resource":"*"}`)
+	}
 
 	for name, tt := range map[string]struct {
 		payload string
@@ -309,6 +312,12 @@ func TestEvaluateAuthorizerResponse(t *testing.T) {
 		"another method":          {payload: allowOf(other), want: http.StatusForbidden},
 		"only a prefix of it":     {payload: allowOf(strings.TrimSuffix(testMethodArn, "s")), want: http.StatusForbidden},
 		"deny wins over allow":    {payload: policy(allow + `,{"Effect":"Deny","Resource":"` + testMethodArn + `"}`), want: http.StatusForbidden},
+		"invoke action":           {payload: allowTo(`"execute-api:Invoke"`)},
+		"action in another case":  {payload: allowTo(`"Execute-API:invoke"`)},
+		"action wildcard":         {payload: allowTo(`["s3:GetObject","execute-api:*"]`)},
+		"every action":            {payload: allowTo(`"*"`)},
+		"another action":          {payload: allowTo(`"s3:GetObject"`), want: http.StatusForbidden},
+		"deny of another action":  {payload: policy(allow + `,{"Action":"s3:*","Effect":"Deny","Resource":"*"}`)},
 		"policy of HTTP APIs":     {payload: `{"isAuthorized":true}`, want: http.StatusInternalServerError},
 		"policy without a caller": {payload: `{"policyDocument":{"Statement":[` + allow + `]}}`, want: http.StatusInternalServerError},
 		"not JSON":                {payload: `Allow`, want: http.StatusInternalServerError},

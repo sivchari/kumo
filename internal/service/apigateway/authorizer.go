@@ -37,9 +37,6 @@ const (
 	// returned policy is matched against.
 	executeAPIRegion = "us-east-1"
 
-	effectAllow = "Allow"
-	effectDeny  = "Deny"
-
 	// unauthorizedErrorMessage is the error a Lambda authorizer raises to ask
 	// for a 401 instead of a 403.
 	unauthorizedErrorMessage = "Unauthorized"
@@ -476,97 +473,9 @@ func evaluateAuthorizerResponse(payload []byte, methodArn string) int {
 		return http.StatusInternalServerError
 	}
 
-	if !evaluatePolicy(out.PolicyDocument, methodArn) {
+	if !out.PolicyDocument.Allows(methodArn) {
 		return http.StatusForbidden
 	}
 
 	return 0
-}
-
-// evaluatePolicy applies IAM semantics: an explicit matching Deny wins; a
-// matching Allow with no matching Deny permits; anything else denies.
-func evaluatePolicy(doc PolicyDocument, methodArn string) bool {
-	allowed := false
-
-	for _, st := range doc.Statement {
-		if !statementMatches(st, methodArn) {
-			continue
-		}
-
-		if st.Effect == effectDeny {
-			return false
-		}
-
-		if st.Effect == effectAllow {
-			allowed = true
-		}
-	}
-
-	return allowed
-}
-
-// statementMatches reports whether any Resource in the statement matches
-// methodArn, expanding AWS-style wildcards.
-func statementMatches(st PolicyStatement, methodArn string) bool {
-	for _, res := range rawToStrings(st.Resource) {
-		if wildcardMatch(res, methodArn) {
-			return true
-		}
-	}
-
-	return false
-}
-
-// rawToStrings normalizes a JSON value that may be a string or an array of
-// strings into a slice.
-func rawToStrings(raw json.RawMessage) []string {
-	if len(raw) == 0 {
-		return nil
-	}
-
-	var single string
-	if err := json.Unmarshal(raw, &single); err == nil {
-		return []string{single}
-	}
-
-	var many []string
-	if err := json.Unmarshal(raw, &many); err == nil {
-		return many
-	}
-
-	return nil
-}
-
-// wildcardMatch reports whether s matches an AWS resource pattern where '*'
-// matches any sequence of characters and '?' matches any single character.
-func wildcardMatch(pattern, s string) bool {
-	var (
-		i, j int
-		star = -1
-		mark int
-	)
-
-	for i < len(s) {
-		switch {
-		case j < len(pattern) && (pattern[j] == '?' || pattern[j] == s[i]):
-			i++
-			j++
-		case j < len(pattern) && pattern[j] == '*':
-			star = j
-			mark = i
-			j++
-		case star != -1:
-			j = star + 1
-			mark++
-			i = mark
-		default:
-			return false
-		}
-	}
-
-	for j < len(pattern) && pattern[j] == '*' {
-		j++
-	}
-
-	return j == len(pattern)
 }
