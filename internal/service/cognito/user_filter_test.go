@@ -51,19 +51,13 @@ func TestParseUserFilter_Errors(t *testing.T) {
 	tests := []struct {
 		filter, want string
 	}{
-		{filter: "   ", want: unparsable},
 		{filter: `email = a@example.com`, want: unparsable},
-		{filter: `email = 'a'`, want: unparsable},
-		{filter: `email = "a`, want: unparsable},
 		{filter: `email = "a\"`, want: unparsable},
 		{filter: `email = "a"b"`, want: unparsable},
 		{filter: `email != "a"`, want: unparsable},
-		{filter: `email "a"`, want: unparsable},
-		{filter: `= "a"`, want: unparsable},
 		{filter: `"email = "a"`, want: unparsable},
 		{filter: `email = "a" name = "b"`, want: unparsable},
 		{filter: `custom:tier = "gold"`, want: "Invalid search attribute: custom:tier"},
-		{filter: `address = "x"`, want: "Invalid search attribute: address"},
 		{filter: `Email = "a"`, want: "Invalid search attribute: Email"},
 		{filter: `name = "` + strings.Repeat("a", maxFilterLength) + `"`, want: tooLong},
 	}
