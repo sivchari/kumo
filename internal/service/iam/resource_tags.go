@@ -10,12 +10,14 @@ import (
 // carries tags.
 type TaggedResource int
 
-// The kinds of TaggedResource: a policy is identified by its ARN, an instance
-// profile by its name and an OIDC provider by its ARN.
+// The kinds of TaggedResource: an instance profile is identified by its name,
+// an MFA device by its serial number and the others by their ARN.
 const (
 	TaggedPolicy TaggedResource = iota + 1
 	TaggedInstanceProfile
 	TaggedOIDCProvider
+	TaggedSAMLProvider
+	TaggedMFADevice
 )
 
 // ResourceTags is one page of the tags of a resource.
@@ -98,6 +100,18 @@ func (s *MemoryStorage) tagsLocked(kind TaggedResource, id string) (*[]Tag, stri
 		if provider, ok := s.OIDCProviders[id]; ok {
 			return &provider.Tags, id, nil
 		}
+	case TaggedSAMLProvider:
+		if provider, ok := s.SAMLProviders[id]; ok {
+			return &provider.Tags, id, nil
+		}
+
+		return nil, "", noSuchSAMLProvider(id)
+	case TaggedMFADevice:
+		if device, ok := s.MFADevices[id]; ok {
+			return &device.Tags, id, nil
+		}
+
+		return nil, "", noSuchMFADevice(id)
 	}
 
 	return nil, "", noSuchProvider(id)
@@ -112,6 +126,10 @@ func (k TaggedResource) quota() string {
 		return "InstanceProfileTags"
 	case TaggedOIDCProvider:
 		return "OpenIDConnectProviderTags"
+	case TaggedSAMLProvider:
+		return "SAMLProviderTags"
+	case TaggedMFADevice:
+		return "MFADeviceTags"
 	}
 
 	return ""
@@ -184,6 +202,10 @@ var (
 	providerMember = taggedMember{kind: TaggedOIDCProvider, name: "OpenIDConnectProviderArn", validate: func(v string) *Error {
 		return validateArn("OpenIDConnectProviderArn", v)
 	}}
+	samlMember = taggedMember{kind: TaggedSAMLProvider, name: "SAMLProviderArn", validate: func(v string) *Error {
+		return validateArn("SAMLProviderArn", v)
+	}}
+	mfaMember = taggedMember{kind: TaggedMFADevice, name: "SerialNumber", validate: validateSerialNumber}
 )
 
 // tagResource applies a tagging request, and reports whether it succeeded; a

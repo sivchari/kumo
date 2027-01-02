@@ -28,6 +28,7 @@ func newIAMCmd() *cobra.Command {
 		newIAMAttachRolePolicyCmd(),
 		newIAMAttachUserPolicyCmd(),
 		newIAMCreateAccessKeyCmd(),
+		newIAMCreateAccountAliasCmd(),
 		newIAMCreateGroupCmd(),
 		newIAMCreateInstanceProfileCmd(),
 		newIAMCreateLoginProfileCmd(),
@@ -35,8 +36,15 @@ func newIAMCmd() *cobra.Command {
 		newIAMCreatePolicyCmd(),
 		newIAMCreatePolicyVersionCmd(),
 		newIAMCreateRoleCmd(),
+		newIAMCreateSAMLProviderCmd(),
+		renamedCommand(newIAMCreateSAMLProviderCmd(), "create-s-a-m-l-provider"),
+		newIAMCreateServiceLinkedRoleCmd(),
+		newIAMCreateServiceSpecificCredentialCmd(),
 		newIAMCreateUserCmd(),
+		newIAMCreateVirtualMFADeviceCmd(),
+		newIAMDeactivateMFADeviceCmd(),
 		newIAMDeleteAccessKeyCmd(),
+		newIAMDeleteAccountAliasCmd(),
 		newIAMDeleteGroupCmd(),
 		newIAMDeleteGroupPolicyCmd(),
 		newIAMDeleteInstanceProfileCmd(),
@@ -47,13 +55,23 @@ func newIAMCmd() *cobra.Command {
 		newIAMDeleteRoleCmd(),
 		newIAMDeleteRolePermissionsBoundaryCmd(),
 		newIAMDeleteRolePolicyCmd(),
+		newIAMDeleteSAMLProviderCmd(),
+		renamedCommand(newIAMDeleteSAMLProviderCmd(), "delete-s-a-m-l-provider"),
+		newIAMDeleteSSHPublicKeyCmd(),
+		renamedCommand(newIAMDeleteSSHPublicKeyCmd(), "delete-s-s-h-public-key"),
+		newIAMDeleteServiceLinkedRoleCmd(),
+		newIAMDeleteServiceSpecificCredentialCmd(),
+		newIAMDeleteSigningCertificateCmd(),
 		newIAMDeleteUserCmd(),
 		newIAMDeleteUserPermissionsBoundaryCmd(),
 		newIAMDeleteUserPolicyCmd(),
+		newIAMDeleteVirtualMFADeviceCmd(),
 		newIAMDetachGroupPolicyCmd(),
 		newIAMDetachRolePolicyCmd(),
 		newIAMDetachUserPolicyCmd(),
+		newIAMEnableMFADeviceCmd(),
 		newIAMGetAccessKeyLastUsedCmd(),
+		newIAMGetAccountSummaryCmd(),
 		newIAMGetGroupCmd(),
 		newIAMGetGroupPolicyCmd(),
 		newIAMGetInstanceProfileCmd(),
@@ -63,9 +81,15 @@ func newIAMCmd() *cobra.Command {
 		newIAMGetPolicyVersionCmd(),
 		newIAMGetRoleCmd(),
 		newIAMGetRolePolicyCmd(),
+		newIAMGetSAMLProviderCmd(),
+		renamedCommand(newIAMGetSAMLProviderCmd(), "get-s-a-m-l-provider"),
+		newIAMGetSSHPublicKeyCmd(),
+		renamedCommand(newIAMGetSSHPublicKeyCmd(), "get-s-s-h-public-key"),
+		newIAMGetServiceLinkedRoleDeletionStatusCmd(),
 		newIAMGetUserCmd(),
 		newIAMGetUserPolicyCmd(),
 		newIAMListAccessKeysCmd(),
+		newIAMListAccountAliasesCmd(),
 		newIAMListAttachedGroupPoliciesCmd(),
 		newIAMListAttachedRolePoliciesCmd(),
 		newIAMListAttachedUserPoliciesCmd(),
@@ -76,6 +100,8 @@ func newIAMCmd() *cobra.Command {
 		newIAMListInstanceProfileTagsCmd(),
 		newIAMListInstanceProfilesCmd(),
 		newIAMListInstanceProfilesForRoleCmd(),
+		newIAMListMFADeviceTagsCmd(),
+		newIAMListMFADevicesCmd(),
 		newIAMListOpenIDConnectProviderTagsCmd(),
 		newIAMListOpenIDConnectProvidersCmd(),
 		newIAMListPoliciesCmd(),
@@ -84,9 +110,18 @@ func newIAMCmd() *cobra.Command {
 		newIAMListRolePoliciesCmd(),
 		newIAMListRoleTagsCmd(),
 		newIAMListRolesCmd(),
+		newIAMListSAMLProviderTagsCmd(),
+		renamedCommand(newIAMListSAMLProviderTagsCmd(), "list-s-a-m-l-provider-tags"),
+		newIAMListSAMLProvidersCmd(),
+		renamedCommand(newIAMListSAMLProvidersCmd(), "list-s-a-m-l-providers"),
+		newIAMListSSHPublicKeysCmd(),
+		renamedCommand(newIAMListSSHPublicKeysCmd(), "list-s-s-h-public-keys"),
+		newIAMListServiceSpecificCredentialsCmd(),
+		newIAMListSigningCertificatesCmd(),
 		newIAMListUserPoliciesCmd(),
 		newIAMListUserTagsCmd(),
 		newIAMListUsersCmd(),
+		newIAMListVirtualMFADevicesCmd(),
 		newIAMPutGroupPolicyCmd(),
 		newIAMPutRolePermissionsBoundaryCmd(),
 		newIAMPutRolePolicyCmd(),
@@ -95,16 +130,23 @@ func newIAMCmd() *cobra.Command {
 		newIAMRemoveClientIDFromOpenIDConnectProviderCmd(),
 		newIAMRemoveRoleFromInstanceProfileCmd(),
 		newIAMRemoveUserFromGroupCmd(),
+		newIAMResetServiceSpecificCredentialCmd(),
 		newIAMSetDefaultPolicyVersionCmd(),
 		newIAMTagInstanceProfileCmd(),
+		newIAMTagMFADeviceCmd(),
 		newIAMTagOpenIDConnectProviderCmd(),
 		newIAMTagPolicyCmd(),
 		newIAMTagRoleCmd(),
+		newIAMTagSAMLProviderCmd(),
+		renamedCommand(newIAMTagSAMLProviderCmd(), "tag-s-a-m-l-provider"),
 		newIAMTagUserCmd(),
 		newIAMUntagInstanceProfileCmd(),
+		newIAMUntagMFADeviceCmd(),
 		newIAMUntagOpenIDConnectProviderCmd(),
 		newIAMUntagPolicyCmd(),
 		newIAMUntagRoleCmd(),
+		newIAMUntagSAMLProviderCmd(),
+		renamedCommand(newIAMUntagSAMLProviderCmd(), "untag-s-a-m-l-provider"),
 		newIAMUntagUserCmd(),
 		newIAMUpdateAccessKeyCmd(),
 		newIAMUpdateAssumeRolePolicyCmd(),
@@ -112,7 +154,17 @@ func newIAMCmd() *cobra.Command {
 		newIAMUpdateLoginProfileCmd(),
 		newIAMUpdateOpenIDConnectProviderThumbprintCmd(),
 		newIAMUpdateRoleCmd(),
+		newIAMUpdateRoleDescriptionCmd(),
+		newIAMUpdateSAMLProviderCmd(),
+		renamedCommand(newIAMUpdateSAMLProviderCmd(), "update-s-a-m-l-provider"),
+		newIAMUpdateSSHPublicKeyCmd(),
+		renamedCommand(newIAMUpdateSSHPublicKeyCmd(), "update-s-s-h-public-key"),
+		newIAMUpdateServiceSpecificCredentialCmd(),
+		newIAMUpdateSigningCertificateCmd(),
 		newIAMUpdateUserCmd(),
+		newIAMUploadSSHPublicKeyCmd(),
+		renamedCommand(newIAMUploadSSHPublicKeyCmd(), "upload-s-s-h-public-key"),
+		newIAMUploadSigningCertificateCmd(),
 	)
 
 	return cmd
@@ -412,6 +464,42 @@ func newIAMCreateAccessKeyCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&userName, "user-name", "", "User name")
+
+	return cmd
+}
+
+func newIAMCreateAccountAliasCmd() *cobra.Command {
+	var accountAlias string
+
+	cmd := &cobra.Command{
+		Use:   "create-account-alias",
+		Short: "CreateAccountAlias",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := iam.NewFromConfig(cfg, func(o *iam.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &iam.CreateAccountAliasInput{}
+
+			if cmd.Flags().Changed("account-alias") {
+				input.AccountAlias = aws.String(accountAlias)
+			}
+
+			_, err = client.CreateAccountAlias(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("create-account-alias failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&accountAlias, "account-alias", "", "Account alias")
 
 	return cmd
 }
@@ -866,6 +954,190 @@ func newIAMCreateRoleCmd() *cobra.Command {
 	return cmd
 }
 
+func newIAMCreateSAMLProviderCmd() *cobra.Command {
+	var name string
+	var sAMLMetadataDocument string
+	var addPrivateKey string
+	var assertionEncryptionMode string
+	var tags []string
+
+	cmd := &cobra.Command{
+		Use:   "create-saml-provider",
+		Short: "CreateSAMLProvider",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := iam.NewFromConfig(cfg, func(o *iam.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &iam.CreateSAMLProviderInput{}
+
+			if cmd.Flags().Changed("name") {
+				input.Name = aws.String(name)
+			}
+
+			if cmd.Flags().Changed("saml-metadata-document") {
+				input.SAMLMetadataDocument = aws.String(sAMLMetadataDocument)
+			}
+
+			if cmd.Flags().Changed("add-private-key") {
+				input.AddPrivateKey = aws.String(addPrivateKey)
+			}
+
+			if cmd.Flags().Changed("assertion-encryption-mode") {
+				input.AssertionEncryptionMode = types.AssertionEncryptionModeType(assertionEncryptionMode)
+			}
+
+			for _, raw := range tags {
+				var val types.Tag
+				if err := cligen.SetFieldsFromKV(reflect.ValueOf(&val).Elem(), raw); err != nil {
+					return fmt.Errorf("create-saml-provider: parse --tags: %w", err)
+				}
+				input.Tags = append(input.Tags, val)
+			}
+
+			out, err := client.CreateSAMLProvider(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("create-saml-provider failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&name, "name", "", "Name")
+
+	cmd.Flags().StringVar(&sAMLMetadataDocument, "saml-metadata-document", "", "Saml metadata document")
+
+	cmd.Flags().StringVar(&addPrivateKey, "add-private-key", "", "Add private key")
+
+	cmd.Flags().StringVar(&assertionEncryptionMode, "assertion-encryption-mode", "", "Assertion encryption mode")
+
+	cmd.Flags().StringArrayVar(&tags, "tags", nil, "Tags (key=value,key2=value2, repeatable)")
+
+	aliasFlags(cmd, map[string]string{
+		"s-a-m-l-metadata-document": "saml-metadata-document",
+	})
+
+	return cmd
+}
+
+func newIAMCreateServiceLinkedRoleCmd() *cobra.Command {
+	var aWSServiceName string
+	var customSuffix string
+	var description string
+
+	cmd := &cobra.Command{
+		Use:   "create-service-linked-role",
+		Short: "CreateServiceLinkedRole",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := iam.NewFromConfig(cfg, func(o *iam.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &iam.CreateServiceLinkedRoleInput{}
+
+			if cmd.Flags().Changed("aws-service-name") {
+				input.AWSServiceName = aws.String(aWSServiceName)
+			}
+
+			if cmd.Flags().Changed("custom-suffix") {
+				input.CustomSuffix = aws.String(customSuffix)
+			}
+
+			if cmd.Flags().Changed("description") {
+				input.Description = aws.String(description)
+			}
+
+			out, err := client.CreateServiceLinkedRole(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("create-service-linked-role failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&aWSServiceName, "aws-service-name", "", "Aws service name")
+
+	cmd.Flags().StringVar(&customSuffix, "custom-suffix", "", "Custom suffix")
+
+	cmd.Flags().StringVar(&description, "description", "", "Description")
+
+	return cmd
+}
+
+func newIAMCreateServiceSpecificCredentialCmd() *cobra.Command {
+	var serviceName string
+	var userName string
+	var credentialAgeDays int32
+
+	cmd := &cobra.Command{
+		Use:   "create-service-specific-credential",
+		Short: "CreateServiceSpecificCredential",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := iam.NewFromConfig(cfg, func(o *iam.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &iam.CreateServiceSpecificCredentialInput{}
+
+			if cmd.Flags().Changed("service-name") {
+				input.ServiceName = aws.String(serviceName)
+			}
+
+			if cmd.Flags().Changed("user-name") {
+				input.UserName = aws.String(userName)
+			}
+
+			if cmd.Flags().Changed("credential-age-days") {
+				input.CredentialAgeDays = aws.Int32(credentialAgeDays)
+			}
+
+			out, err := client.CreateServiceSpecificCredential(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("create-service-specific-credential failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&serviceName, "service-name", "", "Service name")
+
+	cmd.Flags().StringVar(&userName, "user-name", "", "User name")
+
+	cmd.Flags().Int32Var(&credentialAgeDays, "credential-age-days", 0, "Credential age days")
+
+	return cmd
+}
+
 func newIAMCreateUserCmd() *cobra.Command {
 	var userName string
 	var path string
@@ -931,6 +1203,107 @@ func newIAMCreateUserCmd() *cobra.Command {
 	return cmd
 }
 
+func newIAMCreateVirtualMFADeviceCmd() *cobra.Command {
+	var virtualMFADeviceName string
+	var path string
+	var tags []string
+
+	cmd := &cobra.Command{
+		Use:   "create-virtual-mfa-device",
+		Short: "CreateVirtualMFADevice",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := iam.NewFromConfig(cfg, func(o *iam.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &iam.CreateVirtualMFADeviceInput{}
+
+			if cmd.Flags().Changed("virtual-mfa-device-name") {
+				input.VirtualMFADeviceName = aws.String(virtualMFADeviceName)
+			}
+
+			if cmd.Flags().Changed("path") {
+				input.Path = aws.String(path)
+			}
+
+			for _, raw := range tags {
+				var val types.Tag
+				if err := cligen.SetFieldsFromKV(reflect.ValueOf(&val).Elem(), raw); err != nil {
+					return fmt.Errorf("create-virtual-mfa-device: parse --tags: %w", err)
+				}
+				input.Tags = append(input.Tags, val)
+			}
+
+			out, err := client.CreateVirtualMFADevice(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("create-virtual-mfa-device failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&virtualMFADeviceName, "virtual-mfa-device-name", "", "Virtual mfa device name")
+
+	cmd.Flags().StringVar(&path, "path", "", "Path")
+
+	cmd.Flags().StringArrayVar(&tags, "tags", nil, "Tags (key=value,key2=value2, repeatable)")
+
+	return cmd
+}
+
+func newIAMDeactivateMFADeviceCmd() *cobra.Command {
+	var serialNumber string
+	var userName string
+
+	cmd := &cobra.Command{
+		Use:   "deactivate-mfa-device",
+		Short: "DeactivateMFADevice",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := iam.NewFromConfig(cfg, func(o *iam.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &iam.DeactivateMFADeviceInput{}
+
+			if cmd.Flags().Changed("serial-number") {
+				input.SerialNumber = aws.String(serialNumber)
+			}
+
+			if cmd.Flags().Changed("user-name") {
+				input.UserName = aws.String(userName)
+			}
+
+			_, err = client.DeactivateMFADevice(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("deactivate-mfa-device failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&serialNumber, "serial-number", "", "Serial number")
+
+	cmd.Flags().StringVar(&userName, "user-name", "", "User name")
+
+	return cmd
+}
+
 func newIAMDeleteAccessKeyCmd() *cobra.Command {
 	var accessKeyId string
 	var userName string
@@ -970,6 +1343,42 @@ func newIAMDeleteAccessKeyCmd() *cobra.Command {
 	cmd.Flags().StringVar(&accessKeyId, "access-key-id", "", "Access key id")
 
 	cmd.Flags().StringVar(&userName, "user-name", "", "User name")
+
+	return cmd
+}
+
+func newIAMDeleteAccountAliasCmd() *cobra.Command {
+	var accountAlias string
+
+	cmd := &cobra.Command{
+		Use:   "delete-account-alias",
+		Short: "DeleteAccountAlias",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := iam.NewFromConfig(cfg, func(o *iam.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &iam.DeleteAccountAliasInput{}
+
+			if cmd.Flags().Changed("account-alias") {
+				input.AccountAlias = aws.String(accountAlias)
+			}
+
+			_, err = client.DeleteAccountAlias(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("delete-account-alias failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&accountAlias, "account-alias", "", "Account alias")
 
 	return cmd
 }
@@ -1355,6 +1764,219 @@ func newIAMDeleteRolePolicyCmd() *cobra.Command {
 	return cmd
 }
 
+func newIAMDeleteSAMLProviderCmd() *cobra.Command {
+	var sAMLProviderArn string
+
+	cmd := &cobra.Command{
+		Use:   "delete-saml-provider",
+		Short: "DeleteSAMLProvider",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := iam.NewFromConfig(cfg, func(o *iam.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &iam.DeleteSAMLProviderInput{}
+
+			if cmd.Flags().Changed("saml-provider-arn") {
+				input.SAMLProviderArn = aws.String(sAMLProviderArn)
+			}
+
+			_, err = client.DeleteSAMLProvider(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("delete-saml-provider failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&sAMLProviderArn, "saml-provider-arn", "", "Saml provider arn")
+
+	aliasFlags(cmd, map[string]string{
+		"s-a-m-l-provider-arn": "saml-provider-arn",
+	})
+
+	return cmd
+}
+
+func newIAMDeleteSSHPublicKeyCmd() *cobra.Command {
+	var sSHPublicKeyId string
+	var userName string
+
+	cmd := &cobra.Command{
+		Use:   "delete-ssh-public-key",
+		Short: "DeleteSSHPublicKey",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := iam.NewFromConfig(cfg, func(o *iam.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &iam.DeleteSSHPublicKeyInput{}
+
+			if cmd.Flags().Changed("ssh-public-key-id") {
+				input.SSHPublicKeyId = aws.String(sSHPublicKeyId)
+			}
+
+			if cmd.Flags().Changed("user-name") {
+				input.UserName = aws.String(userName)
+			}
+
+			_, err = client.DeleteSSHPublicKey(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("delete-ssh-public-key failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&sSHPublicKeyId, "ssh-public-key-id", "", "Ssh public key id")
+
+	cmd.Flags().StringVar(&userName, "user-name", "", "User name")
+
+	aliasFlags(cmd, map[string]string{
+		"s-s-h-public-key-id": "ssh-public-key-id",
+	})
+
+	return cmd
+}
+
+func newIAMDeleteServiceLinkedRoleCmd() *cobra.Command {
+	var roleName string
+
+	cmd := &cobra.Command{
+		Use:   "delete-service-linked-role",
+		Short: "DeleteServiceLinkedRole",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := iam.NewFromConfig(cfg, func(o *iam.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &iam.DeleteServiceLinkedRoleInput{}
+
+			if cmd.Flags().Changed("role-name") {
+				input.RoleName = aws.String(roleName)
+			}
+
+			out, err := client.DeleteServiceLinkedRole(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("delete-service-linked-role failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&roleName, "role-name", "", "Role name")
+
+	return cmd
+}
+
+func newIAMDeleteServiceSpecificCredentialCmd() *cobra.Command {
+	var serviceSpecificCredentialId string
+	var userName string
+
+	cmd := &cobra.Command{
+		Use:   "delete-service-specific-credential",
+		Short: "DeleteServiceSpecificCredential",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := iam.NewFromConfig(cfg, func(o *iam.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &iam.DeleteServiceSpecificCredentialInput{}
+
+			if cmd.Flags().Changed("service-specific-credential-id") {
+				input.ServiceSpecificCredentialId = aws.String(serviceSpecificCredentialId)
+			}
+
+			if cmd.Flags().Changed("user-name") {
+				input.UserName = aws.String(userName)
+			}
+
+			_, err = client.DeleteServiceSpecificCredential(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("delete-service-specific-credential failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&serviceSpecificCredentialId, "service-specific-credential-id", "", "Service specific credential id")
+
+	cmd.Flags().StringVar(&userName, "user-name", "", "User name")
+
+	return cmd
+}
+
+func newIAMDeleteSigningCertificateCmd() *cobra.Command {
+	var certificateId string
+	var userName string
+
+	cmd := &cobra.Command{
+		Use:   "delete-signing-certificate",
+		Short: "DeleteSigningCertificate",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := iam.NewFromConfig(cfg, func(o *iam.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &iam.DeleteSigningCertificateInput{}
+
+			if cmd.Flags().Changed("certificate-id") {
+				input.CertificateId = aws.String(certificateId)
+			}
+
+			if cmd.Flags().Changed("user-name") {
+				input.UserName = aws.String(userName)
+			}
+
+			_, err = client.DeleteSigningCertificate(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("delete-signing-certificate failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&certificateId, "certificate-id", "", "Certificate id")
+
+	cmd.Flags().StringVar(&userName, "user-name", "", "User name")
+
+	return cmd
+}
+
 func newIAMDeleteUserCmd() *cobra.Command {
 	var userName string
 
@@ -1466,6 +2088,42 @@ func newIAMDeleteUserPolicyCmd() *cobra.Command {
 	cmd.Flags().StringVar(&policyName, "policy-name", "", "Policy name")
 
 	cmd.Flags().StringVar(&userName, "user-name", "", "User name")
+
+	return cmd
+}
+
+func newIAMDeleteVirtualMFADeviceCmd() *cobra.Command {
+	var serialNumber string
+
+	cmd := &cobra.Command{
+		Use:   "delete-virtual-mfa-device",
+		Short: "DeleteVirtualMFADevice",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := iam.NewFromConfig(cfg, func(o *iam.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &iam.DeleteVirtualMFADeviceInput{}
+
+			if cmd.Flags().Changed("serial-number") {
+				input.SerialNumber = aws.String(serialNumber)
+			}
+
+			_, err = client.DeleteVirtualMFADevice(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("delete-virtual-mfa-device failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&serialNumber, "serial-number", "", "Serial number")
 
 	return cmd
 }
@@ -1599,6 +2257,68 @@ func newIAMDetachUserPolicyCmd() *cobra.Command {
 	return cmd
 }
 
+func newIAMEnableMFADeviceCmd() *cobra.Command {
+	var authenticationCode1 string
+	var authenticationCode2 string
+	var serialNumber string
+	var userName string
+
+	cmd := &cobra.Command{
+		Use:   "enable-mfa-device",
+		Short: "EnableMFADevice",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := iam.NewFromConfig(cfg, func(o *iam.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &iam.EnableMFADeviceInput{}
+
+			if cmd.Flags().Changed("authentication-code1") {
+				input.AuthenticationCode1 = aws.String(authenticationCode1)
+			}
+
+			if cmd.Flags().Changed("authentication-code2") {
+				input.AuthenticationCode2 = aws.String(authenticationCode2)
+			}
+
+			if cmd.Flags().Changed("serial-number") {
+				input.SerialNumber = aws.String(serialNumber)
+			}
+
+			if cmd.Flags().Changed("user-name") {
+				input.UserName = aws.String(userName)
+			}
+
+			_, err = client.EnableMFADevice(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("enable-mfa-device failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&authenticationCode1, "authentication-code1", "", "Authentication code1")
+
+	cmd.Flags().StringVar(&authenticationCode2, "authentication-code2", "", "Authentication code2")
+
+	cmd.Flags().StringVar(&serialNumber, "serial-number", "", "Serial number")
+
+	cmd.Flags().StringVar(&userName, "user-name", "", "User name")
+
+	aliasFlags(cmd, map[string]string{
+		"authentication-code-1": "authentication-code1",
+		"authentication-code-2": "authentication-code2",
+	})
+
+	return cmd
+}
+
 func newIAMGetAccessKeyLastUsedCmd() *cobra.Command {
 	var accessKeyId string
 
@@ -1635,6 +2355,39 @@ func newIAMGetAccessKeyLastUsedCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&accessKeyId, "access-key-id", "", "Access key id")
+
+	return cmd
+}
+
+func newIAMGetAccountSummaryCmd() *cobra.Command {
+
+	cmd := &cobra.Command{
+		Use:   "get-account-summary",
+		Short: "GetAccountSummary",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := iam.NewFromConfig(cfg, func(o *iam.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &iam.GetAccountSummaryInput{}
+
+			out, err := client.GetAccountSummary(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("get-account-summary failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
 
 	return cmd
 }
@@ -2034,6 +2787,148 @@ func newIAMGetRolePolicyCmd() *cobra.Command {
 	return cmd
 }
 
+func newIAMGetSAMLProviderCmd() *cobra.Command {
+	var sAMLProviderArn string
+
+	cmd := &cobra.Command{
+		Use:   "get-saml-provider",
+		Short: "GetSAMLProvider",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := iam.NewFromConfig(cfg, func(o *iam.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &iam.GetSAMLProviderInput{}
+
+			if cmd.Flags().Changed("saml-provider-arn") {
+				input.SAMLProviderArn = aws.String(sAMLProviderArn)
+			}
+
+			out, err := client.GetSAMLProvider(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("get-saml-provider failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&sAMLProviderArn, "saml-provider-arn", "", "Saml provider arn")
+
+	aliasFlags(cmd, map[string]string{
+		"s-a-m-l-provider-arn": "saml-provider-arn",
+	})
+
+	return cmd
+}
+
+func newIAMGetSSHPublicKeyCmd() *cobra.Command {
+	var encoding string
+	var sSHPublicKeyId string
+	var userName string
+
+	cmd := &cobra.Command{
+		Use:   "get-ssh-public-key",
+		Short: "GetSSHPublicKey",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := iam.NewFromConfig(cfg, func(o *iam.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &iam.GetSSHPublicKeyInput{}
+
+			if cmd.Flags().Changed("encoding") {
+				input.Encoding = types.EncodingType(encoding)
+			}
+
+			if cmd.Flags().Changed("ssh-public-key-id") {
+				input.SSHPublicKeyId = aws.String(sSHPublicKeyId)
+			}
+
+			if cmd.Flags().Changed("user-name") {
+				input.UserName = aws.String(userName)
+			}
+
+			out, err := client.GetSSHPublicKey(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("get-ssh-public-key failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&encoding, "encoding", "", "Encoding")
+
+	cmd.Flags().StringVar(&sSHPublicKeyId, "ssh-public-key-id", "", "Ssh public key id")
+
+	cmd.Flags().StringVar(&userName, "user-name", "", "User name")
+
+	aliasFlags(cmd, map[string]string{
+		"s-s-h-public-key-id": "ssh-public-key-id",
+	})
+
+	return cmd
+}
+
+func newIAMGetServiceLinkedRoleDeletionStatusCmd() *cobra.Command {
+	var deletionTaskId string
+
+	cmd := &cobra.Command{
+		Use:   "get-service-linked-role-deletion-status",
+		Short: "GetServiceLinkedRoleDeletionStatus",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := iam.NewFromConfig(cfg, func(o *iam.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &iam.GetServiceLinkedRoleDeletionStatusInput{}
+
+			if cmd.Flags().Changed("deletion-task-id") {
+				input.DeletionTaskId = aws.String(deletionTaskId)
+			}
+
+			out, err := client.GetServiceLinkedRoleDeletionStatus(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("get-service-linked-role-deletion-status failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&deletionTaskId, "deletion-task-id", "", "Deletion task id")
+
+	return cmd
+}
+
 func newIAMGetUserCmd() *cobra.Command {
 	var userName string
 
@@ -2171,6 +3066,53 @@ func newIAMListAccessKeysCmd() *cobra.Command {
 	cmd.Flags().Int32Var(&maxItems, "max-items", 0, "Max items")
 
 	cmd.Flags().StringVar(&userName, "user-name", "", "User name")
+
+	return cmd
+}
+
+func newIAMListAccountAliasesCmd() *cobra.Command {
+	var marker string
+	var maxItems int32
+
+	cmd := &cobra.Command{
+		Use:   "list-account-aliases",
+		Short: "ListAccountAliases",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := iam.NewFromConfig(cfg, func(o *iam.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &iam.ListAccountAliasesInput{}
+
+			if cmd.Flags().Changed("marker") {
+				input.Marker = aws.String(marker)
+			}
+
+			if cmd.Flags().Changed("max-items") {
+				input.MaxItems = aws.Int32(maxItems)
+			}
+
+			out, err := cligen.Paginate(cmd.Context(), client.ListAccountAliases, input, noPaginate)
+			if err != nil {
+				return fmt.Errorf("list-account-aliases failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&marker, "marker", "", "Marker")
+
+	cmd.Flags().Int32Var(&maxItems, "max-items", 0, "Max items")
 
 	return cmd
 }
@@ -2757,6 +3699,114 @@ func newIAMListInstanceProfilesForRoleCmd() *cobra.Command {
 	return cmd
 }
 
+func newIAMListMFADeviceTagsCmd() *cobra.Command {
+	var serialNumber string
+	var marker string
+	var maxItems int32
+
+	cmd := &cobra.Command{
+		Use:   "list-mfa-device-tags",
+		Short: "ListMFADeviceTags",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := iam.NewFromConfig(cfg, func(o *iam.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &iam.ListMFADeviceTagsInput{}
+
+			if cmd.Flags().Changed("serial-number") {
+				input.SerialNumber = aws.String(serialNumber)
+			}
+
+			if cmd.Flags().Changed("marker") {
+				input.Marker = aws.String(marker)
+			}
+
+			if cmd.Flags().Changed("max-items") {
+				input.MaxItems = aws.Int32(maxItems)
+			}
+
+			out, err := cligen.Paginate(cmd.Context(), client.ListMFADeviceTags, input, noPaginate)
+			if err != nil {
+				return fmt.Errorf("list-mfa-device-tags failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&serialNumber, "serial-number", "", "Serial number")
+
+	cmd.Flags().StringVar(&marker, "marker", "", "Marker")
+
+	cmd.Flags().Int32Var(&maxItems, "max-items", 0, "Max items")
+
+	return cmd
+}
+
+func newIAMListMFADevicesCmd() *cobra.Command {
+	var marker string
+	var maxItems int32
+	var userName string
+
+	cmd := &cobra.Command{
+		Use:   "list-mfa-devices",
+		Short: "ListMFADevices",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := iam.NewFromConfig(cfg, func(o *iam.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &iam.ListMFADevicesInput{}
+
+			if cmd.Flags().Changed("marker") {
+				input.Marker = aws.String(marker)
+			}
+
+			if cmd.Flags().Changed("max-items") {
+				input.MaxItems = aws.Int32(maxItems)
+			}
+
+			if cmd.Flags().Changed("user-name") {
+				input.UserName = aws.String(userName)
+			}
+
+			out, err := cligen.Paginate(cmd.Context(), client.ListMFADevices, input, noPaginate)
+			if err != nil {
+				return fmt.Errorf("list-mfa-devices failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&marker, "marker", "", "Marker")
+
+	cmd.Flags().Int32Var(&maxItems, "max-items", 0, "Max items")
+
+	cmd.Flags().StringVar(&userName, "user-name", "", "User name")
+
+	return cmd
+}
+
 func newIAMListOpenIDConnectProviderTagsCmd() *cobra.Command {
 	var openIDConnectProviderArn string
 	var marker string
@@ -3196,6 +4246,280 @@ func newIAMListRolesCmd() *cobra.Command {
 	return cmd
 }
 
+func newIAMListSAMLProviderTagsCmd() *cobra.Command {
+	var sAMLProviderArn string
+	var marker string
+	var maxItems int32
+
+	cmd := &cobra.Command{
+		Use:   "list-saml-provider-tags",
+		Short: "ListSAMLProviderTags",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := iam.NewFromConfig(cfg, func(o *iam.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &iam.ListSAMLProviderTagsInput{}
+
+			if cmd.Flags().Changed("saml-provider-arn") {
+				input.SAMLProviderArn = aws.String(sAMLProviderArn)
+			}
+
+			if cmd.Flags().Changed("marker") {
+				input.Marker = aws.String(marker)
+			}
+
+			if cmd.Flags().Changed("max-items") {
+				input.MaxItems = aws.Int32(maxItems)
+			}
+
+			out, err := cligen.Paginate(cmd.Context(), client.ListSAMLProviderTags, input, noPaginate)
+			if err != nil {
+				return fmt.Errorf("list-saml-provider-tags failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&sAMLProviderArn, "saml-provider-arn", "", "Saml provider arn")
+
+	cmd.Flags().StringVar(&marker, "marker", "", "Marker")
+
+	cmd.Flags().Int32Var(&maxItems, "max-items", 0, "Max items")
+
+	aliasFlags(cmd, map[string]string{
+		"s-a-m-l-provider-arn": "saml-provider-arn",
+	})
+
+	return cmd
+}
+
+func newIAMListSAMLProvidersCmd() *cobra.Command {
+
+	cmd := &cobra.Command{
+		Use:   "list-saml-providers",
+		Short: "ListSAMLProviders",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := iam.NewFromConfig(cfg, func(o *iam.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &iam.ListSAMLProvidersInput{}
+
+			out, err := client.ListSAMLProviders(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("list-saml-providers failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	return cmd
+}
+
+func newIAMListSSHPublicKeysCmd() *cobra.Command {
+	var marker string
+	var maxItems int32
+	var userName string
+
+	cmd := &cobra.Command{
+		Use:   "list-ssh-public-keys",
+		Short: "ListSSHPublicKeys",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := iam.NewFromConfig(cfg, func(o *iam.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &iam.ListSSHPublicKeysInput{}
+
+			if cmd.Flags().Changed("marker") {
+				input.Marker = aws.String(marker)
+			}
+
+			if cmd.Flags().Changed("max-items") {
+				input.MaxItems = aws.Int32(maxItems)
+			}
+
+			if cmd.Flags().Changed("user-name") {
+				input.UserName = aws.String(userName)
+			}
+
+			out, err := cligen.Paginate(cmd.Context(), client.ListSSHPublicKeys, input, noPaginate)
+			if err != nil {
+				return fmt.Errorf("list-ssh-public-keys failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&marker, "marker", "", "Marker")
+
+	cmd.Flags().Int32Var(&maxItems, "max-items", 0, "Max items")
+
+	cmd.Flags().StringVar(&userName, "user-name", "", "User name")
+
+	return cmd
+}
+
+func newIAMListServiceSpecificCredentialsCmd() *cobra.Command {
+	var allUsers bool
+	var noAllUsers bool
+	var marker string
+	var maxItems int32
+	var serviceName string
+	var userName string
+
+	cmd := &cobra.Command{
+		Use:   "list-service-specific-credentials",
+		Short: "ListServiceSpecificCredentials",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := iam.NewFromConfig(cfg, func(o *iam.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &iam.ListServiceSpecificCredentialsInput{}
+
+			if cmd.Flags().Changed("all-users") {
+				input.AllUsers = aws.Bool(allUsers)
+			}
+
+			if cmd.Flags().Changed("no-all-users") {
+				input.AllUsers = aws.Bool(!noAllUsers)
+			}
+
+			if cmd.Flags().Changed("marker") {
+				input.Marker = aws.String(marker)
+			}
+
+			if cmd.Flags().Changed("max-items") {
+				input.MaxItems = aws.Int32(maxItems)
+			}
+
+			if cmd.Flags().Changed("service-name") {
+				input.ServiceName = aws.String(serviceName)
+			}
+
+			if cmd.Flags().Changed("user-name") {
+				input.UserName = aws.String(userName)
+			}
+
+			out, err := cligen.Paginate(cmd.Context(), client.ListServiceSpecificCredentials, input, noPaginate)
+			if err != nil {
+				return fmt.Errorf("list-service-specific-credentials failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().BoolVar(&allUsers, "all-users", false, "All users")
+	cmd.Flags().BoolVar(&noAllUsers, "no-all-users", false, "No all users")
+	cmd.MarkFlagsMutuallyExclusive("all-users", "no-all-users")
+
+	cmd.Flags().StringVar(&marker, "marker", "", "Marker")
+
+	cmd.Flags().Int32Var(&maxItems, "max-items", 0, "Max items")
+
+	cmd.Flags().StringVar(&serviceName, "service-name", "", "Service name")
+
+	cmd.Flags().StringVar(&userName, "user-name", "", "User name")
+
+	return cmd
+}
+
+func newIAMListSigningCertificatesCmd() *cobra.Command {
+	var marker string
+	var maxItems int32
+	var userName string
+
+	cmd := &cobra.Command{
+		Use:   "list-signing-certificates",
+		Short: "ListSigningCertificates",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := iam.NewFromConfig(cfg, func(o *iam.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &iam.ListSigningCertificatesInput{}
+
+			if cmd.Flags().Changed("marker") {
+				input.Marker = aws.String(marker)
+			}
+
+			if cmd.Flags().Changed("max-items") {
+				input.MaxItems = aws.Int32(maxItems)
+			}
+
+			if cmd.Flags().Changed("user-name") {
+				input.UserName = aws.String(userName)
+			}
+
+			out, err := cligen.Paginate(cmd.Context(), client.ListSigningCertificates, input, noPaginate)
+			if err != nil {
+				return fmt.Errorf("list-signing-certificates failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&marker, "marker", "", "Marker")
+
+	cmd.Flags().Int32Var(&maxItems, "max-items", 0, "Max items")
+
+	cmd.Flags().StringVar(&userName, "user-name", "", "User name")
+
+	return cmd
+}
+
 func newIAMListUserPoliciesCmd() *cobra.Command {
 	var userName string
 	var marker string
@@ -3354,6 +4678,60 @@ func newIAMListUsersCmd() *cobra.Command {
 	cmd.Flags().Int32Var(&maxItems, "max-items", 0, "Max items")
 
 	cmd.Flags().StringVar(&pathPrefix, "path-prefix", "", "Path prefix")
+
+	return cmd
+}
+
+func newIAMListVirtualMFADevicesCmd() *cobra.Command {
+	var assignmentStatus string
+	var marker string
+	var maxItems int32
+
+	cmd := &cobra.Command{
+		Use:   "list-virtual-mfa-devices",
+		Short: "ListVirtualMFADevices",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := iam.NewFromConfig(cfg, func(o *iam.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &iam.ListVirtualMFADevicesInput{}
+
+			if cmd.Flags().Changed("assignment-status") {
+				input.AssignmentStatus = types.AssignmentStatusType(assignmentStatus)
+			}
+
+			if cmd.Flags().Changed("marker") {
+				input.Marker = aws.String(marker)
+			}
+
+			if cmd.Flags().Changed("max-items") {
+				input.MaxItems = aws.Int32(maxItems)
+			}
+
+			out, err := cligen.Paginate(cmd.Context(), client.ListVirtualMFADevices, input, noPaginate)
+			if err != nil {
+				return fmt.Errorf("list-virtual-mfa-devices failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&assignmentStatus, "assignment-status", "", "Assignment status")
+
+	cmd.Flags().StringVar(&marker, "marker", "", "Marker")
+
+	cmd.Flags().Int32Var(&maxItems, "max-items", 0, "Max items")
 
 	return cmd
 }
@@ -3723,6 +5101,53 @@ func newIAMRemoveUserFromGroupCmd() *cobra.Command {
 	return cmd
 }
 
+func newIAMResetServiceSpecificCredentialCmd() *cobra.Command {
+	var serviceSpecificCredentialId string
+	var userName string
+
+	cmd := &cobra.Command{
+		Use:   "reset-service-specific-credential",
+		Short: "ResetServiceSpecificCredential",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := iam.NewFromConfig(cfg, func(o *iam.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &iam.ResetServiceSpecificCredentialInput{}
+
+			if cmd.Flags().Changed("service-specific-credential-id") {
+				input.ServiceSpecificCredentialId = aws.String(serviceSpecificCredentialId)
+			}
+
+			if cmd.Flags().Changed("user-name") {
+				input.UserName = aws.String(userName)
+			}
+
+			out, err := client.ResetServiceSpecificCredential(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("reset-service-specific-credential failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&serviceSpecificCredentialId, "service-specific-credential-id", "", "Service specific credential id")
+
+	cmd.Flags().StringVar(&userName, "user-name", "", "User name")
+
+	return cmd
+}
+
 func newIAMSetDefaultPolicyVersionCmd() *cobra.Command {
 	var policyArn string
 	var versionId string
@@ -3807,6 +5232,53 @@ func newIAMTagInstanceProfileCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&instanceProfileName, "instance-profile-name", "", "Instance profile name")
+
+	cmd.Flags().StringArrayVar(&tags, "tags", nil, "Tags (key=value,key2=value2, repeatable)")
+
+	return cmd
+}
+
+func newIAMTagMFADeviceCmd() *cobra.Command {
+	var serialNumber string
+	var tags []string
+
+	cmd := &cobra.Command{
+		Use:   "tag-mfa-device",
+		Short: "TagMFADevice",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := iam.NewFromConfig(cfg, func(o *iam.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &iam.TagMFADeviceInput{}
+
+			if cmd.Flags().Changed("serial-number") {
+				input.SerialNumber = aws.String(serialNumber)
+			}
+
+			for _, raw := range tags {
+				var val types.Tag
+				if err := cligen.SetFieldsFromKV(reflect.ValueOf(&val).Elem(), raw); err != nil {
+					return fmt.Errorf("tag-mfa-device: parse --tags: %w", err)
+				}
+				input.Tags = append(input.Tags, val)
+			}
+
+			_, err = client.TagMFADevice(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("tag-mfa-device failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&serialNumber, "serial-number", "", "Serial number")
 
 	cmd.Flags().StringArrayVar(&tags, "tags", nil, "Tags (key=value,key2=value2, repeatable)")
 
@@ -3954,6 +5426,57 @@ func newIAMTagRoleCmd() *cobra.Command {
 	return cmd
 }
 
+func newIAMTagSAMLProviderCmd() *cobra.Command {
+	var sAMLProviderArn string
+	var tags []string
+
+	cmd := &cobra.Command{
+		Use:   "tag-saml-provider",
+		Short: "TagSAMLProvider",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := iam.NewFromConfig(cfg, func(o *iam.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &iam.TagSAMLProviderInput{}
+
+			if cmd.Flags().Changed("saml-provider-arn") {
+				input.SAMLProviderArn = aws.String(sAMLProviderArn)
+			}
+
+			for _, raw := range tags {
+				var val types.Tag
+				if err := cligen.SetFieldsFromKV(reflect.ValueOf(&val).Elem(), raw); err != nil {
+					return fmt.Errorf("tag-saml-provider: parse --tags: %w", err)
+				}
+				input.Tags = append(input.Tags, val)
+			}
+
+			_, err = client.TagSAMLProvider(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("tag-saml-provider failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&sAMLProviderArn, "saml-provider-arn", "", "Saml provider arn")
+
+	cmd.Flags().StringArrayVar(&tags, "tags", nil, "Tags (key=value,key2=value2, repeatable)")
+
+	aliasFlags(cmd, map[string]string{
+		"s-a-m-l-provider-arn": "saml-provider-arn",
+	})
+
+	return cmd
+}
+
 func newIAMTagUserCmd() *cobra.Command {
 	var tags []string
 	var userName string
@@ -4038,6 +5561,49 @@ func newIAMUntagInstanceProfileCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&instanceProfileName, "instance-profile-name", "", "Instance profile name")
+
+	cmd.Flags().StringArrayVar(&tagKeys, "tag-keys", nil, "Tag keys")
+
+	return cmd
+}
+
+func newIAMUntagMFADeviceCmd() *cobra.Command {
+	var serialNumber string
+	var tagKeys []string
+
+	cmd := &cobra.Command{
+		Use:   "untag-mfa-device",
+		Short: "UntagMFADevice",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := iam.NewFromConfig(cfg, func(o *iam.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &iam.UntagMFADeviceInput{}
+
+			if cmd.Flags().Changed("serial-number") {
+				input.SerialNumber = aws.String(serialNumber)
+			}
+
+			if len(tagKeys) > 0 {
+				input.TagKeys = tagKeys
+			}
+
+			_, err = client.UntagMFADevice(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("untag-mfa-device failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&serialNumber, "serial-number", "", "Serial number")
 
 	cmd.Flags().StringArrayVar(&tagKeys, "tag-keys", nil, "Tag keys")
 
@@ -4169,6 +5735,53 @@ func newIAMUntagRoleCmd() *cobra.Command {
 	cmd.Flags().StringVar(&roleName, "role-name", "", "Role name")
 
 	cmd.Flags().StringArrayVar(&tagKeys, "tag-keys", nil, "Tag keys")
+
+	return cmd
+}
+
+func newIAMUntagSAMLProviderCmd() *cobra.Command {
+	var sAMLProviderArn string
+	var tagKeys []string
+
+	cmd := &cobra.Command{
+		Use:   "untag-saml-provider",
+		Short: "UntagSAMLProvider",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := iam.NewFromConfig(cfg, func(o *iam.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &iam.UntagSAMLProviderInput{}
+
+			if cmd.Flags().Changed("saml-provider-arn") {
+				input.SAMLProviderArn = aws.String(sAMLProviderArn)
+			}
+
+			if len(tagKeys) > 0 {
+				input.TagKeys = tagKeys
+			}
+
+			_, err = client.UntagSAMLProvider(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("untag-saml-provider failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&sAMLProviderArn, "saml-provider-arn", "", "Saml provider arn")
+
+	cmd.Flags().StringArrayVar(&tagKeys, "tag-keys", nil, "Tag keys")
+
+	aliasFlags(cmd, map[string]string{
+		"s-a-m-l-provider-arn": "saml-provider-arn",
+	})
 
 	return cmd
 }
@@ -4509,6 +6122,280 @@ func newIAMUpdateRoleCmd() *cobra.Command {
 	return cmd
 }
 
+func newIAMUpdateRoleDescriptionCmd() *cobra.Command {
+	var description string
+	var roleName string
+
+	cmd := &cobra.Command{
+		Use:   "update-role-description",
+		Short: "UpdateRoleDescription",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := iam.NewFromConfig(cfg, func(o *iam.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &iam.UpdateRoleDescriptionInput{}
+
+			if cmd.Flags().Changed("description") {
+				input.Description = aws.String(description)
+			}
+
+			if cmd.Flags().Changed("role-name") {
+				input.RoleName = aws.String(roleName)
+			}
+
+			out, err := client.UpdateRoleDescription(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("update-role-description failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&description, "description", "", "Description")
+
+	cmd.Flags().StringVar(&roleName, "role-name", "", "Role name")
+
+	return cmd
+}
+
+func newIAMUpdateSAMLProviderCmd() *cobra.Command {
+	var sAMLProviderArn string
+	var addPrivateKey string
+	var assertionEncryptionMode string
+	var removePrivateKey string
+	var sAMLMetadataDocument string
+
+	cmd := &cobra.Command{
+		Use:   "update-saml-provider",
+		Short: "UpdateSAMLProvider",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := iam.NewFromConfig(cfg, func(o *iam.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &iam.UpdateSAMLProviderInput{}
+
+			if cmd.Flags().Changed("saml-provider-arn") {
+				input.SAMLProviderArn = aws.String(sAMLProviderArn)
+			}
+
+			if cmd.Flags().Changed("add-private-key") {
+				input.AddPrivateKey = aws.String(addPrivateKey)
+			}
+
+			if cmd.Flags().Changed("assertion-encryption-mode") {
+				input.AssertionEncryptionMode = types.AssertionEncryptionModeType(assertionEncryptionMode)
+			}
+
+			if cmd.Flags().Changed("remove-private-key") {
+				input.RemovePrivateKey = aws.String(removePrivateKey)
+			}
+
+			if cmd.Flags().Changed("saml-metadata-document") {
+				input.SAMLMetadataDocument = aws.String(sAMLMetadataDocument)
+			}
+
+			out, err := client.UpdateSAMLProvider(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("update-saml-provider failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&sAMLProviderArn, "saml-provider-arn", "", "Saml provider arn")
+
+	cmd.Flags().StringVar(&addPrivateKey, "add-private-key", "", "Add private key")
+
+	cmd.Flags().StringVar(&assertionEncryptionMode, "assertion-encryption-mode", "", "Assertion encryption mode")
+
+	cmd.Flags().StringVar(&removePrivateKey, "remove-private-key", "", "Remove private key")
+
+	cmd.Flags().StringVar(&sAMLMetadataDocument, "saml-metadata-document", "", "Saml metadata document")
+
+	aliasFlags(cmd, map[string]string{
+		"s-a-m-l-provider-arn":      "saml-provider-arn",
+		"s-a-m-l-metadata-document": "saml-metadata-document",
+	})
+
+	return cmd
+}
+
+func newIAMUpdateSSHPublicKeyCmd() *cobra.Command {
+	var sSHPublicKeyId string
+	var status string
+	var userName string
+
+	cmd := &cobra.Command{
+		Use:   "update-ssh-public-key",
+		Short: "UpdateSSHPublicKey",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := iam.NewFromConfig(cfg, func(o *iam.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &iam.UpdateSSHPublicKeyInput{}
+
+			if cmd.Flags().Changed("ssh-public-key-id") {
+				input.SSHPublicKeyId = aws.String(sSHPublicKeyId)
+			}
+
+			if cmd.Flags().Changed("status") {
+				input.Status = types.StatusType(status)
+			}
+
+			if cmd.Flags().Changed("user-name") {
+				input.UserName = aws.String(userName)
+			}
+
+			_, err = client.UpdateSSHPublicKey(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("update-ssh-public-key failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&sSHPublicKeyId, "ssh-public-key-id", "", "Ssh public key id")
+
+	cmd.Flags().StringVar(&status, "status", "", "Status")
+
+	cmd.Flags().StringVar(&userName, "user-name", "", "User name")
+
+	aliasFlags(cmd, map[string]string{
+		"s-s-h-public-key-id": "ssh-public-key-id",
+	})
+
+	return cmd
+}
+
+func newIAMUpdateServiceSpecificCredentialCmd() *cobra.Command {
+	var serviceSpecificCredentialId string
+	var status string
+	var userName string
+
+	cmd := &cobra.Command{
+		Use:   "update-service-specific-credential",
+		Short: "UpdateServiceSpecificCredential",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := iam.NewFromConfig(cfg, func(o *iam.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &iam.UpdateServiceSpecificCredentialInput{}
+
+			if cmd.Flags().Changed("service-specific-credential-id") {
+				input.ServiceSpecificCredentialId = aws.String(serviceSpecificCredentialId)
+			}
+
+			if cmd.Flags().Changed("status") {
+				input.Status = types.StatusType(status)
+			}
+
+			if cmd.Flags().Changed("user-name") {
+				input.UserName = aws.String(userName)
+			}
+
+			_, err = client.UpdateServiceSpecificCredential(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("update-service-specific-credential failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&serviceSpecificCredentialId, "service-specific-credential-id", "", "Service specific credential id")
+
+	cmd.Flags().StringVar(&status, "status", "", "Status")
+
+	cmd.Flags().StringVar(&userName, "user-name", "", "User name")
+
+	return cmd
+}
+
+func newIAMUpdateSigningCertificateCmd() *cobra.Command {
+	var certificateId string
+	var status string
+	var userName string
+
+	cmd := &cobra.Command{
+		Use:   "update-signing-certificate",
+		Short: "UpdateSigningCertificate",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := iam.NewFromConfig(cfg, func(o *iam.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &iam.UpdateSigningCertificateInput{}
+
+			if cmd.Flags().Changed("certificate-id") {
+				input.CertificateId = aws.String(certificateId)
+			}
+
+			if cmd.Flags().Changed("status") {
+				input.Status = types.StatusType(status)
+			}
+
+			if cmd.Flags().Changed("user-name") {
+				input.UserName = aws.String(userName)
+			}
+
+			_, err = client.UpdateSigningCertificate(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("update-signing-certificate failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&certificateId, "certificate-id", "", "Certificate id")
+
+	cmd.Flags().StringVar(&status, "status", "", "Status")
+
+	cmd.Flags().StringVar(&userName, "user-name", "", "User name")
+
+	return cmd
+}
+
 func newIAMUpdateUserCmd() *cobra.Command {
 	var userName string
 	var newPath string
@@ -4555,6 +6442,104 @@ func newIAMUpdateUserCmd() *cobra.Command {
 	cmd.Flags().StringVar(&newPath, "new-path", "", "New path")
 
 	cmd.Flags().StringVar(&newUserName, "new-user-name", "", "New user name")
+
+	return cmd
+}
+
+func newIAMUploadSSHPublicKeyCmd() *cobra.Command {
+	var sSHPublicKeyBody string
+	var userName string
+
+	cmd := &cobra.Command{
+		Use:   "upload-ssh-public-key",
+		Short: "UploadSSHPublicKey",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := iam.NewFromConfig(cfg, func(o *iam.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &iam.UploadSSHPublicKeyInput{}
+
+			if cmd.Flags().Changed("ssh-public-key-body") {
+				input.SSHPublicKeyBody = aws.String(sSHPublicKeyBody)
+			}
+
+			if cmd.Flags().Changed("user-name") {
+				input.UserName = aws.String(userName)
+			}
+
+			out, err := client.UploadSSHPublicKey(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("upload-ssh-public-key failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&sSHPublicKeyBody, "ssh-public-key-body", "", "Ssh public key body")
+
+	cmd.Flags().StringVar(&userName, "user-name", "", "User name")
+
+	aliasFlags(cmd, map[string]string{
+		"s-s-h-public-key-body": "ssh-public-key-body",
+	})
+
+	return cmd
+}
+
+func newIAMUploadSigningCertificateCmd() *cobra.Command {
+	var certificateBody string
+	var userName string
+
+	cmd := &cobra.Command{
+		Use:   "upload-signing-certificate",
+		Short: "UploadSigningCertificate",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := iam.NewFromConfig(cfg, func(o *iam.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &iam.UploadSigningCertificateInput{}
+
+			if cmd.Flags().Changed("certificate-body") {
+				input.CertificateBody = aws.String(certificateBody)
+			}
+
+			if cmd.Flags().Changed("user-name") {
+				input.UserName = aws.String(userName)
+			}
+
+			out, err := client.UploadSigningCertificate(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("upload-signing-certificate failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&certificateBody, "certificate-body", "", "Certificate body")
+
+	cmd.Flags().StringVar(&userName, "user-name", "", "User name")
 
 	return cmd
 }

@@ -21,6 +21,7 @@ const (
 	createUser          = "Action=CreateUser"
 	createRole          = "Action=CreateRole"
 	createPolicyVersion = "Action=CreatePolicyVersion"
+	getRole             = "Action=GetRole"
 )
 
 var requestIDPattern = regexp.MustCompile(`<RequestId>[^<]*</RequestId>`)
@@ -107,7 +108,7 @@ func createOneOfEverything(t *testing.T, svc *Service, policy string) [][]string
 		{"Action=ListAccessKeys", user},
 		{"Action=GetAccessKeyLastUsed", keyID},
 		{"Action=GetGroup", group},
-		{"Action=GetRole", role},
+		{getRole, role},
 		{"Action=GetPolicy", policy},
 		{"Action=ListPolicyVersions", policy},
 		{"Action=GetPolicyVersion", policy, "VersionId=v3"},
@@ -194,7 +195,7 @@ func TestMemoryStorage_LoadsNamesThatDifferOnlyInCase(t *testing.T) {
 	answer(t, svc, "Action=DeleteUser", "UserName=dev")
 	answer(t, svc, "Action=GetUser", "UserName=Dev")
 	answer(t, svc, "Action=DeleteRole", "RoleName=app")
-	answer(t, svc, "Action=GetRole", "RoleName=App")
+	answer(t, svc, getRole, "RoleName=App")
 
 	// The deleted role the profile still named is gone.
 	answer(t, svc, "Action=DeleteInstanceProfile", "InstanceProfileName=P")

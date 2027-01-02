@@ -14,6 +14,9 @@ func copyUser(u *User) *User {
 	out.Tags = slices.Clone(u.Tags)
 	out.AttachedPolicies = slices.Clone(u.AttachedPolicies)
 	out.InlinePolicies = maps.Clone(u.InlinePolicies)
+	out.SSHPublicKeys = slices.Clone(u.SSHPublicKeys)
+	out.SigningCertificates = slices.Clone(u.SigningCertificates)
+	out.ServiceCredentials = slices.Clone(u.ServiceCredentials)
 
 	if u.LoginProfile != nil {
 		out.LoginProfile = copyLoginProfile(u.LoginProfile)

@@ -367,7 +367,7 @@ func (s *Service) CreatePolicyVersion(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	version, err := s.storage.CreatePolicyVersion(r.Context(), policyArn, document, getFormValue(r, "SetAsDefault") == "true")
+	version, err := s.storage.CreatePolicyVersion(r.Context(), policyArn, document, getFormValue(r, "SetAsDefault") == formTrue)
 	if err != nil {
 		handleIAMError(w, err)
 
