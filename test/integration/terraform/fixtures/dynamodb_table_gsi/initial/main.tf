@@ -18,4 +18,8 @@ resource "aws_dynamodb_table" "demo" {
     hash_key        = "owner"
     projection_type = "KEYS_ONLY"
   }
+
+  tags = {
+    env = "terraform"
+  }
 }

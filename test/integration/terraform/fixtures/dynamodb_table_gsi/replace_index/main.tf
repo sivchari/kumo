@@ -20,4 +20,8 @@ resource "aws_dynamodb_table" "demo" {
     projection_type    = "INCLUDE"
     non_key_attributes = ["owner"]
   }
+
+  tags = {
+    env = "terraform"
+  }
 }
