@@ -50,9 +50,11 @@ type Target struct {
 
 // Request carries the metadata needed to build the Lambda event.
 type Request struct {
-	BaseURL        string
-	APIID          string
-	Stage          string
+	BaseURL string
+	APIID   string
+	Stage   string
+	// Path is the path the caller asked for, without the stage.
+	Path           string
 	ResourcePath   string // matched resource path template (v1) or route path
 	RouteKey       string // v2 route key, e.g. "GET /items" or "$default"
 	PathParameters map[string]string

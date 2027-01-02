@@ -92,6 +92,7 @@ func newAuthorizerService(
 // authorizerTarget is the resolved method of a CUSTOM-authorized GET /items.
 func authorizerTarget(authID string, pathParams, stageVars map[string]string) *resolvedTarget {
 	return &resolvedTarget{
+		path:       testItemsPath,
 		resource:   &Resource{ID: "res123", Path: testItemsPath},
 		method:     Method{HTTPMethod: http.MethodGet, AuthorizationType: authTypeCustom, AuthorizerID: authID},
 		stage:      &Stage{StageName: testStage, Variables: stageVars},
@@ -251,7 +252,7 @@ func TestAuthorize_Event(t *testing.T) {
 		"type": "REQUEST",
 		"methodArn": "arn:aws:execute-api:us-east-1:000000000000:`+apiID+`/dev/GET/items",
 		"resource": "/items",
-		"path": "/dev/items",
+		"path": "/items",
 		"httpMethod": "GET",
 		"headers": {"Authorization": "Bearer x", "X-Api-Key": "k"},
 		"queryStringParameters": {"foo": "bar"},

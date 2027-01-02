@@ -11,6 +11,7 @@
       "b"
     ]
   },
+  "path": "/items/42",
   "pathParameters": {
     "id": "42"
   },
@@ -20,6 +21,7 @@
   },
   "requestContext": {
     "httpMethod": "POST",
+    "path": "/dev/items/42",
     "resourcePath": "/items/{id}",
     "stage": "dev"
   },

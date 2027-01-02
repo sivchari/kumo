@@ -12,6 +12,14 @@ func SplitPath(path string) []string {
 	return strings.Split(trimmed, "/")
 }
 
+// AfterStage returns the part of an invoke path after its first segment, which
+// names the stage.
+func AfterStage(invokePath string) string {
+	_, rest, _ := strings.Cut(strings.TrimLeft(invokePath, "/"), "/")
+
+	return "/" + rest
+}
+
 // The marks of a match rank. A larger byte is more specific.
 const (
 	rankGreedy  = "0"

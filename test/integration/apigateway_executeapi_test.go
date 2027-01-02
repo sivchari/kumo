@@ -299,25 +299,11 @@ func TestExecuteAPI_LambdaProxy(t *testing.T) {
 	event := decodeProxyEvent(t, resp, body)
 	requireHeader(t, event, "X-Custom", "v")
 
-	// Headers name the client and the server's port. The two paths are the
-	// resource template on kumo, and are checked below where both agree.
+	// Headers name the client and the server's port.
 	delete(event, "headers")
 	delete(event, "multiValueHeaders")
-	delete(event, "path")
-
-	requestContext, _ := event["requestContext"].(map[string]any)
-	delete(requestContext, "path")
 
 	golden.New(t, golden.WithIgnoreFields("requestId", "apiId")).Assert(t.Name()+"_event", event)
-
-	resp, body = invokeAPI(t, http.MethodGet, *api.Id, "/dev/items", "", nil)
-	event = decodeProxyEvent(t, resp, body)
-	requestContext, _ = event["requestContext"].(map[string]any)
-
-	if event["path"] != "/items" || requestContext["path"] != "/dev/items" {
-		t.Errorf("path = %v and requestContext.path = %v, want /items and /dev/items",
-			event["path"], requestContext["path"])
-	}
 }
 
 // What the caller gets for each kind of answer a function can give.
