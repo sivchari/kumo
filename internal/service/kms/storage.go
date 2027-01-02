@@ -147,6 +147,10 @@ type Storage interface {
 	// under the key keyID names.
 	GenerateDataKeyPair(ctx context.Context, keyID string, spec KeySpec, encryptionContext map[string]string, operation string) (*DataKeyPair, *Key, error)
 
+	// DeriveSharedSecret returns the secret that a key agreement key shares
+	// with the holder of a public key.
+	DeriveSharedSecret(ctx context.Context, keyID string, peerPublicKey []byte) ([]byte, *Key, error)
+
 	// HMAC operations.
 	GenerateMac(ctx context.Context, keyID, algorithm string, message []byte) ([]byte, *Key, error)
 	VerifyMac(ctx context.Context, keyID, algorithm string, message, mac []byte) (*Key, error)

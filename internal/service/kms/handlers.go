@@ -69,8 +69,9 @@ func (s *Service) actionHandlers() map[string]handlerFunc {
 		"UpdateAlias":                     s.UpdateAlias,
 		"ReEncrypt":                       s.ReEncrypt,
 		// HMAC operations.
-		"GenerateMac": s.GenerateMac,
-		"VerifyMac":   s.VerifyMac,
+		"GenerateMac":        s.GenerateMac,
+		"VerifyMac":          s.VerifyMac,
+		"DeriveSharedSecret": s.DeriveSharedSecret,
 		// Data key pair operations.
 		"GenerateDataKeyPair":                 s.GenerateDataKeyPair,
 		"GenerateDataKeyPairWithoutPlaintext": s.GenerateDataKeyPairWithoutPlaintext,
@@ -548,10 +549,15 @@ func (s *Service) GetPublicKey(w http.ResponseWriter, r *http.Request) {
 		KeyUsage:              string(key.KeyUsage),
 	}
 
-	if key.KeyUsage == KeyUsageSignVerify {
+	// kumo creates no key pair for the usages that list no algorithm.
+	switch key.KeyUsage {
+	case KeyUsageSignVerify:
 		resp.SigningAlgorithms = signingAlgorithmsForSpec(key.KeySpec)
-	} else {
+	case keyUsageKeyAgreement:
+		resp.KeyAgreementAlgorithms = []string{keyAgreementECDH}
+	case KeyUsageEncryptDecrypt:
 		resp.EncryptionAlgorithms = encryptionAlgorithmsForSpec(key.KeySpec)
+	case KeyUsageGenerateVerify, keyUsageEncapsulateDecapsulate:
 	}
 
 	writeKMSResponse(w, resp)
@@ -643,6 +649,8 @@ func keyToMetadata(key *Key) *KeyMetadata {
 	}
 
 	switch {
+	case key.KeyUsage == keyUsageKeyAgreement:
+		metadata.KeyAgreementAlgorithms = []string{keyAgreementECDH}
 	case isAsymmetricSpec(key.KeySpec) && key.KeyUsage == KeyUsageSignVerify:
 		metadata.SigningAlgorithms = signingAlgorithmsForSpec(key.KeySpec)
 	case isAsymmetricSpec(key.KeySpec):
