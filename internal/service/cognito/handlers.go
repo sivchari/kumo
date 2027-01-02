@@ -469,6 +469,15 @@ func (s *Service) GetJWKS(w http.ResponseWriter, r *http.Request) {
 	userPoolID := r.PathValue("userPoolId")
 
 	pub, kid, err := s.storage.SigningPublicKey(r.Context(), userPoolID)
+
+	// This is a document to get and not an operation of the API.
+	var svcErr *ServiceError
+	if errors.As(err, &svcErr) && svcErr.Code == errUserPoolNotFound {
+		writeError(w, svcErr.Code, svcErr.Message, http.StatusNotFound)
+
+		return
+	}
+
 	if err != nil {
 		handleError(w, err)
 
@@ -756,27 +765,13 @@ func decodeCognitoRequest(w http.ResponseWriter, r *http.Request, req any) bool 
 func handleError(w http.ResponseWriter, err error) {
 	var svcErr *ServiceError
 	if errors.As(err, &svcErr) {
-		status := getErrorStatus(svcErr.Code)
-		writeError(w, svcErr.Code, svcErr.Message, status)
+		// Cognito answers every mistake of a client with 400.
+		writeError(w, svcErr.Code, svcErr.Message, http.StatusBadRequest)
 
 		return
 	}
 
 	writeError(w, "InternalServiceError", err.Error(), http.StatusInternalServerError)
-}
-
-// getErrorStatus returns the HTTP status code for a given error code.
-func getErrorStatus(code string) int {
-	switch code {
-	case "ResourceNotFoundException", "UserNotFoundException":
-		return http.StatusNotFound
-	case "NotAuthorizedException":
-		return http.StatusUnauthorized
-	case "UsernameExistsException":
-		return http.StatusConflict
-	default:
-		return http.StatusBadRequest
-	}
 }
 
 // GetUserPoolMfaConfig handles the GetUserPoolMfaConfig API.

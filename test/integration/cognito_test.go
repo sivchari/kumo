@@ -4,12 +4,15 @@ package integration
 
 import (
 	"context"
+	"errors"
+	"net/http"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	awshttp "github.com/aws/aws-sdk-go-v2/aws/transport/http"
 	"github.com/aws/aws-sdk-go-v2/service/cognitoidentityprovider"
 	"github.com/aws/aws-sdk-go-v2/service/cognitoidentityprovider/types"
 	"github.com/sivchari/golden"
@@ -461,9 +464,9 @@ func TestCognito_SignUp(t *testing.T) {
 		t.Errorf("SignUp gave sub %q, and the user has attributes %v", sub, attributes)
 	}
 
-	if _, err := signInCognitoUser(ctx, client, clientID, "bob", cognitoPassword); err == nil {
-		t.Error("a user signed in before confirming")
-	}
+	// Amplify sends a user on to confirm when it sees this.
+	_, err = signInCognitoUser(ctx, client, clientID, "bob", cognitoPassword)
+	assertAPIErrorCode(t, err, "UserNotConfirmedException")
 
 	confirm := func(code string) error {
 		_, err := client.ConfirmSignUp(ctx, &cognitoidentityprovider.ConfirmSignUpInput{
@@ -493,19 +496,29 @@ func TestCognito_SignUp(t *testing.T) {
 	_, err = signInCognitoUser(ctx, client, clientID, "bob", "Wrong-passw0rd")
 	assertAPIErrorCode(t, err, "NotAuthorizedException")
 
-	_, err = signInCognitoUser(ctx, client, clientID, "nobody", cognitoPassword)
-	assertAPIErrorCode(t, err, "UserNotFoundException")
+	// Cognito answers every mistake of a client with 400.
+	refused := func(err error, code string) {
+		t.Helper()
 
-	if _, err := signInCognitoUser(ctx, client, "unknown", "bob", cognitoPassword); err == nil {
-		t.Error("a user signed in to an unknown client")
+		assertAPIErrorCode(t, err, code)
+
+		var response *awshttp.ResponseError
+		if !errors.As(err, &response) || response.HTTPStatusCode() != http.StatusBadRequest {
+			t.Errorf("%s was not answered with status 400: %v", code, err)
+		}
 	}
+
+	_, err = signInCognitoUser(ctx, client, clientID, "nobody", cognitoPassword)
+	refused(err, "UserNotFoundException")
+
+	_, err = signInCognitoUser(ctx, client, "unknown", "bob", cognitoPassword)
+	refused(err, "ResourceNotFoundException")
 
 	_, err = signUpCognitoUser(ctx, client, clientID, "bob")
-	assertAPIErrorCode(t, err, "UsernameExistsException")
+	refused(err, "UsernameExistsException")
 
-	if _, err := signUpCognitoUser(ctx, client, "unknown", "carol"); err == nil {
-		t.Error("SignUp took an unknown client")
-	}
+	_, err = signUpCognitoUser(ctx, client, "unknown", "carol")
+	refused(err, "ResourceNotFoundException")
 
 	if _, err := signUpCognitoUser(ctx, client, clientID, "carol", "sub", attributes["sub"]); err == nil {
 		t.Error("SignUp took the sub of another user")

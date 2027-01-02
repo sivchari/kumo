@@ -49,7 +49,7 @@ func (s *MemoryStorage) RefreshAuth(_ context.Context, clientID, token string) (
 
 	client, ok := s.UserPoolClients[clientID]
 	if !ok {
-		return nil, &ServiceError{Code: errInvalidParameter, Message: msgInvalidClientID}
+		return nil, unknownClient(clientID)
 	}
 
 	grant, ok := s.RefreshTokens[token]
@@ -95,7 +95,7 @@ func (s *Service) GetTokensFromRefreshToken(w http.ResponseWriter, r *http.Reque
 	}
 
 	if client.ClientSecret != "" && req.ClientSecret != client.ClientSecret {
-		writeError(w, errNotAuthorized, "Invalid client secret", getErrorStatus(errNotAuthorized))
+		writeError(w, errNotAuthorized, "Invalid client secret", http.StatusBadRequest)
 
 		return
 	}
