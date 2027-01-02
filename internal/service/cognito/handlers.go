@@ -697,9 +697,6 @@ func userToOutput(user *User) *UserOutput {
 	}
 }
 
-// subAttributeName is the Cognito user attribute carrying the immutable sub.
-const subAttributeName = "sub"
-
 // userAttributesOutput returns the user's attributes for an API response with
 // the immutable "sub" attribute included, as real Cognito does. Tooling reads
 // sub from AdminGetUser / ListUsers UserAttributes (e.g. the example seed keys
@@ -712,13 +709,7 @@ func userAttributesOutput(user *User) []UserAttributeOutput {
 		return attrs
 	}
 
-	for _, a := range attrs {
-		if a.Name == subAttributeName {
-			return attrs
-		}
-	}
-
-	return append([]UserAttributeOutput{{Name: subAttributeName, Value: user.Sub}}, attrs...)
+	return append([]UserAttributeOutput{{Name: attrNameSub, Value: user.Sub}}, attrs...)
 }
 
 // convertAttributes converts UserAttribute slice to UserAttributeOutput slice.

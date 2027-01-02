@@ -520,9 +520,14 @@ func TestCognito_SignUp(t *testing.T) {
 	_, err = signUpCognitoUser(ctx, client, "unknown", "carol")
 	refused(err, "ResourceNotFoundException")
 
-	if _, err := signUpCognitoUser(ctx, client, clientID, "carol", "sub", attributes["sub"]); err == nil {
-		t.Error("SignUp took the sub of another user")
-	}
+	// Cognito chooses every sub.
+	_, err = signUpCognitoUser(ctx, client, clientID, "carol", "sub", "chosen")
+	assertAPIErrorCode(t, err, "InvalidParameterException")
+
+	_, err = client.AdminCreateUser(ctx, &cognitoidentityprovider.AdminCreateUserInput{
+		UserPoolId: aws.String(poolID), Username: aws.String("dave"), UserAttributes: userAttributes("sub", "chosen"),
+	})
+	assertAPIErrorCode(t, err, "InvalidParameterException")
 }
 
 func TestCognito_MfaConfig(t *testing.T) {

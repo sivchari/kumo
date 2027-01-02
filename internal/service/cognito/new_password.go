@@ -22,9 +22,7 @@ func (s *MemoryStorage) challengeNewPasswordLocked(client *UserPoolClient, pool 
 	attributes := map[string]string{}
 
 	for _, attribute := range user.Attributes {
-		if attribute.Name != attrNameSub {
-			attributes[attribute.Name] = attribute.Value
-		}
+		attributes[attribute.Name] = attribute.Value
 	}
 
 	encoded, err := json.Marshal(attributes)
