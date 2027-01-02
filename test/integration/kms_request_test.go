@@ -3,6 +3,7 @@
 package integration
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -393,6 +394,85 @@ func TestKMS_PendingDeletionKey(t *testing.T) {
 
 	if _, err := client.RevokeGrant(ctx, &kms.RevokeGrantInput{KeyId: aws.String(keyID), GrantId: revoked.GrantId}); err != nil {
 		t.Errorf("RevokeGrant: %v", err)
+	}
+}
+
+// A policy, alias name or tag KMS would refuse must not be stored: a deployment
+// that passes against kumo would fail against AWS.
+func TestKMS_MetadataRequestErrors(t *testing.T) {
+	client := newKMSClient(t)
+	ctx := t.Context()
+
+	keyID := createKMSTestKey(t, client, &kms.CreateKeyInput{Description: aws.String("Metadata request errors")})
+	policy := func(document string) *kmsErrorOutcome {
+		_, err := client.PutKeyPolicy(ctx, &kms.PutKeyPolicyInput{KeyId: aws.String(keyID), Policy: aws.String(document)})
+
+		return kmsErrorOf(t, err)
+	}
+	alias := func(name string) *kmsErrorOutcome {
+		_, err := client.CreateAlias(ctx, &kms.CreateAliasInput{AliasName: aws.String(name), TargetKeyId: aws.String(keyID)})
+
+		return kmsErrorOf(t, err)
+	}
+	tag := func(tags ...types.Tag) *kmsErrorOutcome {
+		_, err := client.TagResource(ctx, &kms.TagResourceInput{KeyId: aws.String(keyID), Tags: tags})
+
+		return kmsErrorOf(t, err)
+	}
+	named := func(key, value string) types.Tag {
+		return types.Tag{TagKey: aws.String(key), TagValue: aws.String(value)}
+	}
+
+	tooMany := make([]types.Tag, 51)
+	for i := range tooMany {
+		tooMany[i] = named(fmt.Sprintf("tag-%d", i), "v")
+	}
+
+	_, err := client.GetKeyPolicy(ctx, &kms.GetKeyPolicyInput{KeyId: aws.String(keyID), PolicyName: aws.String("other")})
+	getOtherPolicy := kmsErrorOf(t, err)
+
+	_, err = client.PutKeyPolicy(ctx, &kms.PutKeyPolicyInput{KeyId: aws.String(keyID), PolicyName: aws.String("other"), Policy: aws.String("{}")})
+	putOtherPolicy := kmsErrorOf(t, err)
+
+	_, err = client.CreateKey(ctx, &kms.CreateKeyInput{Policy: aws.String("not a policy")})
+	createBadPolicy := kmsErrorOf(t, err)
+
+	_, err = client.CreateKey(ctx, &kms.CreateKeyInput{Tags: []types.Tag{named("aws:team", "a")}})
+	createReservedTag := kmsErrorOf(t, err)
+
+	const statement = `{"Version":"2012-10-17","Statement":[%s]}`
+
+	golden.New(t).Assert(t.Name(), map[string]*kmsErrorOutcome{
+		"policy_not_json":          policy("not a policy"),
+		"policy_without_statement": policy(`{"Version":"2012-10-17"}`),
+		"policy_empty_statements":  policy(fmt.Sprintf(statement, "")),
+		"policy_unknown_version":   policy(`{"Version":"2020-01-01","Statement":{"Effect":"Allow","Principal":"*"}}`),
+		"policy_unknown_effect":    policy(fmt.Sprintf(statement, `{"Effect":"Permit","Principal":"*","Action":"kms:*","Resource":"*"}`)),
+		"policy_without_principal": policy(fmt.Sprintf(statement, `{"Effect":"Allow","Action":"kms:*","Resource":"*"}`)),
+		"policy_empty_principal":   policy(fmt.Sprintf(statement, `{"Effect":"Allow","Principal":{},"Action":"kms:*","Resource":"*"}`)),
+		"get_other_policy_name":    getOtherPolicy,
+		"put_other_policy_name":    putOtherPolicy,
+		"create_key_bad_policy":    createBadPolicy,
+		"alias_without_prefix":     alias("my-alias"),
+		"alias_prefix_only":        alias("alias/"),
+		"alias_with_space":         alias("alias/has space"),
+		"alias_reserved_for_aws":   alias("alias/aws/mine"),
+		"tag_empty_key":            tag(named("", "v")),
+		"tag_long_value":           tag(named("k", strings.Repeat("v", 257))),
+		"tag_reserved_prefix":      tag(named("AWS:team", "a")),
+		"tag_duplicate_keys":       tag(named("k", "1"), named("k", "2")),
+		"tag_too_many":             tag(tooMany...),
+		"create_key_reserved_tag":  createReservedTag,
+	})
+
+	// None of the refused tags were stored.
+	tags, err := client.ListResourceTags(ctx, &kms.ListResourceTagsInput{KeyId: aws.String(keyID)})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(tags.Tags) != 0 {
+		t.Errorf("tags after refused calls: %v", tags.Tags)
 	}
 }
 

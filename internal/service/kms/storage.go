@@ -62,6 +62,8 @@ const (
 	errInvalidAlias      = "InvalidAliasNameException"
 	errDependencyTimeout = "DependencyTimeoutException"
 	errInternal          = "KMSInternalException"
+	errMalformedPolicy   = "MalformedPolicyDocumentException"
+	errTag               = "TagException"
 	errInvalidCiphertext = "InvalidCiphertextException"
 	errIncorrectKey      = "IncorrectKeyException"
 	errDisabled          = "DisabledException"
@@ -390,6 +392,28 @@ func (s *MemoryStorage) newKeyIdentity(multiRegion bool) (keyID, arn string, cfg
 	return keyID, arn, cfg
 }
 
+// initialMetadata returns the tags and key policy a new key starts with.
+func (s *MemoryStorage) initialMetadata(req *CreateKeyRequest) (map[string]string, string, error) {
+	if err := checkTags(nil, req.Tags); err != nil {
+		return nil, "", err
+	}
+
+	tags := make(map[string]string, len(req.Tags))
+	for _, tag := range req.Tags {
+		tags[tag.TagKey] = tag.TagValue
+	}
+
+	if req.Policy == "" {
+		return tags, s.defaultKeyPolicy(), nil
+	}
+
+	if err := checkPolicyDocument(req.Policy); err != nil {
+		return nil, "", err
+	}
+
+	return tags, req.Policy, nil
+}
+
 // initialKeyMaterial returns the material and state a new key starts with. An
 // EXTERNAL key holds no material and waits in PendingImport until
 // ImportKeyMaterial supplies it.
@@ -433,14 +457,9 @@ func (s *MemoryStorage) CreateKey(_ context.Context, req *CreateKeyRequest) (*Ke
 		return nil, err
 	}
 
-	tags := make(map[string]string)
-	for _, tag := range req.Tags {
-		tags[tag.TagKey] = tag.TagValue
-	}
-
-	policy := req.Policy
-	if policy == "" {
-		policy = s.defaultKeyPolicy()
+	tags, policy, err := s.initialMetadata(req)
+	if err != nil {
+		return nil, err
 	}
 
 	key := &Key{
@@ -993,8 +1012,8 @@ func (s *MemoryStorage) CreateAlias(_ context.Context, aliasName, targetKeyID st
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if len(aliasName) < 7 || aliasName[:6] != "alias/" {
-		return &ServiceError{Code: errInvalidAlias, Message: "Alias must begin with 'alias/'"}
+	if err := checkAliasName(aliasName); err != nil {
+		return err
 	}
 
 	if _, ok := s.Aliases[aliasName]; ok {
@@ -1177,6 +1196,10 @@ func (s *MemoryStorage) PutKeyPolicy(_ context.Context, keyID, policy string) er
 		return err
 	}
 
+	if err := checkPolicyDocument(policy); err != nil {
+		return err
+	}
+
 	key.Policy = policy
 
 	s.saveLocked()
@@ -1213,6 +1236,10 @@ func (s *MemoryStorage) TagResource(_ context.Context, keyID string, tags []Tag)
 	}
 
 	if err := rejectPendingDeletion(key); err != nil {
+		return err
+	}
+
+	if err := checkTags(key.Tags, tags); err != nil {
 		return err
 	}
 
