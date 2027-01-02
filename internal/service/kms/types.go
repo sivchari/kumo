@@ -699,6 +699,28 @@ type VerifyResponse struct {
 	SigningAlgorithm string `json:"SigningAlgorithm"`
 }
 
+// GenerateDataKeyPairRequest is the request for GenerateDataKeyPair and
+// GenerateDataKeyPairWithoutPlaintext.
+type GenerateDataKeyPairRequest struct {
+	KeyID             string            `json:"KeyId"`
+	KeyPairSpec       string            `json:"KeyPairSpec"`
+	EncryptionContext map[string]string `json:"EncryptionContext,omitempty"`
+	GrantTokens       []string          `json:"GrantTokens,omitempty"`
+	Recipient         *RecipientInfo    `json:"Recipient,omitempty"`
+	DryRun            bool              `json:"DryRun,omitempty"`
+}
+
+// GenerateDataKeyPairResponse is the response for GenerateDataKeyPair and, with
+// no PrivateKeyPlaintext, for GenerateDataKeyPairWithoutPlaintext.
+type GenerateDataKeyPairResponse struct {
+	KeyID                    string `json:"KeyId"`
+	KeyMaterialID            string `json:"KeyMaterialId"`
+	KeyPairSpec              string `json:"KeyPairSpec"`
+	PublicKey                []byte `json:"PublicKey"`
+	PrivateKeyPlaintext      []byte `json:"PrivateKeyPlaintext,omitempty"`
+	PrivateKeyCiphertextBlob []byte `json:"PrivateKeyCiphertextBlob"`
+}
+
 // GenerateMacRequest is the request for GenerateMac.
 type GenerateMacRequest struct {
 	KeyID        string   `json:"KeyId"`

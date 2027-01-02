@@ -71,6 +71,9 @@ func (s *Service) actionHandlers() map[string]handlerFunc {
 		// HMAC operations.
 		"GenerateMac": s.GenerateMac,
 		"VerifyMac":   s.VerifyMac,
+		// Data key pair operations.
+		"GenerateDataKeyPair":                 s.GenerateDataKeyPair,
+		"GenerateDataKeyPairWithoutPlaintext": s.GenerateDataKeyPairWithoutPlaintext,
 		// Grant operations.
 		"CreateGrant":         s.CreateGrant,
 		"ListGrants":          s.ListGrants,
