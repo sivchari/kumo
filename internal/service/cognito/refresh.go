@@ -88,7 +88,10 @@ func (s *MemoryStorage) RefreshAuth(_ context.Context, clientID, token string) (
 
 	s.saveLocked()
 
-	return &AuthContext{User: user, Pool: pool, Client: client, AuthTime: grant.AuthTime, EventID: grant.EventID}, nil
+	return &AuthContext{
+		User: user, Pool: pool, Client: client, AuthTime: grant.AuthTime,
+		EventID: grant.EventID, Groups: s.userGroupsLocked(user),
+	}, nil
 }
 
 // GetTokensFromRefreshToken handles the GetTokensFromRefreshToken API. It gives

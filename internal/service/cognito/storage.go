@@ -745,6 +745,8 @@ type AuthContext struct {
 	RefreshToken string
 	// EventID names the sign-in, by which its tokens can be revoked.
 	EventID string
+	// Groups are those of the user when the tokens are signed.
+	Groups []*Group
 	// Challenge is set when the user is not signed in yet.
 	Challenge *Challenge
 }
@@ -827,7 +829,7 @@ func (s *MemoryStorage) signInLocked(client *UserPoolClient, pool *UserPool, use
 
 	return &AuthContext{
 		User: user, Pool: pool, Client: client, AuthTime: now,
-		RefreshToken: refreshToken, EventID: s.RefreshTokens[refreshToken].EventID,
+		RefreshToken: refreshToken, EventID: s.RefreshTokens[refreshToken].EventID, Groups: s.userGroupsLocked(user),
 	}, nil
 }
 

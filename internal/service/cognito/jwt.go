@@ -122,10 +122,16 @@ func attributeClaims(attributes []UserAttribute) map[string]any {
 	return claims
 }
 
-// eventClaims returns the claims that name the sign-in of a token: event_id,
-// and origin_jti when the client's tokens can be revoked.
-func eventClaims(auth *AuthContext) map[string]any {
-	claims := map[string]any{}
+// sessionClaims returns the claims that the ID and access tokens of a sign-in
+// share: whose and when they are, the sign-in that they name by event_id, and
+// origin_jti when the client's tokens can be revoked.
+func sessionClaims(auth *AuthContext, issuer string, now time.Time) map[string]any {
+	claims := map[string]any{
+		attrNameSub: auth.User.Sub,
+		"iss":       issuer,
+		"auth_time": auth.AuthTime.Unix(),
+		"iat":       now.Unix(),
+	}
 
 	if auth.EventID == "" {
 		return claims
@@ -149,42 +155,35 @@ func issueTokens(auth *AuthContext, issuer string, now time.Time) (idToken, acce
 		return "", "", 0, fmt.Errorf("marshal jwt header: %w", err)
 	}
 
-	iat := now.Unix()
+	idGroups, accessGroups := groupClaims(auth.Groups)
 
 	claims := attributeClaims(user.Attributes)
 	// These are set after the attributes, which cannot replace them.
+	maps.Copy(claims, sessionClaims(auth, issuer, now))
+	maps.Copy(claims, idGroups)
 	maps.Copy(claims, map[string]any{
-		attrNameSub:        user.Sub,
 		"aud":              client.ClientID,
-		"iss":              issuer,
 		"token_use":        idTokenUse,
 		"cognito:username": user.Username,
-		"auth_time":        auth.AuthTime.Unix(),
-		"iat":              iat,
 		"exp":              now.Add(client.idTokenLifetime()).Unix(),
 		"jti":              uuid.New().String(),
 	})
-
-	maps.Copy(claims, eventClaims(auth))
 
 	idClaims, err := json.Marshal(claims)
 	if err != nil {
 		return "", "", 0, fmt.Errorf("marshal id claims: %w", err)
 	}
 
-	access := map[string]any{
-		attrNameSub: user.Sub,
-		"iss":       issuer,
+	access := sessionClaims(auth, issuer, now)
+	maps.Copy(access, accessGroups)
+	maps.Copy(access, map[string]any{
 		"token_use": accessTokenUse,
 		"client_id": client.ClientID,
 		"username":  user.Username,
 		"scope":     accessScope,
-		"auth_time": auth.AuthTime.Unix(),
-		"iat":       iat,
 		"exp":       now.Add(client.accessTokenLifetime()).Unix(),
 		"jti":       uuid.New().String(),
-	}
-	maps.Copy(access, eventClaims(auth))
+	})
 
 	accessClaims, err := json.Marshal(access)
 	if err != nil {

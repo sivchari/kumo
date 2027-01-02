@@ -1,0 +1,6 @@
+{
+  "groups": [
+    "writers",
+    "readers"
+  ]
+}
