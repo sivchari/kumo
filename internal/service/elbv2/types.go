@@ -27,6 +27,10 @@ type LoadBalancer struct {
 	IPAddressType         string
 	Attributes            map[string]string
 	Tags                  map[string]string
+	// PrivateLinkInboundRules is whether a Network Load Balancer applies its
+	// security group rules to PrivateLink traffic, "on" when it is not set.
+	PrivateLinkInboundRules      string `json:",omitempty"`
+	EnablePrefixForIpv6SourceNat string `json:",omitempty"`
 }
 
 // LoadBalancerState represents the state of a load balancer.
@@ -310,8 +314,9 @@ type CreateLoadBalancerRequest struct {
 	// SubnetMappings is given instead of Subnets.
 	SubnetMappings []SubnetMapping
 	// VpcID and Zones, by subnet ID, are what is known about the subnets.
-	VpcID string
-	Zones map[string]string
+	VpcID                        string
+	Zones                        map[string]string
+	EnablePrefixForIpv6SourceNat string
 }
 
 // CreateTargetGroupRequest represents a CreateTargetGroup request.
@@ -416,6 +421,9 @@ type XMLLoadBalancer struct {
 	AvailabilityZones     XMLAvailabilityZones `xml:"AvailabilityZones"`
 	SecurityGroups        XMLSecurityGroups    `xml:"SecurityGroups"`
 	IPAddressType         string               `xml:"IpAddressType"`
+
+	PrivateLinkInboundRules      string `xml:"EnforceSecurityGroupInboundRulesOnPrivateLinkTraffic,omitempty"`
+	EnablePrefixForIpv6SourceNat string `xml:"EnablePrefixForIpv6SourceNat,omitempty"`
 }
 
 // XMLLoadBalancerState represents a load balancer state in XML format.
