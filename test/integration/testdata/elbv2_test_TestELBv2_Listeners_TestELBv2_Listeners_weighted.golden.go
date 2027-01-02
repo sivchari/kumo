@@ -15,7 +15,7 @@
           "TargetGroups": [
             {
               "TargetGroupArn": "blue",
-              "Weight": 1000
+              "Weight": 999
             },
             {
               "TargetGroupArn": "green",

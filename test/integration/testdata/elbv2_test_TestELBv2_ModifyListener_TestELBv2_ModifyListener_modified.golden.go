@@ -12,7 +12,7 @@
           "JwtValidationConfig": null,
           "Order": null,
           "RedirectConfig": null,
-          "TargetGroupArn": "green",
+          "TargetGroupArn": "dns",
           "Type": "forward"
         }
       ],
@@ -41,7 +41,7 @@
             "TargetGroups": [
               {
                 "TargetGroupArn": "blue",
-                "Weight": 1000
+                "Weight": 999
               },
               {
                 "TargetGroupArn": "green",
