@@ -1000,7 +1000,7 @@ func (s *Service) DescribeTargetHealth(w http.ResponseWriter, r *http.Request) {
 				Port:             d.Target.Port,
 				AvailabilityZone: d.Target.AvailabilityZone,
 			},
-			TargetHealth: XMLTargetHealth{State: d.HealthState},
+			TargetHealth: XMLTargetHealth{State: d.HealthState, Reason: d.Reason, Description: d.Description},
 		})
 	}
 

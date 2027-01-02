@@ -275,6 +275,8 @@ type Target struct {
 type TargetDescription struct {
 	Target      Target
 	HealthState string
+	Reason      string // why the target is not healthy
+	Description string
 }
 
 // Request types.
@@ -852,7 +854,7 @@ type XMLTargetHealthDescription struct {
 // XMLTargetForHealth is the Target as wrapped inside a health description.
 type XMLTargetForHealth struct {
 	ID               string `xml:"Id"`
-	Port             int    `xml:"Port"`
+	Port             int    `xml:"Port,omitempty"` // a Lambda function has none
 	AvailabilityZone string `xml:"AvailabilityZone,omitempty"`
 }
 
