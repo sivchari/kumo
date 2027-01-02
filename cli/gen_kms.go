@@ -38,6 +38,7 @@ func newKMSCmd() *cobra.Command {
 		newKMSEncryptCmd(),
 		newKMSGenerateDataKeyCmd(),
 		newKMSGenerateDataKeyWithoutPlaintextCmd(),
+		newKMSGenerateMacCmd(),
 		newKMSGenerateRandomCmd(),
 		newKMSGetKeyPolicyCmd(),
 		newKMSGetKeyRotationStatusCmd(),
@@ -61,6 +62,7 @@ func newKMSCmd() *cobra.Command {
 		newKMSUntagResourceCmd(),
 		newKMSUpdateAliasCmd(),
 		newKMSUpdateKeyDescriptionCmd(),
+		newKMSVerifyMacCmd(),
 	)
 
 	cmd.AddCommand(KMSOverrideCommands()...)
@@ -1027,6 +1029,85 @@ func newKMSGenerateDataKeyWithoutPlaintextCmd() *cobra.Command {
 	cmd.Flags().StringVar(&keySpec, "key-spec", "", "Key spec")
 
 	cmd.Flags().Int32Var(&numberOfBytes, "number-of-bytes", 0, "Number of bytes")
+
+	return cmd
+}
+
+func newKMSGenerateMacCmd() *cobra.Command {
+	var keyId string
+	var macAlgorithm string
+	var message string
+	var dryRun bool
+	var noDryRun bool
+	var grantTokens []string
+
+	cmd := &cobra.Command{
+		Use:   "generate-mac",
+		Short: "GenerateMac",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := kms.NewFromConfig(cfg, func(o *kms.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &kms.GenerateMacInput{}
+
+			if cmd.Flags().Changed("key-id") {
+				input.KeyId = aws.String(keyId)
+			}
+
+			if cmd.Flags().Changed("mac-algorithm") {
+				input.MacAlgorithm = types.MacAlgorithmSpec(macAlgorithm)
+			}
+
+			if cmd.Flags().Changed("message") {
+				decoded, err := decodeBlob(message)
+				if err != nil {
+					return fmt.Errorf("generate-mac: decode --message: %w", err)
+				}
+				input.Message = decoded
+			}
+
+			if cmd.Flags().Changed("dry-run") {
+				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
+			}
+
+			if len(grantTokens) > 0 {
+				input.GrantTokens = grantTokens
+			}
+
+			out, err := client.GenerateMac(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("generate-mac failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&keyId, "key-id", "", "Key id")
+
+	cmd.Flags().StringVar(&macAlgorithm, "mac-algorithm", "", "Mac algorithm")
+
+	cmd.Flags().StringVar(&message, "message", "", "Message (binary, see --cli-binary-format)")
+
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
+
+	cmd.Flags().StringArrayVar(&grantTokens, "grant-tokens", nil, "Grant tokens")
 
 	return cmd
 }
@@ -2332,6 +2413,96 @@ func newKMSUpdateKeyDescriptionCmd() *cobra.Command {
 	cmd.Flags().StringVar(&description, "description", "", "Description")
 
 	cmd.Flags().StringVar(&keyId, "key-id", "", "Key id")
+
+	return cmd
+}
+
+func newKMSVerifyMacCmd() *cobra.Command {
+	var keyId string
+	var mac string
+	var macAlgorithm string
+	var message string
+	var dryRun bool
+	var noDryRun bool
+	var grantTokens []string
+
+	cmd := &cobra.Command{
+		Use:   "verify-mac",
+		Short: "VerifyMac",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := kms.NewFromConfig(cfg, func(o *kms.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &kms.VerifyMacInput{}
+
+			if cmd.Flags().Changed("key-id") {
+				input.KeyId = aws.String(keyId)
+			}
+
+			if cmd.Flags().Changed("mac") {
+				decoded, err := decodeBlob(mac)
+				if err != nil {
+					return fmt.Errorf("verify-mac: decode --mac: %w", err)
+				}
+				input.Mac = decoded
+			}
+
+			if cmd.Flags().Changed("mac-algorithm") {
+				input.MacAlgorithm = types.MacAlgorithmSpec(macAlgorithm)
+			}
+
+			if cmd.Flags().Changed("message") {
+				decoded, err := decodeBlob(message)
+				if err != nil {
+					return fmt.Errorf("verify-mac: decode --message: %w", err)
+				}
+				input.Message = decoded
+			}
+
+			if cmd.Flags().Changed("dry-run") {
+				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
+			}
+
+			if len(grantTokens) > 0 {
+				input.GrantTokens = grantTokens
+			}
+
+			out, err := client.VerifyMac(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("verify-mac failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&keyId, "key-id", "", "Key id")
+
+	cmd.Flags().StringVar(&mac, "mac", "", "Mac (binary, see --cli-binary-format)")
+
+	cmd.Flags().StringVar(&macAlgorithm, "mac-algorithm", "", "Mac algorithm")
+
+	cmd.Flags().StringVar(&message, "message", "", "Message (binary, see --cli-binary-format)")
+
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
+
+	cmd.Flags().StringArrayVar(&grantTokens, "grant-tokens", nil, "Grant tokens")
 
 	return cmd
 }

@@ -143,6 +143,10 @@ type Storage interface {
 	EncryptWithKeyPair(ctx context.Context, keyID string, plaintext []byte, algorithm string) ([]byte, *Key, error)
 	DecryptWithKeyPair(ctx context.Context, keyID string, ciphertext []byte, algorithm string) ([]byte, *Key, error)
 
+	// HMAC operations.
+	GenerateMac(ctx context.Context, keyID, algorithm string, message []byte) ([]byte, *Key, error)
+	VerifyMac(ctx context.Context, keyID, algorithm string, message, mac []byte) (*Key, error)
+
 	// Imported key material operations.
 	GetParametersForImport(ctx context.Context, keyID, wrappingAlgorithm, wrappingKeySpec string) (*ImportParameters, error)
 	ImportKeyMaterial(ctx context.Context, req *ImportKeyMaterialRequest) (*ImportedKeyMaterial, error)
