@@ -157,6 +157,42 @@ func TestSecurityLake_CreateAndDeleteSubscriber(t *testing.T) {
 	}
 }
 
+// TestSecurityLake_Tags tags and untags through the routes Security Lake shares with other services.
+func TestSecurityLake_Tags(t *testing.T) {
+	t.Parallel()
+
+	client := newSecurityLakeClient(t)
+	ctx := t.Context()
+	arn := aws.String("arn:aws:securitylake:us-east-1:000000000000:subscriber/" + uniqueName("tags"))
+
+	list := func() []types.Tag {
+		out, err := client.ListTagsForResource(ctx, &securitylake.ListTagsForResourceInput{ResourceArn: arn})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return out.Tags
+	}
+
+	if _, err := client.TagResource(ctx, &securitylake.TagResourceInput{
+		ResourceArn: arn,
+		Tags: []types.Tag{
+			{Key: aws.String("team"), Value: aws.String("data")},
+			{Key: aws.String("stage"), Value: aws.String("test")},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	tagged := list()
+
+	if _, err := client.UntagResource(ctx, &securitylake.UntagResourceInput{ResourceArn: arn, TagKeys: []string{"stage"}}); err != nil {
+		t.Fatal(err)
+	}
+
+	golden.New(t).Assert(t.Name(), map[string]any{"tagged": tagged, "untagged": list()})
+}
+
 func TestSecurityLake_CreateAndDeleteAwsLogSource(t *testing.T) {
 	client := newSecurityLakeClient(t)
 	ctx := t.Context()

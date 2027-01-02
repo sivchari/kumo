@@ -8,29 +8,39 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/sivchari/kumo/internal/service"
 	"github.com/sivchari/kumo/internal/storage"
 )
 
-// Error codes.
-const (
-	errNotFound       = "ClientException"
-	errInvalidRequest = "ClientException"
-	errConflict       = "ClientException"
-)
+// errClient is the code of every refusal: Batch tells them apart by message only.
+const errClient = "ClientException"
 
 // Storage defines the interface for Batch storage operations.
+//
+// A resource is identified by its name or its ARN. What the methods return is a
+// copy that later changes leave alone.
 type Storage interface {
 	CreateComputeEnvironment(ctx context.Context, input *CreateComputeEnvironmentInput) (*ComputeEnvironment, error)
-	DeleteComputeEnvironment(ctx context.Context, name string) error
-	DescribeComputeEnvironments(ctx context.Context, names []string) ([]ComputeEnvironment, error)
+	UpdateComputeEnvironment(ctx context.Context, input *UpdateComputeEnvironmentInput) (*ComputeEnvironment, error)
+	DeleteComputeEnvironment(ctx context.Context, id string) error
+	DescribeComputeEnvironments(ctx context.Context, ids []string) ([]ComputeEnvironment, error)
 	CreateJobQueue(ctx context.Context, input *CreateJobQueueInput) (*JobQueue, error)
-	DeleteJobQueue(ctx context.Context, name string) error
-	DescribeJobQueues(ctx context.Context, names []string) ([]JobQueue, error)
+	UpdateJobQueue(ctx context.Context, input *UpdateJobQueueInput) (*JobQueue, error)
+	DeleteJobQueue(ctx context.Context, id string) error
+	DescribeJobQueues(ctx context.Context, ids []string) ([]JobQueue, error)
 	RegisterJobDefinition(ctx context.Context, input *RegisterJobDefinitionInput) (*JobDefinition, error)
+	DeregisterJobDefinition(ctx context.Context, id string) error
+	DescribeJobDefinitions(ctx context.Context, ids []string, name, status string) ([]JobDefinition, error)
 	SubmitJob(ctx context.Context, input *SubmitJobInput) (*Job, error)
 	DescribeJobs(ctx context.Context, jobIDs []string) ([]Job, error)
 	TerminateJob(ctx context.Context, jobID, reason string) error
+	CreateSchedulingPolicy(ctx context.Context, input *CreateSchedulingPolicyInput) (*SchedulingPolicy, error)
+	UpdateSchedulingPolicy(ctx context.Context, input *UpdateSchedulingPolicyInput) error
+	DeleteSchedulingPolicy(ctx context.Context, arn string) error
+	DescribeSchedulingPolicies(ctx context.Context, arns []string) ([]SchedulingPolicy, error)
+	ListSchedulingPolicies(ctx context.Context) ([]SchedulingPolicy, error)
+	TagResource(ctx context.Context, arn string, tags map[string]string) error
+	UntagResource(ctx context.Context, arn string, keys []string) error
+	ListTagsForResource(ctx context.Context, arn string) (map[string]string, error)
 }
 
 // Option is a configuration option for MemoryStorage.
@@ -45,6 +55,7 @@ func WithDataDir(dir string) Option {
 
 // Compile-time interface checks.
 var (
+	_ Storage          = (*MemoryStorage)(nil)
 	_ json.Marshaler   = (*MemoryStorage)(nil)
 	_ json.Unmarshaler = (*MemoryStorage)(nil)
 )
@@ -57,27 +68,51 @@ type MemoryStorage struct {
 	JobDefinitions      map[string]*JobDefinition      `json:"jobDefinitions"`      // key: name:revision
 	Jobs                map[string]*Job                `json:"jobs"`                // key: jobID
 	JobDefRevisions     map[string]int32               `json:"jobDefRevisions"`     // key: name -> latest revision
+	SchedulingPolicies  map[string]*SchedulingPolicy   `json:"schedulingPolicies"`  // key: name
 	dataDir             string
 }
 
 // NewMemoryStorage creates a new in-memory storage.
 func NewMemoryStorage(opts ...Option) *MemoryStorage {
-	s := &MemoryStorage{
-		ComputeEnvironments: make(map[string]*ComputeEnvironment),
-		JobQueues:           make(map[string]*JobQueue),
-		JobDefinitions:      make(map[string]*JobDefinition),
-		Jobs:                make(map[string]*Job),
-		JobDefRevisions:     make(map[string]int32),
-	}
+	s := &MemoryStorage{}
+	s.makeMaps()
+
 	for _, o := range opts {
 		o(s)
 	}
 
 	if s.dataDir != "" {
-		_ = storage.Load(s.dataDir, "batch", s)
+		_ = storage.Load(s.dataDir, serviceName, s)
 	}
 
 	return s
+}
+
+// makeMaps makes the maps that are nil.
+func (s *MemoryStorage) makeMaps() {
+	if s.ComputeEnvironments == nil {
+		s.ComputeEnvironments = make(map[string]*ComputeEnvironment)
+	}
+
+	if s.JobQueues == nil {
+		s.JobQueues = make(map[string]*JobQueue)
+	}
+
+	if s.JobDefinitions == nil {
+		s.JobDefinitions = make(map[string]*JobDefinition)
+	}
+
+	if s.Jobs == nil {
+		s.Jobs = make(map[string]*Job)
+	}
+
+	if s.JobDefRevisions == nil {
+		s.JobDefRevisions = make(map[string]int32)
+	}
+
+	if s.SchedulingPolicies == nil {
+		s.SchedulingPolicies = make(map[string]*SchedulingPolicy)
+	}
 }
 
 // MarshalJSON serializes the storage state to JSON.
@@ -104,28 +139,11 @@ func (s *MemoryStorage) UnmarshalJSON(data []byte) error {
 
 	aux := &struct{ *Alias }{Alias: (*Alias)(s)}
 
+	// A snapshot that fails to decode may have set a map to null before failing.
+	defer s.makeMaps()
+
 	if err := json.Unmarshal(data, aux); err != nil {
 		return fmt.Errorf("failed to unmarshal: %w", err)
-	}
-
-	if s.ComputeEnvironments == nil {
-		s.ComputeEnvironments = make(map[string]*ComputeEnvironment)
-	}
-
-	if s.JobQueues == nil {
-		s.JobQueues = make(map[string]*JobQueue)
-	}
-
-	if s.JobDefinitions == nil {
-		s.JobDefinitions = make(map[string]*JobDefinition)
-	}
-
-	if s.Jobs == nil {
-		s.Jobs = make(map[string]*Job)
-	}
-
-	if s.JobDefRevisions == nil {
-		s.JobDefRevisions = make(map[string]int32)
 	}
 
 	return nil
@@ -137,7 +155,7 @@ func (s *MemoryStorage) saveLocked() {
 		return
 	}
 
-	storage.ScheduleSave(s.dataDir, "batch", s.MarshalJSON)
+	storage.ScheduleSave(s.dataDir, serviceName, s.MarshalJSON)
 }
 
 // Close saves the storage state to disk if persistence is enabled.
@@ -146,234 +164,48 @@ func (s *MemoryStorage) Close() error {
 		return nil
 	}
 
-	if err := storage.Save(s.dataDir, "batch", s); err != nil {
+	if err := storage.Save(s.dataDir, serviceName, s); err != nil {
 		return fmt.Errorf("failed to save: %w", err)
 	}
 
 	return nil
 }
 
-// CreateComputeEnvironment creates a new compute environment.
-func (s *MemoryStorage) CreateComputeEnvironment(_ context.Context, input *CreateComputeEnvironmentInput) (*ComputeEnvironment, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+// deepCopy returns v as a T that shares nothing with it.
+func deepCopy[T any](v any) (T, error) {
+	var out T
 
-	if input.ComputeEnvironmentName == "" {
-		return nil, &Error{
-			Code:    errInvalidRequest,
-			Message: "computeEnvironmentName is required",
-		}
+	data, err := json.Marshal(v)
+	if err != nil {
+		return out, fmt.Errorf("failed to marshal: %w", err)
 	}
 
-	if _, exists := s.ComputeEnvironments[input.ComputeEnvironmentName]; exists {
-		return nil, &Error{
-			Code:    errConflict,
-			Message: fmt.Sprintf("Compute environment %s already exists", input.ComputeEnvironmentName),
-		}
+	if err := json.Unmarshal(data, &out); err != nil {
+		return out, fmt.Errorf("failed to unmarshal: %w", err)
 	}
 
-	ceARN := fmt.Sprintf("arn:aws:batch:us-east-1:%s:compute-environment/%s", service.AccountID(), input.ComputeEnvironmentName)
-
-	state := input.State
-	if state == "" {
-		state = CEStateEnabled
-	}
-
-	ce := &ComputeEnvironment{
-		ComputeEnvironmentARN:  ceARN,
-		ComputeEnvironmentName: input.ComputeEnvironmentName,
-		ComputeResources:       input.ComputeResources,
-		EksConfiguration:       input.EksConfiguration,
-		ServiceRole:            input.ServiceRole,
-		State:                  state,
-		Status:                 CEStatusValid,
-		Type:                   input.Type,
-		Tags:                   input.Tags,
-		UUID:                   uuid.New().String(),
-	}
-
-	s.ComputeEnvironments[input.ComputeEnvironmentName] = ce
-
-	s.saveLocked()
-
-	return ce, nil
+	return out, nil
 }
 
-// DeleteComputeEnvironment deletes a compute environment.
-func (s *MemoryStorage) DeleteComputeEnvironment(_ context.Context, name string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+// selectByName returns the resources of a kind that ids refer to, or all of them when there are no ids.
+func selectByName[T any](resources map[string]*T, kind string, ids []string) []*T {
+	var selected []*T
 
-	if _, exists := s.ComputeEnvironments[name]; !exists {
-		return &Error{
-			Code:    errNotFound,
-			Message: fmt.Sprintf("Compute environment %s not found", name),
+	if len(ids) == 0 {
+		for _, r := range resources {
+			selected = append(selected, r)
+		}
+
+		return selected
+	}
+
+	for _, id := range ids {
+		if r, exists := resources[resourceName(kind, id)]; exists {
+			selected = append(selected, r)
 		}
 	}
 
-	delete(s.ComputeEnvironments, name)
-
-	s.saveLocked()
-
-	return nil
-}
-
-// DescribeComputeEnvironments describes compute environments.
-func (s *MemoryStorage) DescribeComputeEnvironments(_ context.Context, names []string) ([]ComputeEnvironment, error) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-
-	var result []ComputeEnvironment
-
-	if len(names) == 0 {
-		for _, ce := range s.ComputeEnvironments {
-			result = append(result, *ce)
-		}
-	} else {
-		for _, name := range names {
-			if ce, exists := s.ComputeEnvironments[name]; exists {
-				result = append(result, *ce)
-			}
-		}
-	}
-
-	return result, nil
-}
-
-// CreateJobQueue creates a new job queue.
-func (s *MemoryStorage) CreateJobQueue(_ context.Context, input *CreateJobQueueInput) (*JobQueue, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	if input.JobQueueName == "" {
-		return nil, &Error{
-			Code:    errInvalidRequest,
-			Message: "jobQueueName is required",
-		}
-	}
-
-	if _, exists := s.JobQueues[input.JobQueueName]; exists {
-		return nil, &Error{
-			Code:    errConflict,
-			Message: fmt.Sprintf("Job queue %s already exists", input.JobQueueName),
-		}
-	}
-
-	jqARN := fmt.Sprintf("arn:aws:batch:us-east-1:%s:job-queue/%s", service.AccountID(), input.JobQueueName)
-
-	state := input.State
-	if state == "" {
-		state = JQStateEnabled
-	}
-
-	jq := &JobQueue{
-		ComputeEnvironmentOrder:  input.ComputeEnvironmentOrder,
-		JobQueueARN:              jqARN,
-		JobQueueName:             input.JobQueueName,
-		JobStateTimeLimitActions: input.JobStateTimeLimitActions,
-		Priority:                 input.Priority,
-		SchedulingPolicyARN:      input.SchedulingPolicyARN,
-		State:                    state,
-		Status:                   JQStatusValid,
-		Tags:                     input.Tags,
-	}
-
-	s.JobQueues[input.JobQueueName] = jq
-
-	s.saveLocked()
-
-	return jq, nil
-}
-
-// DeleteJobQueue deletes a job queue.
-func (s *MemoryStorage) DeleteJobQueue(_ context.Context, name string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	if _, exists := s.JobQueues[name]; !exists {
-		return &Error{
-			Code:    errNotFound,
-			Message: fmt.Sprintf("Job queue %s not found", name),
-		}
-	}
-
-	delete(s.JobQueues, name)
-
-	s.saveLocked()
-
-	return nil
-}
-
-// DescribeJobQueues describes job queues.
-func (s *MemoryStorage) DescribeJobQueues(_ context.Context, names []string) ([]JobQueue, error) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-
-	var result []JobQueue
-
-	if len(names) == 0 {
-		for _, jq := range s.JobQueues {
-			result = append(result, *jq)
-		}
-	} else {
-		for _, name := range names {
-			if jq, exists := s.JobQueues[name]; exists {
-				result = append(result, *jq)
-			}
-		}
-	}
-
-	return result, nil
-}
-
-// RegisterJobDefinition registers a new job definition.
-func (s *MemoryStorage) RegisterJobDefinition(_ context.Context, input *RegisterJobDefinitionInput) (*JobDefinition, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	if input.JobDefinitionName == "" {
-		return nil, &Error{
-			Code:    errInvalidRequest,
-			Message: "jobDefinitionName is required",
-		}
-	}
-
-	if input.Type == "" {
-		return nil, &Error{
-			Code:    errInvalidRequest,
-			Message: "type is required",
-		}
-	}
-
-	revision := s.JobDefRevisions[input.JobDefinitionName] + 1
-	s.JobDefRevisions[input.JobDefinitionName] = revision
-
-	jdARN := fmt.Sprintf("arn:aws:batch:us-east-1:%s:job-definition/%s:%d", service.AccountID(), input.JobDefinitionName, revision)
-	jdKey := fmt.Sprintf("%s:%d", input.JobDefinitionName, revision)
-
-	jd := &JobDefinition{
-		ContainerProperties:  input.ContainerProperties,
-		EksProperties:        input.EksProperties,
-		JobDefinitionARN:     jdARN,
-		JobDefinitionName:    input.JobDefinitionName,
-		NodeProperties:       input.NodeProperties,
-		Parameters:           input.Parameters,
-		PlatformCapabilities: input.PlatformCapabilities,
-		PropagateTags:        input.PropagateTags,
-		RetryStrategy:        input.RetryStrategy,
-		Revision:             revision,
-		SchedulingPriority:   input.SchedulingPriority,
-		Status:               "ACTIVE",
-		Tags:                 input.Tags,
-		Timeout:              input.Timeout,
-		Type:                 input.Type,
-	}
-
-	s.JobDefinitions[jdKey] = jd
-
-	s.saveLocked()
-
-	return jd, nil
+	return selected
 }
 
 // SubmitJob submits a new job.
@@ -381,34 +213,12 @@ func (s *MemoryStorage) SubmitJob(_ context.Context, input *SubmitJobInput) (*Jo
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if input.JobName == "" {
-		return nil, &Error{
-			Code:    errInvalidRequest,
-			Message: "jobName is required",
-		}
-	}
-
-	if input.JobDefinition == "" {
-		return nil, &Error{
-			Code:    errInvalidRequest,
-			Message: "jobDefinition is required",
-		}
-	}
-
-	if input.JobQueue == "" {
-		return nil, &Error{
-			Code:    errInvalidRequest,
-			Message: "jobQueue is required",
-		}
-	}
-
 	jobID := uuid.New().String()
-	jobARN := fmt.Sprintf("arn:aws:batch:us-east-1:%s:job/%s", service.AccountID(), jobID)
 
 	job := &Job{
 		CreatedAt:          nowMillis(),
 		DependsOn:          input.DependsOn,
-		JobARN:             jobARN,
+		JobARN:             resourceARN(kindJob, jobID),
 		JobDefinition:      input.JobDefinition,
 		JobID:              jobID,
 		JobName:            input.JobName,
@@ -427,7 +237,7 @@ func (s *MemoryStorage) SubmitJob(_ context.Context, input *SubmitJobInput) (*Jo
 
 	s.saveLocked()
 
-	return job, nil
+	return deepCopy[*Job](job)
 }
 
 // DescribeJobs describes jobs.
@@ -435,15 +245,15 @@ func (s *MemoryStorage) DescribeJobs(_ context.Context, jobIDs []string) ([]Job,
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	var result []Job
+	var result []*Job
 
 	for _, id := range jobIDs {
 		if job, exists := s.Jobs[id]; exists {
-			result = append(result, *job)
+			result = append(result, job)
 		}
 	}
 
-	return result, nil
+	return deepCopy[[]Job](result)
 }
 
 // TerminateJob terminates a job.
@@ -453,18 +263,20 @@ func (s *MemoryStorage) TerminateJob(_ context.Context, jobID, reason string) er
 
 	job, exists := s.Jobs[jobID]
 	if !exists {
-		return &Error{
-			Code:    errNotFound,
-			Message: fmt.Sprintf("Job %s not found", jobID),
-		}
+		return notExist(kindJob, jobID)
 	}
 
-	job.Status = JobStatusFailed
-	job.StatusReason = reason
-	job.IsTerminated = true
-	job.StoppedAt = nowMillis()
+	terminate(job, reason)
 
 	s.saveLocked()
 
 	return nil
+}
+
+// terminate ends job as a termination does.
+func terminate(job *Job, reason string) {
+	job.Status = JobStatusFailed
+	job.StatusReason = reason
+	job.IsTerminated = true
+	job.StoppedAt = nowMillis()
 }

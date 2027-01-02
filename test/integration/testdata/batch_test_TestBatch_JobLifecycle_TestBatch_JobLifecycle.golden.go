@@ -21,7 +21,7 @@
   "missingTerminate": {
     "Status": 400,
     "Code": "ClientException",
-    "Message": "Job missing not found"
+    "Message": "arn:aws:batch:us-east-1:000000000000:job/missing does not exist."
   },
   "noJobs": {
     "Status": 400,
