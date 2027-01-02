@@ -267,11 +267,12 @@ type RawEmail struct {
 
 // Template represents a template email.
 type Template struct {
-	TemplateName string          `json:"TemplateName,omitempty"`
-	TemplateArn  string          `json:"TemplateArn,omitempty"`
-	TemplateData string          `json:"TemplateData,omitempty"`
-	Headers      []MessageHeader `json:"Headers,omitempty"`
-	Attachments  []Attachment    `json:"Attachments,omitempty"`
+	TemplateName    string                `json:"TemplateName,omitempty"`
+	TemplateArn     string                `json:"TemplateArn,omitempty"`
+	TemplateContent *EmailTemplateContent `json:"TemplateContent,omitempty"`
+	TemplateData    string                `json:"TemplateData,omitempty"`
+	Headers         []MessageHeader       `json:"Headers,omitempty"`
+	Attachments     []Attachment          `json:"Attachments,omitempty"`
 }
 
 // Body represents the body of an email.

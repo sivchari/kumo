@@ -501,18 +501,22 @@ words and nested multiparts. Data that earlier versions saved for SES v1
 A message that names a configuration set which does not exist, or has sending
 disabled, is refused. A sender that is not verified is accepted, unlike AWS.
 
-SES v2 `SendEmail` and `SendBulkEmail` render stored templates selected by
-`TemplateName` in the captured subject, text, and HTML bodies. Rendering supports
-scalar `{{name}}` placeholders and nested paths such as `{{contact.firstName}}`,
-`{{this.name}}`, and array indexes (`{{items.0}}` or `{{items.[0]}}`), without HTML
-escaping. A JSON `null` value renders as an empty string. Use `\{{` to emit a
-literal `{{` (for example in CSS or JavaScript); a `{{` that is not escaped must
-be closed with `}}`. Bulk entries use replacement template data when provided,
-otherwise (also for `{}`) the default template data; replacement data replaces
-the whole object, and an empty string fails the entry.
+SES v2 `SendEmail` and `SendBulkEmail` render stored templates (`TemplateName`)
+and templates written into the request (`TemplateContent`) in the captured
+subject, text, and HTML bodies. Both substitute `{{name}}` and `{{{name}}}`, with
+nested paths such as `{{contact.firstName}}`, `{{this.name}}`, and array indexes
+(`{{items.0}}` or `{{items.[0]}}`), without HTML escaping. A JSON `null` value
+renders as an empty string. Use `\{{` to emit a literal `{{` (for example in CSS
+or JavaScript); a `{{` that is not escaped must be closed with `}}`.
 
-Advanced Handlebars helpers, inline partials, inline templates, and template ARN
-resolution are not supported. Rendering errors are reported synchronously as
+Stored templates also support `{{#if}}` and `{{#each}}` with `{{else}}`, and
+inline partials (`{{#* inline "name"}}` used as `{{> name}}`), each defined in the
+part that uses it. Other Handlebars helpers and template ARN resolution are not
+supported.
+
+Bulk entries use replacement template data when provided, otherwise (also for
+`{}`) the default template data; replacement data replaces the whole object, and
+an empty string fails the entry. Rendering errors are reported synchronously as
 `BadRequestException` for single sends or `FAILED` for individual bulk entries;
 failed messages are not recorded. This differs from AWS's asynchronous rendering
 failure notifications.
