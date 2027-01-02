@@ -30,6 +30,7 @@ func newKMSCmd() *cobra.Command {
 		newKMSDecryptCmd(),
 		newKMSDeleteAliasCmd(),
 		newKMSDeleteImportedKeyMaterialCmd(),
+		newKMSDeriveSharedSecretCmd(),
 		newKMSDescribeKeyCmd(),
 		newKMSDisableKeyCmd(),
 		newKMSDisableKeyRotationCmd(),
@@ -566,6 +567,96 @@ func newKMSDeleteImportedKeyMaterialCmd() *cobra.Command {
 	cmd.Flags().StringVar(&keyId, "key-id", "", "Key id")
 
 	cmd.Flags().StringVar(&keyMaterialId, "key-material-id", "", "Key material id")
+
+	return cmd
+}
+
+func newKMSDeriveSharedSecretCmd() *cobra.Command {
+	var keyAgreementAlgorithm string
+	var keyId string
+	var publicKey string
+	var dryRun bool
+	var noDryRun bool
+	var grantTokens []string
+	var recipient string
+
+	cmd := &cobra.Command{
+		Use:   "derive-shared-secret",
+		Short: "DeriveSharedSecret",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := kms.NewFromConfig(cfg, func(o *kms.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &kms.DeriveSharedSecretInput{}
+
+			if cmd.Flags().Changed("key-agreement-algorithm") {
+				input.KeyAgreementAlgorithm = types.KeyAgreementAlgorithmSpec(keyAgreementAlgorithm)
+			}
+
+			if cmd.Flags().Changed("key-id") {
+				input.KeyId = aws.String(keyId)
+			}
+
+			if cmd.Flags().Changed("public-key") {
+				decoded, err := decodeBlob(publicKey)
+				if err != nil {
+					return fmt.Errorf("derive-shared-secret: decode --public-key: %w", err)
+				}
+				input.PublicKey = decoded
+			}
+
+			if cmd.Flags().Changed("dry-run") {
+				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
+			}
+
+			if len(grantTokens) > 0 {
+				input.GrantTokens = grantTokens
+			}
+
+			if recipient != "" {
+				var val types.RecipientInfo
+				if err := cligen.SetFieldsFromKVWithBlobs(reflect.ValueOf(&val).Elem(), recipient, decodeBlob); err != nil {
+					return fmt.Errorf("derive-shared-secret: parse --recipient: %w", err)
+				}
+				input.Recipient = &val
+			}
+
+			out, err := client.DeriveSharedSecret(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("derive-shared-secret failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&keyAgreementAlgorithm, "key-agreement-algorithm", "", "Key agreement algorithm")
+
+	cmd.Flags().StringVar(&keyId, "key-id", "", "Key id")
+
+	cmd.Flags().StringVar(&publicKey, "public-key", "", "Public key (binary, see --cli-binary-format)")
+
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
+
+	cmd.Flags().StringArrayVar(&grantTokens, "grant-tokens", nil, "Grant tokens")
+
+	cmd.Flags().StringVar(&recipient, "recipient", "", "Recipient (key=value,key2=value2)")
 
 	return cmd
 }

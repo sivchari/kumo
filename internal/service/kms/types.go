@@ -286,14 +286,15 @@ type KeyMetadata struct {
 	KeySpec              string `json:"KeySpec,omitempty"`
 	// CustomerMasterKeySpec is the deprecated alias of KeySpec. AWS still returns
 	// it, and terraform-provider-aws v5 reads it into customer_master_key_spec.
-	CustomerMasterKeySpec string             `json:"CustomerMasterKeySpec,omitempty"`
-	EncryptionAlgorithms  []string           `json:"EncryptionAlgorithms,omitempty"`
-	SigningAlgorithms     []string           `json:"SigningAlgorithms,omitempty"`
-	MultiRegion           bool               `json:"MultiRegion"`
-	MultiRegionConfig     *MultiRegionOutput `json:"MultiRegionConfiguration,omitempty"`
-	PendingDeletionWindow *int32             `json:"PendingDeletionWindowInDays,omitempty"`
-	MacAlgorithms         []string           `json:"MacAlgorithms,omitempty"`
-	XksKeyConfig          *XksKeyConfigType  `json:"XksKeyConfiguration,omitempty"`
+	CustomerMasterKeySpec  string             `json:"CustomerMasterKeySpec,omitempty"`
+	EncryptionAlgorithms   []string           `json:"EncryptionAlgorithms,omitempty"`
+	SigningAlgorithms      []string           `json:"SigningAlgorithms,omitempty"`
+	MultiRegion            bool               `json:"MultiRegion"`
+	MultiRegionConfig      *MultiRegionOutput `json:"MultiRegionConfiguration,omitempty"`
+	PendingDeletionWindow  *int32             `json:"PendingDeletionWindowInDays,omitempty"`
+	MacAlgorithms          []string           `json:"MacAlgorithms,omitempty"`
+	KeyAgreementAlgorithms []string           `json:"KeyAgreementAlgorithms,omitempty"`
+	XksKeyConfig           *XksKeyConfigType  `json:"XksKeyConfiguration,omitempty"`
 }
 
 // MultiRegionOutput represents multi-region config in response.
@@ -762,13 +763,32 @@ type GetPublicKeyRequest struct {
 
 // GetPublicKeyResponse is the response for GetPublicKey.
 type GetPublicKeyResponse struct {
-	KeyID                 string   `json:"KeyId"`
-	PublicKey             []byte   `json:"PublicKey"`
-	CustomerMasterKeySpec string   `json:"CustomerMasterKeySpec,omitempty"`
-	KeySpec               string   `json:"KeySpec,omitempty"`
-	KeyUsage              string   `json:"KeyUsage,omitempty"`
-	EncryptionAlgorithms  []string `json:"EncryptionAlgorithms,omitempty"`
-	SigningAlgorithms     []string `json:"SigningAlgorithms,omitempty"`
+	KeyID                  string   `json:"KeyId"`
+	PublicKey              []byte   `json:"PublicKey"`
+	CustomerMasterKeySpec  string   `json:"CustomerMasterKeySpec,omitempty"`
+	KeySpec                string   `json:"KeySpec,omitempty"`
+	KeyUsage               string   `json:"KeyUsage,omitempty"`
+	EncryptionAlgorithms   []string `json:"EncryptionAlgorithms,omitempty"`
+	SigningAlgorithms      []string `json:"SigningAlgorithms,omitempty"`
+	KeyAgreementAlgorithms []string `json:"KeyAgreementAlgorithms,omitempty"`
+}
+
+// DeriveSharedSecretRequest is the request for DeriveSharedSecret.
+type DeriveSharedSecretRequest struct {
+	KeyID                 string         `json:"KeyId"`
+	KeyAgreementAlgorithm string         `json:"KeyAgreementAlgorithm"`
+	PublicKey             []byte         `json:"PublicKey"`
+	GrantTokens           []string       `json:"GrantTokens,omitempty"`
+	Recipient             *RecipientInfo `json:"Recipient,omitempty"`
+	DryRun                bool           `json:"DryRun,omitempty"`
+}
+
+// DeriveSharedSecretResponse is the response for DeriveSharedSecret.
+type DeriveSharedSecretResponse struct {
+	KeyID                 string `json:"KeyId"`
+	SharedSecret          []byte `json:"SharedSecret"`
+	KeyAgreementAlgorithm string `json:"KeyAgreementAlgorithm"`
+	KeyOrigin             string `json:"KeyOrigin"`
 }
 
 // Grant is a grant on a KMS key. It is persisted with the key it applies to.
