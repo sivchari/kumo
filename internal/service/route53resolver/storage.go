@@ -175,15 +175,15 @@ func (s *MemoryStorage) Close() error {
 	return nil
 }
 
-// attachedAddresses returns the addresses of a new endpoint, giving one to each
-// request that names none.
-func attachedAddresses(requested []IPAddressRequest, now string) []*IPAddressResponse {
+// attachedAddresses returns the addresses of a new endpoint, giving an IPv4
+// address to each request that names none unless the endpoint is of type IPV6.
+func attachedAddresses(requested []IPAddressRequest, endpointType, now string) []*IPAddressResponse {
 	addresses := make([]*IPAddressResponse, 0, len(requested))
 
 	for i, request := range requested {
 		address := newAddress(request.SubnetID, request.IP, request.IPv6, now)
 
-		if address.IP == "" {
+		if address.IP == "" && endpointType != endpointTypeIPv6 {
 			address.IP = fmt.Sprintf("10.0.%d.%d", i, i+1)
 		}
 
@@ -210,7 +210,7 @@ func (s *MemoryStorage) CreateResolverEndpoint(_ context.Context, req *CreateRes
 	// Extract VPC ID from first subnet (simplified)
 	vpcID := "vpc-" + uuid.New().String()[:8]
 
-	ipAddresses := attachedAddresses(req.IPAddresses, now)
+	ipAddresses := attachedAddresses(req.IPAddresses, req.ResolverEndpointType, now)
 
 	endpoint := &ResolverEndpoint{
 		ID:                    id,
@@ -236,9 +236,9 @@ func (s *MemoryStorage) CreateResolverEndpoint(_ context.Context, req *CreateRes
 		endpoint.ResolverEndpointType = endpointTypeIPv4
 	}
 
-	// Resolver chooses the IPv6 addresses a dual-stack request leaves out.
-	if endpoint.ResolverEndpointType == endpointTypeDualStack {
-		endpoint.changeType(endpointTypeDualStack, nil)
+	// Resolver chooses the IPv6 addresses a dual-stack or IPv6 request leaves out.
+	if endpoint.ResolverEndpointType != endpointTypeIPv4 {
+		endpoint.changeType(endpoint.ResolverEndpointType, nil)
 	}
 
 	if len(endpoint.Protocols) == 0 {
