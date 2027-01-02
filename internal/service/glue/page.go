@@ -14,12 +14,17 @@ const maxPageSize = 100
 
 // pageSize returns the page size a request names, or zero when it names none.
 func pageSize(maxResults *int32) (int32, error) {
+	return pageSizeUpTo(maxResults, maxPageSize)
+}
+
+// pageSizeUpTo is pageSize for an operation whose MaxResults goes up to limit.
+func pageSizeUpTo(maxResults *int32, limit int32) (int32, error) {
 	if maxResults == nil {
 		return 0, nil
 	}
 
-	if *maxResults < 1 || *maxResults > maxPageSize {
-		return 0, &Error{Code: errInvalidInput, Message: fmt.Sprintf("MaxResults must be between 1 and %d", maxPageSize)}
+	if *maxResults < 1 || *maxResults > limit {
+		return 0, &Error{Code: errInvalidInput, Message: fmt.Sprintf("MaxResults must be between 1 and %d", limit)}
 	}
 
 	return *maxResults, nil

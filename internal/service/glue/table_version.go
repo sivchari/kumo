@@ -70,7 +70,7 @@ func (s *Service) BatchDeleteTable(w http.ResponseWriter, r *http.Request) {
 			return nil, err
 		}
 
-		failed, err := deleteEach(req.TablesToDelete, func(name string) error {
+		failed, err := each(req.TablesToDelete, maxBatchDeletes, func(name string) error {
 			return s.storage.DeleteTable(ctx, req.CatalogID, req.DatabaseName, name)
 		})
 		if err != nil {
@@ -93,7 +93,7 @@ func (s *Service) BatchDeleteTableVersion(w http.ResponseWriter, r *http.Request
 			return nil, err
 		}
 
-		failed, err := deleteEach(req.VersionIDs, func(id string) error {
+		failed, err := each(req.VersionIDs, maxBatchDeletes, func(id string) error {
 			return s.storage.DeleteTableVersion(ctx, req.CatalogID, req.DatabaseName, req.TableName, id)
 		})
 		if err != nil {
@@ -110,31 +110,32 @@ func (s *Service) BatchDeleteTableVersion(w http.ResponseWriter, r *http.Request
 }
 
 // failure is an item of a batch that was refused.
-type failure struct {
-	item   string
+type failure[T any] struct {
+	item   T
 	detail ErrorDetail
 }
 
-// deleteEach deletes the items one by one and returns those that were refused.
-func deleteEach(items []string, deleteItem func(string) error) ([]failure, error) {
-	if len(items) > maxBatchDeletes {
-		return nil, invalidInput("A batch deletes at most %d items", maxBatchDeletes)
+// each runs a batch of at most limit items one by one and returns those that
+// were refused.
+func each[T any](items []T, limit int, run func(T) error) ([]failure[T], error) {
+	if len(items) > limit {
+		return nil, invalidInput("A batch holds at most %d items", limit)
 	}
 
-	var failed []failure
+	var failed []failure[T]
 
 	for _, item := range items {
-		err := deleteItem(item)
+		err := run(item)
 		if err == nil {
 			continue
 		}
 
 		var glueErr *Error
 		if !errors.As(err, &glueErr) {
-			return nil, fmt.Errorf("batch delete: %w", err)
+			return nil, fmt.Errorf("batch: %w", err)
 		}
 
-		failed = append(failed, failure{item: item, detail: ErrorDetail{ErrorCode: glueErr.Code, ErrorMessage: glueErr.Message}})
+		failed = append(failed, failure[T]{item: item, detail: ErrorDetail{ErrorCode: glueErr.Code, ErrorMessage: glueErr.Message}})
 	}
 
 	return failed, nil

@@ -252,6 +252,151 @@ type KeySchemaElement struct {
 	Type string `json:"Type"`
 }
 
+// PartitionInput is what a caller sets of a partition. Values are in the order
+// of the partition keys of the table.
+type PartitionInput struct {
+	Values            []string           `json:"Values,omitempty"`
+	LastAccessTime    *AWSTimestamp      `json:"LastAccessTime,omitempty"`
+	LastAnalyzedTime  *AWSTimestamp      `json:"LastAnalyzedTime,omitempty"`
+	Parameters        map[string]string  `json:"Parameters,omitempty"`
+	StorageDescriptor *StorageDescriptor `json:"StorageDescriptor,omitempty"`
+}
+
+// Partition is a partition of a table, as it is stored and answered.
+type Partition struct {
+	PartitionInput
+
+	DatabaseName string       `json:"DatabaseName"`
+	TableName    string       `json:"TableName"`
+	CatalogID    string       `json:"CatalogId"`
+	CreationTime AWSTimestamp `json:"CreationTime"`
+}
+
+// PartitionRef names a table, whose partitions an operation is about.
+type PartitionRef struct {
+	CatalogID    string `json:"CatalogId,omitempty"`
+	DatabaseName string `json:"DatabaseName"`
+	TableName    string `json:"TableName"`
+}
+
+// PartitionValueList names a partition by its values.
+type PartitionValueList struct {
+	Values []string `json:"Values"`
+}
+
+// CreatePartitionInput is the request for CreatePartition.
+type CreatePartitionInput struct {
+	PartitionRef
+
+	PartitionInput *PartitionInput `json:"PartitionInput"`
+}
+
+// BatchCreatePartitionInput is the request for BatchCreatePartition.
+type BatchCreatePartitionInput struct {
+	PartitionRef
+
+	PartitionInputList []PartitionInput `json:"PartitionInputList"`
+}
+
+// GetPartitionInput is the request for GetPartition and DeletePartition.
+type GetPartitionInput struct {
+	PartitionRef
+
+	PartitionValues []string `json:"PartitionValues"`
+}
+
+// GetPartitionOutput is the response for GetPartition.
+type GetPartitionOutput struct {
+	Partition *Partition `json:"Partition"`
+}
+
+// BatchGetPartitionInput is the request for BatchGetPartition.
+type BatchGetPartitionInput struct {
+	PartitionRef
+
+	PartitionsToGet []PartitionValueList `json:"PartitionsToGet"`
+}
+
+// BatchGetPartitionOutput is the response for BatchGetPartition.
+type BatchGetPartitionOutput struct {
+	Partitions      []*Partition         `json:"Partitions"`
+	UnprocessedKeys []PartitionValueList `json:"UnprocessedKeys"`
+}
+
+// Segment is one of the parts GetPartitions can split a table into.
+type Segment struct {
+	SegmentNumber int32 `json:"SegmentNumber"`
+	TotalSegments int32 `json:"TotalSegments"`
+}
+
+// GetPartitionsInput is the request for GetPartitions.
+type GetPartitionsInput struct {
+	PartitionRef
+
+	Expression          string   `json:"Expression,omitempty"`
+	NextToken           string   `json:"NextToken,omitempty"`
+	MaxResults          *int32   `json:"MaxResults,omitempty"`
+	Segment             *Segment `json:"Segment,omitempty"`
+	ExcludeColumnSchema bool     `json:"ExcludeColumnSchema,omitempty"`
+}
+
+// GetPartitionsOutput is the response for GetPartitions.
+type GetPartitionsOutput struct {
+	Partitions []*Partition `json:"Partitions"`
+	NextToken  string       `json:"NextToken,omitempty"`
+}
+
+// UpdatePartitionInput is the request for UpdatePartition.
+type UpdatePartitionInput struct {
+	PartitionRef
+
+	PartitionValueList []string        `json:"PartitionValueList"`
+	PartitionInput     *PartitionInput `json:"PartitionInput"`
+}
+
+// BatchUpdatePartitionInput is the request for BatchUpdatePartition.
+type BatchUpdatePartitionInput struct {
+	PartitionRef
+
+	Entries []BatchUpdatePartitionEntry `json:"Entries"`
+}
+
+// BatchUpdatePartitionEntry is one update of a BatchUpdatePartition.
+type BatchUpdatePartitionEntry struct {
+	PartitionValueList []string        `json:"PartitionValueList"`
+	PartitionInput     *PartitionInput `json:"PartitionInput"`
+}
+
+// BatchDeletePartitionInput is the request for BatchDeletePartition.
+type BatchDeletePartitionInput struct {
+	PartitionRef
+
+	PartitionsToDelete []PartitionValueList `json:"PartitionsToDelete"`
+}
+
+// BatchPartitionOutput is the response for BatchCreatePartition and
+// BatchDeletePartition.
+type BatchPartitionOutput struct {
+	Errors []PartitionError `json:"Errors"`
+}
+
+// PartitionError is a partition a batch could not create or delete.
+type PartitionError struct {
+	PartitionValues []string    `json:"PartitionValues"`
+	ErrorDetail     ErrorDetail `json:"ErrorDetail"`
+}
+
+// BatchUpdatePartitionOutput is the response for BatchUpdatePartition.
+type BatchUpdatePartitionOutput struct {
+	Errors []PartitionUpdateError `json:"Errors"`
+}
+
+// PartitionUpdateError is a partition a batch could not update.
+type PartitionUpdateError struct {
+	PartitionValueList []string    `json:"PartitionValueList"`
+	ErrorDetail        ErrorDetail `json:"ErrorDetail"`
+}
+
 // OpenTableFormatInput asks CreateTable for a table of an open format.
 type OpenTableFormatInput struct {
 	IcebergInput *IcebergInput `json:"IcebergInput,omitempty"`

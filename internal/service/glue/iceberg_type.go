@@ -9,20 +9,27 @@ import (
 
 // Column types of Hive and types of Iceberg that are named more than once.
 const (
-	hiveString  = "string"
-	hiveInt     = "int"
-	hiveBigint  = "bigint"
-	hiveChar    = "char"
-	hiveVarchar = "varchar"
-	icebergLong = "long"
-	icebergMap  = "map"
+	hiveString    = "string"
+	hiveInt       = "int"
+	hiveBigint    = "bigint"
+	hiveChar      = "char"
+	hiveVarchar   = "varchar"
+	hiveDecimal   = "decimal"
+	hiveDate      = "date"
+	hiveTimestamp = "timestamp"
+	icebergLong   = "long"
+	icebergMap    = "map"
 )
 
 // maxDecimalPrecision is the most digits a decimal of Iceberg holds.
 const maxDecimalPrecision = 38
 
+// maxTypeDepth is the deepest a type can nest. AWS documents no limit; one is
+// needed, as reading a type takes its length times its depth.
+const maxTypeDepth = 100
+
 // sharedTypes are the types that Hive and Iceberg call by the same name.
-var sharedTypes = []string{"boolean", hiveInt, "float", "double", "date", "timestamp", "binary", hiveString}
+var sharedTypes = []string{"boolean", hiveInt, "float", "double", hiveDate, hiveTimestamp, "binary", hiveString}
 
 // icebergPrimitives maps the Hive types that Iceberg calls otherwise.
 var icebergPrimitives = map[string]string{
@@ -123,7 +130,7 @@ func positive(text string) bool {
 // icebergPrimitive returns the Iceberg type of a Hive type without parameters.
 func icebergPrimitive(name string) (string, bool) {
 	switch {
-	case name == "decimal":
+	case name == hiveDecimal:
 		return "decimal(10, 0)", true
 	case slices.Contains(sharedTypes, name):
 		return name, true
@@ -134,10 +141,59 @@ func icebergPrimitive(name string) (string, bool) {
 	}
 }
 
+// nestsDeeperThan reports whether more than limit brackets of the type are open
+// at once.
+func nestsDeeperThan(hiveType string, limit int) bool {
+	depth := 0
+
+	for _, r := range hiveType {
+		switch r {
+		case '<', '(':
+			depth++
+			if depth > limit {
+				return true
+			}
+		case '>', ')':
+			depth--
+		}
+	}
+
+	return false
+}
+
+// validateKeyType refuses a partition key whose type has brackets and cannot be
+// read. A type without them is kept as sent, as for any column.
+func validateKeyType(key Column) error {
+	if !strings.ContainsAny(key.Type, "<>()") {
+		return nil
+	}
+
+	if _, err := icebergType(key.Type, func() int32 { return 0 }); err != nil {
+		return invalidInput("Partition key %s has a type that cannot be read: %q", key.Name, key.Type)
+	}
+
+	return nil
+}
+
+// validateKeyTypes is validateKeyType for each of the keys.
+func validateKeyTypes(keys []Column) error {
+	for _, key := range keys {
+		if err := validateKeyType(key); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
 // icebergType returns the Iceberg type of a Hive column type, as a metadata file
 // writes it. newID gives the ids of the fields nested in it. A type that cannot
 // be read as a whole is refused.
 func icebergType(hiveType string, newID func() int32) (any, error) {
+	if nestsDeeperThan(hiveType, maxTypeDepth) {
+		return nil, invalidInput("A column type nests at most %d deep", maxTypeDepth)
+	}
+
 	name := strings.TrimSpace(hiveType)
 	open := strings.IndexAny(name, "<(")
 
@@ -160,7 +216,7 @@ func icebergType(hiveType string, newID func() int32) (any, error) {
 	inner := name[open+1 : len(name)-1]
 
 	switch kind {
-	case "decimal":
+	case hiveDecimal:
 		if decimal, ok := decimalType(inner); ok {
 			return decimal, nil
 		}
@@ -245,6 +301,11 @@ func between(text, start, end string) (string, bool) {
 // hiveType returns the type of the Glue column of an Iceberg type, which is a
 // primitive name or, decoded from JSON, a list, map or struct.
 func hiveType(icebergType any) (string, error) {
+	return hiveTypeWithin(icebergType, maxTypeDepth)
+}
+
+// hiveTypeWithin is hiveType for a type that may nest depth deep.
+func hiveTypeWithin(icebergType any, depth int) (string, error) {
 	switch t := icebergType.(type) {
 	case string:
 		switch {
@@ -265,35 +326,41 @@ func hiveType(icebergType any) (string, error) {
 			return "binary", nil
 		}
 	case map[string]any:
-		return hiveNested(t)
+		if depth == 0 {
+			return "", invalidInput("A column type nests at most %d deep", maxTypeDepth)
+		}
+
+		return hiveNested(t, depth-1)
 	}
 
 	return "", invalidInput("Unknown Iceberg type %v", icebergType)
 }
 
-func hiveNested(t map[string]any) (string, error) {
+// hiveNested returns the Hive type of a list, map or struct whose parts may nest
+// depth deep.
+func hiveNested(t map[string]any, depth int) (string, error) {
 	switch t[keyType] {
 	case "list":
-		element, err := hiveType(t["element"])
+		element, err := hiveTypeWithin(t["element"], depth)
 
 		return "array<" + element + ">", err
 	case icebergMap:
-		key, err := hiveType(t["key"])
+		key, err := hiveTypeWithin(t["key"], depth)
 		if err != nil {
 			return "", err
 		}
 
-		value, err := hiveType(t["value"])
+		value, err := hiveTypeWithin(t["value"], depth)
 
 		return "map<" + key + "," + value + ">", err
 	case icebergStruct:
-		return hiveStructOf(t[keyFields])
+		return hiveStructOf(t[keyFields], depth)
 	default:
 		return "", invalidInput("Unknown Iceberg type %v", t[keyType])
 	}
 }
 
-func hiveStructOf(fields any) (string, error) {
+func hiveStructOf(fields any, depth int) (string, error) {
 	list, ok := fields.([]any)
 	if !ok {
 		return "", invalidInput("A struct has fields")
@@ -307,7 +374,7 @@ func hiveStructOf(fields any) (string, error) {
 			return "", invalidInput("A struct field is an object")
 		}
 
-		fieldType, err := hiveType(field[keyType])
+		fieldType, err := hiveTypeWithin(field[keyType], depth)
 		if err != nil {
 			return "", err
 		}

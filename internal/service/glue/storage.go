@@ -48,6 +48,13 @@ type Storage interface {
 	GetPartitionIndexes(ctx context.Context, catalogID, databaseName, tableName string) ([]PartitionIndexDescriptor, error)
 	DeletePartitionIndex(ctx context.Context, catalogID, databaseName, tableName, indexName string) error
 
+	CreatePartition(ctx context.Context, catalogID, databaseName, tableName string, input *PartitionInput) error
+	GetPartition(ctx context.Context, catalogID, databaseName, tableName string, values []string) (*Partition, error)
+	BatchGetPartition(ctx context.Context, catalogID, databaseName, tableName string, keys [][]string) ([]*Partition, error)
+	GetPartitions(ctx context.Context, req *GetPartitionsInput) ([]*Partition, string, error)
+	UpdatePartition(ctx context.Context, catalogID, databaseName, tableName string, values []string, input *PartitionInput) error
+	DeletePartition(ctx context.Context, catalogID, databaseName, tableName string, values []string) error
+
 	CreateJob(ctx context.Context, input *CreateJobInput) (*Job, error)
 	DeleteJob(ctx context.Context, jobName string) error
 	StartJobRun(ctx context.Context, input *StartJobRunInput) (*JobRun, error)
@@ -81,12 +88,14 @@ type MemoryStorage struct {
 	Databases map[string]*Database `json:"databases"` // key: databaseKey
 	Tables    map[string]*Table    `json:"tables"`    // key: tableKey
 	// TableVersions holds the archived versions of a table, oldest first.
-	TableVersions    map[string][]*Table          `json:"tableVersions"`    // key: tableKey
-	PartitionIndexes map[string][]PartitionIndex  `json:"partitionIndexes"` // key: tableKey
-	Jobs             map[string]*Job              `json:"jobs"`             // key: jobName
-	JobRuns          map[string]*JobRun           `json:"jobRuns"`          // key: jobRunID
-	Tags             map[string]map[string]string `json:"tags"`             // key: tag key
-	dataDir          string
+	TableVersions    map[string][]*Table         `json:"tableVersions"`    // key: tableKey
+	PartitionIndexes map[string][]PartitionIndex `json:"partitionIndexes"` // key: tableKey
+	// Partitions holds the partitions of a table by their valuesKey.
+	Partitions map[string]map[string]*Partition `json:"partitions"` // key: tableKey
+	Jobs       map[string]*Job                  `json:"jobs"`       // key: jobName
+	JobRuns    map[string]*JobRun               `json:"jobRuns"`    // key: jobRunID
+	Tags       map[string]map[string]string     `json:"tags"`       // key: tag key
+	dataDir    string
 }
 
 // NewMemoryStorage creates a new in-memory storage.
@@ -162,6 +171,10 @@ func (s *MemoryStorage) makeMapsLocked() {
 
 	if s.PartitionIndexes == nil {
 		s.PartitionIndexes = make(map[string][]PartitionIndex)
+	}
+
+	if s.Partitions == nil {
+		s.Partitions = make(map[string]map[string]*Partition)
 	}
 
 	if s.Jobs == nil {
@@ -260,5 +273,6 @@ func (t *Table) in(catalogID, databaseName string) bool {
 func (s *MemoryStorage) dropOrphanedLocked() {
 	maps.DeleteFunc(s.TableVersions, func(key string, _ []*Table) bool { return s.Tables[key] == nil })
 	maps.DeleteFunc(s.PartitionIndexes, func(key string, _ []PartitionIndex) bool { return s.Tables[key] == nil })
+	maps.DeleteFunc(s.Partitions, func(key string, _ map[string]*Partition) bool { return s.Tables[key] == nil })
 	s.dropOrphanedTagsLocked()
 }
