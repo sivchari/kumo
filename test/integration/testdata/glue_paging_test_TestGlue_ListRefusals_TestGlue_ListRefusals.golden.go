@@ -15,7 +15,15 @@
     "Code": "InvalidInputException",
     "Message": "Invalid NextToken"
   },
-  "5 tables of no database": {
+  "5 token of another database": {
+    "Code": "InvalidInputException",
+    "Message": "Invalid NextToken"
+  },
+  "6 token of another expression": {
+    "Code": "InvalidInputException",
+    "Message": "Invalid NextToken"
+  },
+  "7 tables of no database": {
     "Code": "EntityNotFoundException",
     "Message": "Database zz-missing not found"
   }

@@ -4,13 +4,20 @@ package integration
 
 import (
 	"context"
+	"net/http"
+	"reflect"
+	"slices"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/glue"
 	"github.com/aws/aws-sdk-go-v2/service/glue/types"
 	"github.com/sivchari/golden"
 )
+
+const glueRole = "arn:aws:iam::000000000000:role/GlueRole"
 
 func newGlueClient(t *testing.T) *glue.Client {
 	t.Helper()
@@ -20,487 +27,486 @@ func newGlueClient(t *testing.T) *glue.Client {
 	})
 }
 
-// deleteGlueDatabaseAtEnd deletes the database, with its tables, when the test
-// ends. The context of the test is over by then.
-func deleteGlueDatabaseAtEnd(t *testing.T, client *glue.Client, name string) {
+// glueCatalog is a catalog of a test, so that no other test adds to its lists
+// and its databases and tables can have fixed names.
+type glueCatalog struct {
+	client *glue.Client
+	id     *string
+}
+
+func newGlueCatalog(t *testing.T) glueCatalog {
 	t.Helper()
 
-	t.Cleanup(func() {
-		_, _ = client.DeleteDatabase(context.Background(), &glue.DeleteDatabaseInput{Name: aws.String(name)})
-	})
+	return glueCatalog{client: newGlueClient(t), id: aws.String(uniqueName("catalog"))}
 }
 
-func TestGlue_CreateAndGetDatabase(t *testing.T) {
-	client := newGlueClient(t)
-	ctx := t.Context()
+// createDatabase creates the database and deletes it, with its tables, when the
+// test ends. The context of the test is over by then.
+func (c glueCatalog) createDatabase(t *testing.T, input *types.DatabaseInput) {
+	t.Helper()
 
-	dbName := "test_database"
-
-	// Create database.
-	_, err := client.CreateDatabase(ctx, &glue.CreateDatabaseInput{
-		DatabaseInput: &types.DatabaseInput{
-			Name:        aws.String(dbName),
-			Description: aws.String("Test database"),
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	deleteGlueDatabaseAtEnd(t, client, dbName)
-
-	// Get database.
-	getOutput, err := client.GetDatabase(ctx, &glue.GetDatabaseInput{
-		Name: aws.String(dbName),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	golden.New(t, golden.WithIgnoreFields("CreateTime", "ResultMetadata")).Assert(t.Name(), getOutput)
-}
-
-func TestGlue_GetDatabases(t *testing.T) {
-	client := newGlueClient(t)
-	ctx := t.Context()
-
-	// Create a database.
-	dbName := "list_test_database"
-	_, err := client.CreateDatabase(ctx, &glue.CreateDatabaseInput{
-		DatabaseInput: &types.DatabaseInput{
-			Name: aws.String(dbName),
-		},
-	})
+	_, err := c.client.CreateDatabase(t.Context(), &glue.CreateDatabaseInput{CatalogId: c.id, DatabaseInput: input})
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	t.Cleanup(func() {
-		_, _ = client.DeleteDatabase(context.Background(), &glue.DeleteDatabaseInput{
-			Name: aws.String(dbName),
-		})
+		_, _ = c.client.DeleteDatabase(context.Background(), &glue.DeleteDatabaseInput{CatalogId: c.id, Name: input.Name})
 	})
+}
 
-	// Get databases.
-	listOutput, err := client.GetDatabases(ctx, &glue.GetDatabasesInput{
-		MaxResults: aws.Int32(10),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+func (c glueCatalog) createDatabases(t *testing.T, names ...string) {
+	t.Helper()
 
-	// Find our database.
-	found := false
-
-	for _, db := range listOutput.DatabaseList {
-		if db.Name != nil && *db.Name == dbName {
-			found = true
-
-			break
-		}
-	}
-
-	if !found {
-		t.Errorf("database %s not found in list", dbName)
+	for _, name := range names {
+		c.createDatabase(t, &types.DatabaseInput{Name: aws.String(name)})
 	}
 }
 
-func TestGlue_DeleteDatabase(t *testing.T) {
-	client := newGlueClient(t)
-	ctx := t.Context()
+func (c glueCatalog) createTable(t *testing.T, database string, input *types.TableInput) {
+	t.Helper()
 
-	dbName := "delete_test_database"
-
-	// Create a database.
-	_, err := client.CreateDatabase(ctx, &glue.CreateDatabaseInput{
-		DatabaseInput: &types.DatabaseInput{
-			Name: aws.String(dbName),
-		},
+	_, err := c.client.CreateTable(t.Context(), &glue.CreateTableInput{
+		CatalogId: c.id, DatabaseName: aws.String(database), TableInput: input,
 	})
 	if err != nil {
 		t.Fatal(err)
-	}
-
-	// Delete the database.
-	_, err = client.DeleteDatabase(ctx, &glue.DeleteDatabaseInput{
-		Name: aws.String(dbName),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Verify it's deleted.
-	_, err = client.GetDatabase(ctx, &glue.GetDatabaseInput{
-		Name: aws.String(dbName),
-	})
-	if err == nil {
-		t.Fatal("expected error when getting deleted database")
 	}
 }
 
-func TestGlue_CreateAndGetTable(t *testing.T) {
-	client := newGlueClient(t)
-	ctx := t.Context()
+func (c glueCatalog) createTables(t *testing.T, database string, names ...string) {
+	t.Helper()
 
-	dbName := "table_test_database"
-	tableName := "test_table"
+	for _, name := range names {
+		c.createTable(t, database, &types.TableInput{Name: aws.String(name)})
+	}
+}
 
-	// Create database first.
-	_, err := client.CreateDatabase(ctx, &glue.CreateDatabaseInput{
-		DatabaseInput: &types.DatabaseInput{
-			Name: aws.String(dbName),
-		},
+func (c glueCatalog) database(t *testing.T, name string) (*types.Database, error) {
+	t.Helper()
+
+	out, err := c.client.GetDatabase(t.Context(), &glue.GetDatabaseInput{CatalogId: c.id, Name: aws.String(name)})
+	if err != nil {
+		return nil, err
+	}
+
+	return out.Database, nil
+}
+
+func (c glueCatalog) table(t *testing.T, database, name string) (*types.Table, error) {
+	t.Helper()
+
+	out, err := c.client.GetTable(t.Context(), &glue.GetTableInput{
+		CatalogId: c.id, DatabaseName: aws.String(database), Name: aws.String(name),
 	})
+	if err != nil {
+		return nil, err
+	}
+
+	return out.Table, nil
+}
+
+func (c glueCatalog) tableList(t *testing.T, database string) []types.Table {
+	t.Helper()
+
+	out, err := c.client.GetTables(t.Context(), &glue.GetTablesInput{CatalogId: c.id, DatabaseName: aws.String(database)})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	deleteGlueDatabaseAtEnd(t, client, dbName)
+	return out.TableList
+}
 
-	// Create table.
-	_, err = client.CreateTable(ctx, &glue.CreateTableInput{
-		DatabaseName: aws.String(dbName),
-		TableInput: &types.TableInput{
-			Name:        aws.String(tableName),
-			Description: aws.String("Test table"),
-			TableType:   aws.String("EXTERNAL_TABLE"),
-			StorageDescriptor: &types.StorageDescriptor{
-				Columns: []types.Column{
-					{
-						Name: aws.String("id"),
-						Type: aws.String("int"),
-					},
-					{
-						Name: aws.String("name"),
-						Type: aws.String("string"),
-					},
+func (c glueCatalog) tableNames(t *testing.T, database string) []string {
+	t.Helper()
+
+	names := []string{}
+	for _, table := range c.tableList(t, database) {
+		names = append(names, aws.ToString(table.Name))
+	}
+
+	return names
+}
+
+func (c glueCatalog) deleteDatabase(t *testing.T, name string) error {
+	t.Helper()
+
+	_, err := c.client.DeleteDatabase(t.Context(), &glue.DeleteDatabaseInput{CatalogId: c.id, Name: aws.String(name)})
+
+	return err
+}
+
+func (c glueCatalog) deleteTable(t *testing.T, database, name string) error {
+	t.Helper()
+
+	_, err := c.client.DeleteTable(t.Context(), &glue.DeleteTableInput{
+		CatalogId: c.id, DatabaseName: aws.String(database), Name: aws.String(name),
+	})
+
+	return err
+}
+
+// assertGlueTimeSince checks that got is a time between start and now.
+func assertGlueTimeSince(t *testing.T, field string, got *time.Time, start time.Time) {
+	t.Helper()
+
+	// The server may round a time to less than the client's clock tells.
+	if got == nil || got.Before(start.Add(-time.Second)) || got.After(time.Now().Add(time.Second)) {
+		t.Errorf("%s = %v, want a time since %v", field, got, start)
+	}
+}
+
+func TestGlue_Database(t *testing.T) {
+	c := newGlueCatalog(t)
+	start := time.Now()
+	input := &types.DatabaseInput{
+		Name:        aws.String("sales"),
+		Description: aws.String("sales data"),
+		LocationUri: aws.String("s3://bucket/sales/"),
+		Parameters:  map[string]string{"owner": "data"},
+	}
+
+	c.createDatabase(t, input)
+
+	got, err := c.database(t, "sales")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	golden.New(t, golden.WithIgnoreFields("CatalogId", "CreateTime")).Assert(t.Name(), got)
+	assertGlueTimeSince(t, "CreateTime", got.CreateTime, start)
+
+	if aws.ToString(got.CatalogId) != *c.id {
+		t.Errorf("CatalogId = %q, want %q", aws.ToString(got.CatalogId), *c.id)
+	}
+
+	list, err := c.client.GetDatabases(t.Context(), &glue.GetDatabasesInput{CatalogId: c.id})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if want := []types.Database{*got}; !reflect.DeepEqual(list.DatabaseList, want) {
+		t.Errorf("GetDatabases = %+v, want the database of GetDatabase", list.DatabaseList)
+	}
+
+	_, err = c.client.CreateDatabase(t.Context(), &glue.CreateDatabaseInput{CatalogId: c.id, DatabaseInput: input})
+	assertAPIErrorCode(t, err, "AlreadyExistsException")
+
+	// The tables go with their database, and one created again has none.
+	c.createTables(t, "sales", "orders")
+
+	if err := c.deleteDatabase(t, "sales"); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = c.database(t, "sales")
+	assertAPIErrorCode(t, err, "EntityNotFoundException")
+	assertAPIErrorCode(t, c.deleteDatabase(t, "sales"), "EntityNotFoundException")
+
+	c.createDatabases(t, "sales")
+
+	if names := c.tableNames(t, "sales"); len(names) != 0 {
+		t.Errorf("tables of the database created again = %q, want none", names)
+	}
+}
+
+// glueTableInput returns a table with every setting of it that kumo keeps.
+func glueTableInput(name string) *types.TableInput {
+	return &types.TableInput{
+		Name:             aws.String(name),
+		Description:      aws.String("orders by day"),
+		Owner:            aws.String("data"),
+		Retention:        30,
+		TableType:        aws.String("EXTERNAL_TABLE"),
+		ViewOriginalText: aws.String("SELECT 1"),
+		ViewExpandedText: aws.String("SELECT 1 AS one"),
+		Parameters:       map[string]string{"table_type": "ICEBERG", "metadata_location": "s3://bucket/m.json"},
+		PartitionKeys: []types.Column{
+			{Name: aws.String("day"), Type: aws.String("date"), Comment: aws.String("order day")},
+			{Name: aws.String("region"), Type: aws.String("string")},
+		},
+		StorageDescriptor: &types.StorageDescriptor{
+			Columns: []types.Column{
+				{
+					Name: aws.String("id"), Type: aws.String("bigint"), Comment: aws.String("key"),
+					Parameters: map[string]string{"iceberg.field.id": "1"},
 				},
-				Location:     aws.String("s3://test-bucket/data/"),
-				InputFormat:  aws.String("org.apache.hadoop.mapred.TextInputFormat"),
-				OutputFormat: aws.String("org.apache.hadoop.hive.ql.io.HiveIgnoreKeyTextOutputFormat"),
+				{Name: aws.String("total"), Type: aws.String("decimal(10,2)")},
 			},
+			Location:        aws.String("s3://bucket/sales/orders/"),
+			InputFormat:     aws.String("org.apache.hadoop.mapred.TextInputFormat"),
+			OutputFormat:    aws.String("org.apache.hadoop.hive.ql.io.HiveIgnoreKeyTextOutputFormat"),
+			Compressed:      true,
+			NumberOfBuckets: 4,
+			SerdeInfo: &types.SerDeInfo{
+				Name:                 aws.String("csv"),
+				SerializationLibrary: aws.String("org.apache.hadoop.hive.serde2.OpenCSVSerde"),
+				Parameters:           map[string]string{"separatorChar": ","},
+			},
+			BucketColumns:          []string{"id"},
+			SortColumns:            []types.Order{{Column: aws.String("id"), SortOrder: 1}},
+			Parameters:             map[string]string{"classification": "csv"},
+			StoredAsSubDirectories: true,
 		},
-	})
-	if err != nil {
-		t.Fatal(err)
 	}
-
-	// Get table.
-	getOutput, err := client.GetTable(ctx, &glue.GetTableInput{
-		DatabaseName: aws.String(dbName),
-		Name:         aws.String(tableName),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	golden.New(t, golden.WithIgnoreFields("CreateTime", "UpdateTime", "IsRegisteredWithLakeFormation", "ResultMetadata")).Assert(t.Name(), getOutput)
 }
 
-func TestGlue_GetTables(t *testing.T) {
+func TestGlue_Table(t *testing.T) {
+	c := newGlueCatalog(t)
+	c.createDatabases(t, "sales", "other")
+	c.createTables(t, "other", "elsewhere")
+
+	start := time.Now()
+	input := glueTableInput("orders")
+	c.createTable(t, "sales", input)
+	c.createTables(t, "sales", "users")
+
+	got, err := c.table(t, "sales", "orders")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	golden.New(t, golden.WithIgnoreFields("CatalogId", "CreateTime", "UpdateTime"), golden.WithIgnoreOrder(false)).
+		Assert(t.Name(), got)
+	assertGlueTimeSince(t, "CreateTime", got.CreateTime, start)
+	assertGlueTimeSince(t, "UpdateTime", got.UpdateTime, start)
+
+	if aws.ToString(got.CatalogId) != *c.id {
+		t.Errorf("CatalogId = %q, want %q", aws.ToString(got.CatalogId), *c.id)
+	}
+
+	if list := c.tableList(t, "sales"); len(list) != 2 || !reflect.DeepEqual(list[0], *got) {
+		t.Errorf("GetTables = %+v, want first the table of GetTable", list)
+	}
+
+	_, err = c.client.CreateTable(t.Context(), &glue.CreateTableInput{
+		CatalogId: c.id, DatabaseName: aws.String("sales"), TableInput: input,
+	})
+	assertAPIErrorCode(t, err, "AlreadyExistsException")
+
+	_, err = c.client.CreateTable(t.Context(), &glue.CreateTableInput{
+		CatalogId: c.id, DatabaseName: aws.String("missing"), TableInput: input,
+	})
+	assertAPIErrorCode(t, err, "EntityNotFoundException")
+
+	if err := c.deleteTable(t, "sales", "orders"); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = c.table(t, "sales", "orders")
+	assertAPIErrorCode(t, err, "EntityNotFoundException")
+	assertAPIErrorCode(t, c.deleteTable(t, "sales", "orders"), "EntityNotFoundException")
+
+	if names := c.tableNames(t, "sales"); !slices.Equal(names, []string{"users"}) {
+		t.Errorf("tables after the delete = %q, want users", names)
+	}
+}
+
+// Two catalogs can each have a database and a table of the same name.
+func TestGlue_CatalogsAreSeparate(t *testing.T) {
+	first, second := newGlueCatalog(t), newGlueCatalog(t)
+
+	for _, c := range []glueCatalog{first, second} {
+		c.createDatabase(t, &types.DatabaseInput{Name: aws.String("db"), Description: c.id})
+		c.createTable(t, "db", &types.TableInput{Name: aws.String("t"), Description: c.id})
+	}
+
+	first.createDatabases(t, "only_first")
+	first.createTables(t, "db", "only_first")
+
+	list, err := second.client.GetDatabases(t.Context(), &glue.GetDatabasesInput{CatalogId: second.id})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(list.DatabaseList) != 1 {
+		t.Errorf("databases of the second catalog = %+v, want one", list.DatabaseList)
+	}
+
+	database, err := second.database(t, "db")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	table, err := second.table(t, "db", "t")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := aws.ToString(database.Description); got != *second.id {
+		t.Errorf("database of the second catalog is that of %q", got)
+	}
+
+	if got := aws.ToString(table.Description); got != *second.id {
+		t.Errorf("table of the second catalog is that of %q", got)
+	}
+
+	if names := second.tableNames(t, "db"); !slices.Equal(names, []string{"t"}) {
+		t.Errorf("tables of the second catalog = %q, want t", names)
+	}
+
+	if err := second.deleteTable(t, "db", "t"); err != nil {
+		t.Fatal(err)
+	}
+
+	if names := first.tableNames(t, "db"); !slices.Equal(names, []string{"only_first", "t"}) {
+		t.Errorf("tables of the first catalog = %q, want only_first and t", names)
+	}
+
+	if err := second.deleteDatabase(t, "db"); err != nil {
+		t.Fatal(err)
+	}
+
+	if names := first.tableNames(t, "db"); !slices.Equal(names, []string{"only_first", "t"}) {
+		t.Errorf("tables of the first catalog = %q after the other database went", names)
+	}
+}
+
+// A "/" in a name does not join it with another one.
+func TestGlue_NamesWithSlash(t *testing.T) {
+	c := newGlueCatalog(t)
+	c.createDatabases(t, "sales", "sales/eu")
+	c.createTables(t, "sales", "eu/t")
+	c.createTables(t, "sales/eu", "t")
+
+	if names := c.tableNames(t, "sales"); !slices.Equal(names, []string{"eu/t"}) {
+		t.Errorf("tables of sales = %q, want eu/t", names)
+	}
+
+	if err := c.deleteDatabase(t, "sales"); err != nil {
+		t.Fatal(err)
+	}
+
+	if names := c.tableNames(t, "sales/eu"); !slices.Equal(names, []string{"t"}) {
+		t.Errorf("tables of sales/eu = %q, want t", names)
+	}
+}
+
+func TestGlue_Jobs(t *testing.T) {
 	client := newGlueClient(t)
 	ctx := t.Context()
-
-	dbName := "get_tables_database"
-	tableName := "list_test_table"
-
-	// Create database.
-	_, err := client.CreateDatabase(ctx, &glue.CreateDatabaseInput{
-		DatabaseInput: &types.DatabaseInput{
-			Name: aws.String(dbName),
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
+	name := uniqueName("job")
+	create := &glue.CreateJobInput{
+		Name: aws.String(name), Role: aws.String(glueRole),
+		Command:           &types.JobCommand{Name: aws.String("glueetl"), ScriptLocation: aws.String("s3://bucket/etl.py")},
+		ExecutionProperty: &types.ExecutionProperty{MaxConcurrentRuns: 2},
 	}
-
-	deleteGlueDatabaseAtEnd(t, client, dbName)
-
-	// Create table.
-	_, err = client.CreateTable(ctx, &glue.CreateTableInput{
-		DatabaseName: aws.String(dbName),
-		TableInput: &types.TableInput{
-			Name: aws.String(tableName),
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Get tables.
-	listOutput, err := client.GetTables(ctx, &glue.GetTablesInput{
-		DatabaseName: aws.String(dbName),
-		MaxResults:   aws.Int32(10),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Find our table.
-	found := false
-
-	for _, table := range listOutput.TableList {
-		if table.Name != nil && *table.Name == tableName {
-			found = true
-
-			break
+	start := func() (string, error) {
+		out, err := client.StartJobRun(ctx, &glue.StartJobRunInput{JobName: aws.String(name)})
+		if err != nil {
+			return "", err
 		}
+
+		return aws.ToString(out.JobRunId), nil
 	}
 
-	if !found {
-		t.Errorf("table %s not found in list", tableName)
-	}
-}
+	_, err := start()
+	assertAPIErrorCode(t, err, "EntityNotFoundException")
 
-func TestGlue_DeleteTable(t *testing.T) {
-	client := newGlueClient(t)
-	ctx := t.Context()
-
-	dbName := "delete_table_database"
-	tableName := "delete_test_table"
-
-	// Create database.
-	_, err := client.CreateDatabase(ctx, &glue.CreateDatabaseInput{
-		DatabaseInput: &types.DatabaseInput{
-			Name: aws.String(dbName),
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	deleteGlueDatabaseAtEnd(t, client, dbName)
-
-	// Create table.
-	_, err = client.CreateTable(ctx, &glue.CreateTableInput{
-		DatabaseName: aws.String(dbName),
-		TableInput: &types.TableInput{
-			Name: aws.String(tableName),
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Delete table.
-	_, err = client.DeleteTable(ctx, &glue.DeleteTableInput{
-		DatabaseName: aws.String(dbName),
-		Name:         aws.String(tableName),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Verify it's deleted.
-	_, err = client.GetTable(ctx, &glue.GetTableInput{
-		DatabaseName: aws.String(dbName),
-		Name:         aws.String(tableName),
-	})
-	if err == nil {
-		t.Fatal("expected error when getting deleted table")
-	}
-}
-
-func TestGlue_CreateAndDeleteJob(t *testing.T) {
-	client := newGlueClient(t)
-	ctx := t.Context()
-
-	jobName := "test_job"
-
-	// Create job.
-	createOutput, err := client.CreateJob(ctx, &glue.CreateJobInput{
-		Name:        aws.String(jobName),
-		Description: aws.String("Test ETL job"),
-		Role:        aws.String("arn:aws:iam::000000000000:role/GlueRole"),
-		Command: &types.JobCommand{
-			Name:           aws.String("glueetl"),
-			ScriptLocation: aws.String("s3://test-bucket/scripts/etl.py"),
-			PythonVersion:  aws.String("3"),
-		},
-		GlueVersion:     aws.String("3.0"),
-		NumberOfWorkers: aws.Int32(10),
-		WorkerType:      types.WorkerTypeG1x,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_create", createOutput)
-
-	// Delete job.
-	deleteOutput, err := client.DeleteJob(ctx, &glue.DeleteJobInput{
-		JobName: aws.String(jobName),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_delete", deleteOutput)
-}
-
-func TestGlue_StartJobRun(t *testing.T) {
-	client := newGlueClient(t)
-	ctx := t.Context()
-
-	jobName := "run_test_job"
-
-	// Create job first.
-	_, err := client.CreateJob(ctx, &glue.CreateJobInput{
-		Name: aws.String(jobName),
-		Role: aws.String("arn:aws:iam::000000000000:role/GlueRole"),
-		Command: &types.JobCommand{
-			Name:           aws.String("glueetl"),
-			ScriptLocation: aws.String("s3://test-bucket/scripts/etl.py"),
-		},
-	})
+	created, err := client.CreateJob(ctx, create)
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	t.Cleanup(func() {
-		_, _ = client.DeleteJob(context.Background(), &glue.DeleteJobInput{JobName: aws.String(jobName)})
+		_, _ = client.DeleteJob(context.Background(), &glue.DeleteJobInput{JobName: aws.String(name)})
 	})
 
-	// Start job run.
-	runOutput, err := client.StartJobRun(ctx, &glue.StartJobRunInput{
-		JobName: aws.String(jobName),
-		Arguments: map[string]string{
-			"--input":  "s3://test-bucket/input/",
-			"--output": "s3://test-bucket/output/",
-		},
-	})
+	if got := aws.ToString(created.Name); got != name {
+		t.Errorf("CreateJob = %q, want %q", got, name)
+	}
+
+	_, err = client.CreateJob(ctx, create)
+	assertAPIErrorCode(t, err, "AlreadyExistsException")
+
+	first, err := start()
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	golden.New(t, golden.WithIgnoreFields("JobRunId", "ResultMetadata")).Assert(t.Name(), runOutput)
-}
-
-func TestGlue_TagOperations(t *testing.T) {
-	client := newGlueClient(t)
-	ctx := t.Context()
-
-	dbName := "tag_test_database"
-
-	// Create a database to tag.
-	_, err := client.CreateDatabase(ctx, &glue.CreateDatabaseInput{
-		DatabaseInput: &types.DatabaseInput{
-			Name: aws.String(dbName),
-		},
-	})
+	second, err := start()
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	deleteGlueDatabaseAtEnd(t, client, dbName)
+	if first == "" || first == second {
+		t.Errorf("ids of two runs = %q and %q, want two ids", first, second)
+	}
 
-	resourceArn := "arn:aws:glue:us-east-1:000000000000:database/" + dbName
-
-	// TagResource — add tags.
-	_, err = client.TagResource(ctx, &glue.TagResourceInput{
-		ResourceArn: aws.String(resourceArn),
-		TagsToAdd: map[string]string{
-			"env":     "test",
-			"project": "kumo",
-		},
-	})
+	deleted, err := client.DeleteJob(ctx, &glue.DeleteJobInput{JobName: aws.String(name)})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	// GetTags — verify tags were added.
-	getOutput, err := client.GetTags(ctx, &glue.GetTagsInput{
-		ResourceArn: aws.String(resourceArn),
-	})
-	if err != nil {
-		t.Fatal(err)
+	if got := aws.ToString(deleted.JobName); got != name {
+		t.Errorf("DeleteJob = %q, want %q", got, name)
 	}
 
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_after_tag", getOutput)
-
-	// UntagResource — remove one tag.
-	_, err = client.UntagResource(ctx, &glue.UntagResourceInput{
-		ResourceArn:  aws.String(resourceArn),
-		TagsToRemove: []string{"project"},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// GetTags — verify tag was removed.
-	getOutput2, err := client.GetTags(ctx, &glue.GetTagsInput{
-		ResourceArn: aws.String(resourceArn),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_after_untag", getOutput2)
-
-	// GetTags — a resource without tags has an empty map.
-	untagged := "tag_test_untagged_database"
-
-	if _, err := client.CreateDatabase(ctx, &glue.CreateDatabaseInput{
-		DatabaseInput: &types.DatabaseInput{Name: aws.String(untagged)},
-	}); err != nil {
-		t.Fatal(err)
-	}
-
-	deleteGlueDatabaseAtEnd(t, client, untagged)
-
-	getOutput3, err := client.GetTags(ctx, &glue.GetTagsInput{
-		ResourceArn: aws.String("arn:aws:glue:us-east-1:000000000000:database/" + untagged),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_empty", getOutput3)
-
-	_, err = client.GetTags(ctx, &glue.GetTagsInput{
-		ResourceArn: aws.String("arn:aws:glue:us-east-1:000000000000:database/nonexistent"),
-	})
+	_, err = start()
 	assertAPIErrorCode(t, err, "EntityNotFoundException")
 }
 
-func TestGlue_GetNonExistentDatabase(t *testing.T) {
-	client := newGlueClient(t)
+func TestGlue_CreateRefusals(t *testing.T) {
+	c := newGlueCatalog(t)
 	ctx := t.Context()
+	c.createDatabases(t, "db")
 
-	// Try to get a non-existent database.
-	_, err := client.GetDatabase(ctx, &glue.GetDatabaseInput{
-		Name: aws.String("non_existent_database"),
-	})
-	if err == nil {
-		t.Fatal("expected error when getting non-existent database")
+	refusals := map[string]func() error{
+		"database without a name": func() error {
+			_, err := c.client.CreateDatabase(ctx, &glue.CreateDatabaseInput{
+				CatalogId: c.id, DatabaseInput: &types.DatabaseInput{Name: aws.String("")},
+			})
+
+			return err
+		},
+		"table without a name": func() error {
+			_, err := c.client.CreateTable(ctx, &glue.CreateTableInput{
+				CatalogId: c.id, DatabaseName: aws.String("db"), TableInput: &types.TableInput{Name: aws.String("")},
+			})
+
+			return err
+		},
+		"job without a name": func() error {
+			_, err := c.client.CreateJob(ctx, &glue.CreateJobInput{
+				Name: aws.String(""), Role: aws.String(glueRole), Command: &types.JobCommand{},
+			})
+
+			return err
+		},
+		"job without a role": func() error {
+			_, err := c.client.CreateJob(ctx, &glue.CreateJobInput{
+				Name: aws.String(uniqueName("job")), Role: aws.String(""), Command: &types.JobCommand{},
+			})
+
+			return err
+		},
+	}
+
+	for name, refuse := range refusals {
+		t.Run(name, func(t *testing.T) {
+			assertAPIErrorCode(t, refuse(), "InvalidInputException")
+		})
 	}
 }
 
-func TestGlue_CreateDuplicateDatabase(t *testing.T) {
-	client := newGlueClient(t)
-	ctx := t.Context()
-
-	dbName := "duplicate_test_database"
-
-	// Create database.
-	_, err := client.CreateDatabase(ctx, &glue.CreateDatabaseInput{
-		DatabaseInput: &types.DatabaseInput{
-			Name: aws.String(dbName),
-		},
-	})
+// An operation kumo lacks must not look as if it had been done.
+func TestGlue_UnknownOperation(t *testing.T) {
+	request, err := http.NewRequestWithContext(t.Context(), http.MethodPost, testEndpoint(), strings.NewReader(`{}`))
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	deleteGlueDatabaseAtEnd(t, client, dbName)
+	request.Header.Set("Content-Type", "application/x-amz-json-1.1")
+	request.Header.Set("X-Amz-Target", "AWSGlue.NoSuchOperation")
 
-	// Try to create the same database again.
-	_, err = client.CreateDatabase(ctx, &glue.CreateDatabaseInput{
-		DatabaseInput: &types.DatabaseInput{
-			Name: aws.String(dbName),
-		},
-	})
-	if err == nil {
-		t.Fatal("expected error when creating duplicate database")
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer func() { _ = response.Body.Close() }()
+
+	if response.StatusCode != http.StatusBadRequest {
+		t.Errorf("status = %d, want %d", response.StatusCode, http.StatusBadRequest)
 	}
 }
