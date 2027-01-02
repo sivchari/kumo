@@ -381,6 +381,49 @@ func TestExecuteAPIV2_HTTPProxyTarget(t *testing.T) {
 	}
 }
 
+// Payload format 2.0 answers 200 with any JSON a function returns without a
+// statusCode, a string without its quotes; a function that fails answers 500.
+// https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-develop-integrations-lambda.html
+func TestExecuteAPIV2_InferredResponse(t *testing.T) {
+	client := executeAPIV2Client(t)
+	apiID := createHTTPAPI(t, client, "executeapi-v2-inferred")
+
+	for path, handler := range map[string]http.HandlerFunc{
+		"/text":   lambdaAnswer(`"Hello from Lambda!"`),
+		"/list":   lambdaAnswer(`[1,2]`),
+		"/number": lambdaAnswer(`7`),
+		"/object": lambdaAnswer(`{"body":{"id":1}}`),
+		"/broken": lambdaAnswer(`not JSON`),
+		"/failed": func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("X-Amz-Function-Error", "Unhandled")
+			_, _ = w.Write([]byte(`{"errorMessage":"boom"}`))
+		},
+	} {
+		httpRoute(t, client, &apigatewayv2.CreateRouteInput{
+			ApiId: apiID, RouteKey: aws.String("GET " + path),
+			Target: aws.String(httpIntegration(t, client, apiID, lambdaBackend(t, "executeapi-v2-inferred", handler))),
+		})
+	}
+
+	httpStage(t, client, apiID, "$default", nil)
+
+	for path, want := range map[string]string{
+		"/text": "Hello from Lambda!", "/list": "[1,2]", "/number": "7", "/object": `{"body":{"id":1}}`,
+	} {
+		resp, body := invokeAPI(t, http.MethodGet, *apiID, path, "", nil)
+		if contentType := resp.Header.Get("Content-Type"); resp.StatusCode != http.StatusOK || body != want ||
+			contentType != "application/json" {
+			t.Errorf("%s = %d %q (%s), want 200 %q as JSON", path, resp.StatusCode, body, contentType, want)
+		}
+	}
+
+	for path, want := range map[string]int{"/broken": http.StatusBadGateway, "/failed": http.StatusInternalServerError} {
+		if status, body := callDefaultStage(t, http.MethodGet, *apiID, path); status != want {
+			t.Errorf("%s = %d %q, want %d", path, status, body, want)
+		}
+	}
+}
+
 // unsignedJWT returns a token of claims without a signature, which kumo does not
 // check.
 func unsignedJWT(t *testing.T, claims map[string]any) string {

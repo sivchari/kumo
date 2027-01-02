@@ -129,7 +129,7 @@ func invokeLambda(w http.ResponseWriter, r *http.Request, t Target, req *Request
 		return
 	}
 
-	respBody, err := invoke(r, req.BaseURL, name, event)
+	result, err := InvokeFunctionSync(r.Context(), req.BaseURL, name, event, WithTraceOf(r))
 	if err != nil {
 		slog.Error("execute-api: lambda invoke failed", "function", name, "error", err)
 		writeError(w, http.StatusInternalServerError)
@@ -137,19 +137,17 @@ func invokeLambda(w http.ResponseWriter, r *http.Request, t Target, req *Request
 		return
 	}
 
-	writeProxyResponse(w, respBody, t.PayloadFormatVersion == payloadFormat2)
-}
+	v2 := t.PayloadFormatVersion == payloadFormat2
 
-// invoke POSTs the event to kumo's own Lambda invoke endpoint and returns the
-// function's response body. A function error still comes back as its JSON
-// error document, which is what the execute-api proxy path expects.
-func invoke(r *http.Request, baseURL, name string, event []byte) ([]byte, error) {
-	result, err := InvokeFunctionSync(r.Context(), baseURL, name, event, WithTraceOf(r))
-	if err != nil {
-		return nil, err
+	// The error document of a failed function has no statusCode, which 2.0
+	// would otherwise answer 200 with.
+	if v2 && result.FunctionError != "" {
+		writeError(w, http.StatusInternalServerError)
+
+		return
 	}
 
-	return result.Payload, nil
+	writeProxyResponse(w, result.Payload, v2)
 }
 
 // InvokeResult is a synchronous invocation's outcome: the response payload and,
@@ -231,6 +229,28 @@ type proxyResponseEnvelope struct {
 	Cookies           []string            `json:"cookies"` // payload 2.0 only
 }
 
+// inferredBody returns the body of the 200 answer payload format 2.0 makes of a
+// function's output that is JSON without a statusCode: the text of a string, and
+// any other value as it was written.
+// https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-develop-integrations-lambda.html
+func inferredBody(output []byte) ([]byte, bool) {
+	if !json.Valid(output) {
+		return nil, false
+	}
+
+	var object map[string]json.RawMessage
+	if json.Unmarshal(output, &object) == nil && object["statusCode"] != nil && string(object["statusCode"]) != "null" {
+		return nil, false
+	}
+
+	var text string
+	if bytes.HasPrefix(bytes.TrimSpace(output), []byte(`"`)) && json.Unmarshal(output, &text) == nil {
+		return []byte(text), true
+	}
+
+	return output, true
+}
+
 // writeProxyResponse unwraps the Lambda proxy response envelope and writes it.
 //
 // For 1.0 a missing statusCode is a malformed response -> 502 (matching real
@@ -241,11 +261,10 @@ func writeProxyResponse(w http.ResponseWriter, respBody []byte, v2 bool) {
 
 	err := json.Unmarshal(respBody, &env)
 	if err != nil || env.StatusCode == nil {
-		if v2 && err == nil {
-			// Valid JSON without statusCode: 2.0 returns it as the body.
+		if body, ok := inferredBody(respBody); v2 && ok {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusOK)
-			_, _ = w.Write(respBody)
+			_, _ = w.Write(body)
 
 			return
 		}
