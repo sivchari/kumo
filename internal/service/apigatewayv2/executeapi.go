@@ -27,6 +27,12 @@ func (s *Service) HandleExecuteAPI(w http.ResponseWriter, r *http.Request, apiID
 		return false
 	}
 
+	if api.DisableExecuteAPIEndpoint {
+		writeExecuteErrorV2(w, http.StatusForbidden, "Forbidden")
+
+		return true
+	}
+
 	stage, stageObj, routePath := s.resolveStage(r, apiID, invokePath)
 	if stage == "" {
 		writeExecuteErrorV2(w, http.StatusNotFound, "Not Found")
@@ -62,25 +68,31 @@ func (s *Service) HandleExecuteAPI(w http.ResponseWriter, r *http.Request, apiID
 		StageVariables: stageObj.StageVariables,
 	}
 
+	s.serveRoute(w, r, api, route, req)
+
+	return true
+}
+
+// serveRoute authorizes a request that matched route and sends it to the
+// route's integration.
+func (s *Service) serveRoute(w http.ResponseWriter, r *http.Request, api *API, route *Route, req *execapi.Request) {
 	var status int
 
 	req.Authorizer, status = s.authorizeRoute(r, route, req)
 	if status != 0 {
 		writeExecuteErrorV2(w, status, http.StatusText(status))
 
-		return true
+		return
 	}
 
-	integration, ok := s.integrationForRoute(r, apiID, route)
+	integration, ok := s.integrationForRoute(r, req.APIID, route)
 	if !ok {
 		writeExecuteErrorV2(w, http.StatusInternalServerError, "Internal server error")
 
-		return true
+		return
 	}
 
 	execapi.Dispatch(api.CorsConfiguration.wrap(w, r.Header.Get(headerOrigin)), r, targetFor(integration), req)
-
-	return true
 }
 
 // matchRequestRoute loads the API's routes and matches the request against
