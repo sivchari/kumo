@@ -76,6 +76,10 @@ func TestRoute53_CreateHostedZoneLimits(t *testing.T) {
 			in.CallerReference = aws.String(reference + strings.Repeat("r", 128-len(reference)))
 		},
 		"the longest comment": comment(strings.Repeat("c", 256)),
+		// The AWS SDKs know this Region; the API reference does not list it.
+		"a VPC in me-west-1": func(in *route53.CreateHostedZoneInput) {
+			in.VPC = &types.VPC{VPCId: aws.String("vpc-r53-limits"), VPCRegion: "me-west-1"}
+		},
 	} {
 		if err := create(edit); err != nil {
 			t.Errorf("%s: %v", allowed, err)
