@@ -419,6 +419,12 @@ func (s *Service) SignUp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if err := s.checkSignUp(r, &req); err != nil {
+		handleError(w, err)
+
+		return
+	}
+
 	user, err := s.storage.SignUp(r.Context(), &req)
 	if err != nil {
 		handleError(w, err)
@@ -438,6 +444,12 @@ func (s *Service) SignUp(w http.ResponseWriter, r *http.Request) {
 func (s *Service) ConfirmSignUp(w http.ResponseWriter, r *http.Request) {
 	var req ConfirmSignUpRequest
 	if !decodeCognitoRequest(w, r, &req) {
+		return
+	}
+
+	if _, err := s.checkClient(r.Context(), req.ClientID, req.SecretHash, req.Username); err != nil {
+		handleError(w, err)
+
 		return
 	}
 

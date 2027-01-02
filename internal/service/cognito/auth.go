@@ -15,8 +15,10 @@ type authRequest struct {
 	flow       AuthFlowType
 	clientID   string
 	parameters map[string]string
-	// admin reports that the request is AdminInitiateAuth.
-	admin bool
+	// admin reports that the request is AdminInitiateAuth, which names the pool
+	// of the client too.
+	admin      bool
+	userPoolID string
 }
 
 // InitiateAuth handles the InitiateAuth API. It returns RS256-signed JWTs for
@@ -42,7 +44,8 @@ func (s *Service) AdminInitiateAuth(w http.ResponseWriter, r *http.Request) {
 	}
 
 	authCtx, err := s.startAuth(r.Context(), authRequest{
-		flow: AuthFlowType(req.AuthFlow), clientID: req.ClientID, parameters: req.AuthParameters, admin: true,
+		flow: AuthFlowType(req.AuthFlow), clientID: req.ClientID, parameters: req.AuthParameters,
+		admin: true, userPoolID: req.UserPoolID,
 	})
 	writeAuth(w, r, authCtx, err)
 }
@@ -55,6 +58,10 @@ func (s *Service) startAuth(ctx context.Context, req authRequest) (*AuthContext,
 		return nil, fmt.Errorf("get client: %w", err)
 	}
 
+	if req.admin && client.UserPoolID != req.userPoolID {
+		return nil, &ServiceError{Code: errUserPoolClientNotFound, Message: msgUserPoolClientNotFound}
+	}
+
 	if !req.supported() {
 		return nil, invalidParameter(fmt.Sprintf("%s is not supported by this operation", req.flow))
 	}
@@ -63,8 +70,32 @@ func (s *Service) startAuth(ctx context.Context, req authRequest) (*AuthContext,
 		return nil, invalidParameter(fmt.Sprintf("%s flow not enabled for this client", req.flow))
 	}
 
-	var authCtx *AuthContext
+	refresh := req.flow == AuthFlowRefreshTokenAuth || req.flow == AuthFlowRefreshToken
+	hash := req.parameters[paramClientHash]
 
+	if !refresh {
+		if err := client.checkSecretHash(hash, req.parameters[paramUsername]); err != nil {
+			return nil, err
+		}
+	}
+
+	authCtx, err := s.runFlow(ctx, req)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", req.flow, err)
+	}
+
+	// A refresh need not name its user, so the hash is over the one of the token.
+	if refresh {
+		if err := client.checkSecretHash(hash, authCtx.User.Username, authCtx.User.Sub); err != nil {
+			return nil, err
+		}
+	}
+
+	return authCtx, nil
+}
+
+// runFlow passes the request on to what the storage does for its flow.
+func (s *Service) runFlow(ctx context.Context, req authRequest) (authCtx *AuthContext, err error) {
 	username := req.parameters[paramUsername]
 
 	switch req.flow {
@@ -79,7 +110,7 @@ func (s *Service) startAuth(ctx context.Context, req authRequest) (*AuthContext,
 	}
 
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", req.flow, err)
+		return nil, fmt.Errorf("sign in: %w", err)
 	}
 
 	return authCtx, nil

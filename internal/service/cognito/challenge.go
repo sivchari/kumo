@@ -93,9 +93,7 @@ func (s *Service) RespondToAuthChallenge(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	authCtx, err := s.storage.RespondToChallenge(
-		r.Context(), req.ClientID, ChallengeNameType(req.ChallengeName), req.Session, req.ChallengeResponses,
-	)
+	authCtx, err := s.answerChallenge(r.Context(), &req)
 	writeAuth(w, r, authCtx, err)
 }
 
@@ -106,8 +104,45 @@ func (s *Service) AdminRespondToAuthChallenge(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	authCtx, err := s.storage.RespondToChallenge(
-		r.Context(), req.ClientID, ChallengeNameType(req.ChallengeName), req.Session, req.ChallengeResponses,
-	)
+	if err := s.checkClientPool(r.Context(), req.ClientID, req.UserPoolID); err != nil {
+		handleError(w, err)
+
+		return
+	}
+
+	authCtx, err := s.answerChallenge(r.Context(), &RespondToAuthChallengeRequest{
+		ChallengeName: req.ChallengeName, ClientID: req.ClientID,
+		ChallengeResponses: req.ChallengeResponses, Session: req.Session,
+	})
 	writeAuth(w, r, authCtx, err)
+}
+
+// checkClientPool refuses an administrator's request that names a pool other
+// than that of the client.
+func (s *Service) checkClientPool(ctx context.Context, clientID, userPoolID string) error {
+	client, err := s.storage.GetUserPoolClientByID(ctx, clientID)
+	if err != nil {
+		return fmt.Errorf("get client: %w", err)
+	}
+
+	if client.UserPoolID != userPoolID {
+		return &ServiceError{Code: errUserPoolClientNotFound, Message: msgUserPoolClientNotFound}
+	}
+
+	return nil
+}
+
+// answerChallenge passes the answer to a challenge on to the storage.
+func (s *Service) answerChallenge(ctx context.Context, req *RespondToAuthChallengeRequest) (*AuthContext, error) {
+	responses := req.ChallengeResponses
+	if _, err := s.checkClient(ctx, req.ClientID, responses[paramClientHash], responses[paramUsername]); err != nil {
+		return nil, err
+	}
+
+	authCtx, err := s.storage.RespondToChallenge(ctx, req.ClientID, ChallengeNameType(req.ChallengeName), req.Session, responses)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", req.ChallengeName, err)
+	}
+
+	return authCtx, nil
 }
