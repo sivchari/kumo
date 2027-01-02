@@ -533,8 +533,12 @@ func userPoolToOutput(pool *UserPool) *UserPoolOutput {
 		SchemaAttributes:            defaultSchemaAttributes(),
 		UserPoolTags:                map[string]string{},
 		EstimatedNumberOfUsers:      0,
-		DeletionProtection:          "INACTIVE",
+		DeletionProtection:          cmp.Or(pool.DeletionProtection, deletionProtectionInactive),
 		UserPoolTier:                "ESSENTIALS",
+	}
+
+	if pool.Tags != nil {
+		output.UserPoolTags = pool.Tags
 	}
 
 	// Always emit Policies.PasswordPolicy. terraform-provider-aws's
