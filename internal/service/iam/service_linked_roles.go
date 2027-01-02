@@ -51,6 +51,29 @@ var serviceLinkedRoleNames = map[string]string{
 	"cloudtrail.amazonaws.com": "AWSServiceRoleForCloudTrail",
 	// https://docs.aws.amazon.com/redshift/latest/mgmt/using-service-linked-roles.html
 	"redshift.amazonaws.com": "AWSServiceRoleForRedshift",
+	// https://docs.aws.amazon.com/elasticloadbalancing/latest/userguide/elb-service-linked-roles.html
+	"elasticloadbalancing.amazonaws.com": "AWSServiceRoleForElasticLoadBalancing",
+	// https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/spot-fleet-prerequisites.html
+	"spotfleet.amazonaws.com": "AWSServiceRoleForEC2SpotFleet",
+	// https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/lambda-edge-permissions.html
+	"replicator.lambda.amazonaws.com": "AWSServiceRoleForLambdaReplicator",
+	// https://docs.aws.amazon.com/msk/latest/developerguide/slr-permissions.html
+	"kafka.amazonaws.com": "AWSServiceRoleForKafka",
+	// https://docs.aws.amazon.com/apigateway/latest/developerguide/using-service-linked-roles.html
+	"ops.apigateway.amazonaws.com": "AWSServiceRoleForAPIGateway",
+	// https://docs.aws.amazon.com/autoscaling/application/userguide/application-auto-scaling-service-linked-roles.html
+	"dynamodb.application-autoscaling.amazonaws.com": "AWSServiceRoleForApplicationAutoScaling_DynamoDBTable",
+	// https://docs.aws.amazon.com/autoscaling/application/userguide/application-auto-scaling-service-linked-roles.html
+	"ecs.application-autoscaling.amazonaws.com": "AWSServiceRoleForApplicationAutoScaling_ECSService",
+	// https://docs.aws.amazon.com/autoscaling/application/userguide/application-auto-scaling-service-linked-roles.html
+	"rds.application-autoscaling.amazonaws.com": "AWSServiceRoleForApplicationAutoScaling_RDSCluster",
+	// https://docs.aws.amazon.com/autoscaling/application/userguide/application-auto-scaling-service-linked-roles.html
+	"lambda.application-autoscaling.amazonaws.com": "AWSServiceRoleForApplicationAutoScaling_LambdaConcurrency",
+	// The two pages below give the role name, not the service principal.
+	// https://docs.aws.amazon.com/opensearch-service/latest/developerguide/slr-aos.html
+	"es.amazonaws.com": "AWSServiceRoleForAmazonElasticsearchService",
+	// https://docs.aws.amazon.com/organizations/latest/userguide/orgs_integrate_services.html
+	"organizations.amazonaws.com": "AWSServiceRoleForOrganizations",
 }
 
 // CreateServiceLinkedRoleResponse represents a CreateServiceLinkedRole
