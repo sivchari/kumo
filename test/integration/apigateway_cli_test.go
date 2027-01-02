@@ -34,9 +34,14 @@ func TestAPIGatewayV2_CLI(t *testing.T) {
 		t.Errorf("create-api = %v, want a WEBSOCKET API", created)
 	}
 
+	integration := decodeCLIJSON(t, runCLI(t, "apigatewayv2", "create-integration",
+		"--api-id", id, "--integration-type", "MOCK"))
+	integrationID, _ := integration["IntegrationId"].(string)
+	target := "integrations/" + integrationID
+
 	route := decodeCLIJSON(t, runCLI(t, "apigatewayv2", "create-route",
-		"--api-id", id, "--route-key", "$default", "--target", "integrations/abc"))
-	if route["Target"] != "integrations/abc" {
+		"--api-id", id, "--route-key", "$default", "--target", target))
+	if route["Target"] != target {
 		t.Errorf("create-route = %v, want its target", route)
 	}
 }

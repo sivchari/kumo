@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"maps"
+	"net/http"
 	"net/url"
 	"slices"
 	"strings"
@@ -14,6 +15,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/apigatewayv2"
 	"github.com/aws/aws-sdk-go-v2/service/apigatewayv2/types"
+	"github.com/aws/smithy-go"
 	"github.com/sivchari/golden"
 )
 
@@ -73,6 +75,142 @@ func TestAPIGatewayV2_Paging(t *testing.T) {
 
 	if want := []string{"GET /a, GET /b", "GET /c"}; !slices.Equal(pages, want) {
 		t.Errorf("pages = %q, want %q", pages, want)
+	}
+}
+
+// What API Gateway refuses to make of an HTTP API.
+func TestAPIGatewayV2_Refusals(t *testing.T) {
+	client := executeAPIV2Client(t)
+	ctx := t.Context()
+	apiID := createHTTPAPI(t, client, "apigwv2-refusals")
+
+	refused := func(what, code string, err error) {
+		t.Helper()
+
+		var apiErr smithy.APIError
+		if !errors.As(err, &apiErr) || apiErr.ErrorCode() != code {
+			t.Errorf("%s: %v, want a %s", what, err, code)
+		}
+	}
+
+	route := func(key, target string) (*apigatewayv2.CreateRouteOutput, error) {
+		return client.CreateRoute(ctx, &apigatewayv2.CreateRouteInput{
+			ApiId: apiID, RouteKey: aws.String(key), Target: aws.String(target),
+		})
+	}
+	deploy := func(stage string) (*apigatewayv2.CreateDeploymentOutput, error) {
+		return client.CreateDeployment(ctx, &apigatewayv2.CreateDeploymentInput{
+			ApiId: apiID, StageName: aws.String(stage),
+		})
+	}
+	stage := func(name, deploymentID string) error {
+		_, err := client.CreateStage(ctx, &apigatewayv2.CreateStageInput{
+			ApiId: apiID, StageName: aws.String(name), DeploymentId: aws.String(deploymentID),
+		})
+
+		return err
+	}
+
+	_, err := client.CreateApi(ctx, &apigatewayv2.CreateApiInput{
+		Name: aws.String("apigwv2-smtp"), ProtocolType: types.ProtocolType("SMTP"),
+	})
+	refused("an unknown protocol", "BadRequestException", err)
+
+	_, err = deploy("dev")
+	refused("deploying to a stage that does not exist", "NotFoundException", err)
+
+	if err := stage("dev", ""); err != nil {
+		t.Fatalf("CreateStage: %v", err)
+	}
+
+	refused("creating a stage twice", "ConflictException", stage("dev", ""))
+	refused("a stage of an unknown deployment", "BadRequestException", stage("prod", "nosuchid"))
+
+	_, err = deploy("dev")
+	refused("deploying an API without routes", "BadRequestException", err)
+
+	integration, err := client.CreateIntegration(ctx, &apigatewayv2.CreateIntegrationInput{
+		ApiId: apiID, IntegrationType: types.IntegrationTypeHttpProxy, IntegrationMethod: aws.String("ANY"),
+		IntegrationUri: aws.String("http://localhost:9/backend"),
+	})
+	if err != nil {
+		t.Fatalf("CreateIntegration: %v", err)
+	}
+
+	target := "integrations/" + aws.ToString(integration.IntegrationId)
+	if _, err := route("GET /items", target); err != nil {
+		t.Fatalf("CreateRoute: %v", err)
+	}
+
+	_, err = route("GET /items", target)
+	refused("a route key twice", "ConflictException", err)
+
+	_, err = route("items", target)
+	refused("a route key without a method", "BadRequestException", err)
+
+	_, err = route("GET /other", "integrations/nosuchid")
+	refused("a route to an unknown integration", "BadRequestException", err)
+
+	_, err = client.DeleteIntegration(ctx, &apigatewayv2.DeleteIntegrationInput{
+		ApiId: apiID, IntegrationId: integration.IntegrationId,
+	})
+	refused("deleting the integration of a route", "ConflictException", err)
+
+	deployment, err := deploy("dev")
+	if err != nil {
+		t.Fatalf("CreateDeployment: %v", err)
+	}
+
+	_, err = client.DeleteDeployment(ctx, &apigatewayv2.DeleteDeploymentInput{
+		ApiId: apiID, DeploymentId: deployment.DeploymentId,
+	})
+	refused("deleting the deployment of a stage", "BadRequestException", err)
+}
+
+// An HTTP API created with a target has the integration, the $default route and
+// the $default stage to reach it.
+// https://docs.aws.amazon.com/apigatewayv2/latest/api-reference/apis.html
+func TestAPIGatewayV2_QuickCreate(t *testing.T) {
+	client := executeAPIV2Client(t)
+
+	create := func(input *apigatewayv2.CreateApiInput) (*apigatewayv2.CreateApiOutput, error) {
+		input.Name, input.ProtocolType = aws.String("apigwv2-quick"), types.ProtocolTypeHttp
+
+		out, err := client.CreateApi(t.Context(), input)
+		if err == nil {
+			t.Cleanup(func() {
+				_, _ = client.DeleteApi(context.Background(), &apigatewayv2.DeleteApiInput{ApiId: out.ApiId})
+			})
+		}
+
+		return out, err
+	}
+
+	if _, err := create(&apigatewayv2.CreateApiInput{RouteKey: aws.String("GET /a")}); err == nil {
+		t.Error("CreateApi took a route key without a target")
+	}
+
+	byURL, err := create(&apigatewayv2.CreateApiInput{Target: aws.String(echoTarget(t) + "/quick")})
+	if err != nil {
+		t.Fatalf("CreateApi: %v", err)
+	}
+
+	if status, body := callDefaultStage(t, http.MethodPost, *byURL.ApiId, "/any/path"); body != "POST /quick?" {
+		t.Errorf("URL target reached %q (%d), want %q", body, status, "POST /quick?")
+	}
+
+	fn := lambdaBackend(t, "apigwv2-quick", lambdaAnswer(`"quick"`))
+
+	byFunction, err := create(&apigatewayv2.CreateApiInput{
+		RouteKey: aws.String("GET /a"),
+		Target:   aws.String("arn:aws:lambda:us-east-1:000000000000:function:" + fn),
+	})
+	if err != nil {
+		t.Fatalf("CreateApi: %v", err)
+	}
+
+	if status, body := callDefaultStage(t, http.MethodGet, *byFunction.ApiId, "/a"); body != "quick" {
+		t.Errorf("function target reached %q (%d), want %q", body, status, "quick")
 	}
 }
 
