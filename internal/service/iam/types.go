@@ -22,6 +22,10 @@ type User struct {
 	// LoginProfile is the console password of the user, nil when it has none.
 	// The password itself is never stored.
 	LoginProfile *LoginProfile `xml:"-"`
+	// The other credentials of the user, which a rename takes along.
+	SSHPublicKeys       []SSHPublicKey              `json:"sshPublicKeys,omitempty"       xml:"-"`
+	SigningCertificates []SigningCertificate        `json:"signingCertificates,omitempty" xml:"-"`
+	ServiceCredentials  []ServiceSpecificCredential `json:"serviceCredentials,omitempty"  xml:"-"`
 }
 
 // LoginProfile is the console sign-in configuration of a user.
@@ -71,6 +75,9 @@ type Role struct {
 	InlinePolicies           map[string]string `xml:"-"`
 	// PermissionsBoundary is nil when the role has none.
 	PermissionsBoundary *PermissionsBoundary `xml:"PermissionsBoundary,omitempty"`
+	// ServiceLinkedService is the service a service-linked role belongs to,
+	// empty for any other role.
+	ServiceLinkedService string `json:"serviceLinkedService,omitempty" xml:"-"`
 }
 
 // OIDCProvider represents an IAM OpenID Connect provider.
@@ -368,6 +375,12 @@ type UpdateRoleResponse struct {
 	XMLName          xml.Name         `xml:"UpdateRoleResponse"`
 	UpdateRoleResult struct{}         `xml:"UpdateRoleResult"`
 	ResponseMetadata ResponseMetadata `xml:"ResponseMetadata"`
+}
+
+// UpdateRoleDescriptionResponse represents an UpdateRoleDescription response.
+type UpdateRoleDescriptionResponse struct {
+	UpdateRoleDescriptionResult CreateRoleResult `xml:"UpdateRoleDescriptionResult"`
+	ResponseMetadata            ResponseMetadata `xml:"ResponseMetadata"`
 }
 
 // UpdateAssumeRolePolicyResponse mirrors UpdateRoleResponse — empty

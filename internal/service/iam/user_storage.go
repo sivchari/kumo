@@ -93,6 +93,12 @@ func (s *MemoryStorage) renameUserLocked(from, to string) {
 
 	s.AccessKeys[to] = keys
 
+	for _, device := range s.MFADevices {
+		if device.UserName == from {
+			device.UserName = to
+		}
+	}
+
 	for _, group := range s.Groups {
 		if i := slices.Index(group.Members, from); i >= 0 {
 			group.Members[i] = to

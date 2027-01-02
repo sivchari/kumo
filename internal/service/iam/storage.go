@@ -137,6 +137,45 @@ type Storage interface {
 	ListInstanceProfilesForRoleReal(ctx context.Context, roleName string) ([]InstanceProfile, error)
 	AddRoleToInstanceProfile(ctx context.Context, profileName, roleName string) error
 	RemoveRoleFromInstanceProfile(ctx context.Context, profileName, roleName string) error
+
+	UploadSSHPublicKey(ctx context.Context, userName, body, fingerprint string) (*SSHPublicKey, error)
+	GetSSHPublicKey(ctx context.Context, userName, id string) (*SSHPublicKey, error)
+	ListSSHPublicKeys(ctx context.Context, userName string, page PageRequest) ([]SSHPublicKeyMetadata, PageInfo, error)
+	UpdateSSHPublicKey(ctx context.Context, userName, id, status string) error
+	DeleteSSHPublicKey(ctx context.Context, userName, id string) error
+
+	UploadSigningCertificate(ctx context.Context, userName, body string) (*SigningCertificate, error)
+	ListSigningCertificates(ctx context.Context, userName string, page PageRequest) ([]SigningCertificate, PageInfo, error)
+	UpdateSigningCertificate(ctx context.Context, userName, id, status string) error
+	DeleteSigningCertificate(ctx context.Context, userName, id string) error
+
+	CreateServiceSpecificCredential(ctx context.Context, userName, serviceName string) (*ServiceSpecificCredential, error)
+	ResetServiceSpecificCredential(ctx context.Context, userName, id string) (*ServiceSpecificCredential, error)
+	ListServiceSpecificCredentials(ctx context.Context, userName, serviceName string, page PageRequest) ([]ServiceSpecificCredential, PageInfo, error)
+	UpdateServiceSpecificCredential(ctx context.Context, userName, id, status string) error
+	DeleteServiceSpecificCredential(ctx context.Context, userName, id string) error
+
+	CreateVirtualMFADevice(ctx context.Context, path, name string, tags []Tag) (*MFADevice, error)
+	DeleteVirtualMFADevice(ctx context.Context, serial string) error
+	EnableMFADevice(ctx context.Context, userName, serial string) error
+	DeactivateMFADevice(ctx context.Context, userName, serial string) error
+	ListMFADevices(ctx context.Context, userName string, page PageRequest) ([]AssignedMFADevice, PageInfo, error)
+	ListVirtualMFADevices(ctx context.Context, status string, page PageRequest) ([]VirtualMFADevice, PageInfo, error)
+
+	CreateAccountAlias(ctx context.Context, alias string) error
+	DeleteAccountAlias(ctx context.Context, alias string) error
+	ListAccountAliases(ctx context.Context) ([]string, error)
+	AccountSummary(ctx context.Context) (map[string]int, error)
+
+	CreateServiceLinkedRole(ctx context.Context, serviceName, roleName, description string) (*Role, error)
+	DeleteServiceLinkedRole(ctx context.Context, roleName string) (string, error)
+	ServiceLinkedRoleDeletionStatus(ctx context.Context, taskID string) (string, error)
+
+	CreateSAMLProvider(ctx context.Context, name, document string, validUntil *time.Time, tags []Tag) (*SAMLProvider, error)
+	GetSAMLProvider(ctx context.Context, arn string) (*SAMLProvider, error)
+	UpdateSAMLProvider(ctx context.Context, arn, document string, validUntil *time.Time) error
+	DeleteSAMLProvider(ctx context.Context, arn string) error
+	ListSAMLProviders(ctx context.Context) ([]SAMLProviderListEntry, error)
 }
 
 // Option is a configuration option for MemoryStorage.
@@ -165,8 +204,13 @@ type MemoryStorage struct {
 	OIDCProviders    map[string]*OIDCProvider         `json:"oidcProviders"`    // key is ARN
 	InstanceProfiles map[string]*InstanceProfile      `json:"instanceProfiles"` // key is name
 	Groups           map[string]*Group                `json:"groups"`           // key is the lower-cased name
-	accountID        string
-	dataDir          string
+	MFADevices       map[string]*MFADevice            `json:"mfaDevices"`       // key is the serial number
+	SAMLProviders    map[string]*SAMLProvider         `json:"samlProviders"`    // key is ARN
+	AccountAlias     string                           `json:"accountAlias,omitempty"`
+	// DeletionTasks are the deletions of service-linked roles.
+	DeletionTasks []string `json:"deletionTasks,omitempty"`
+	accountID     string
+	dataDir       string
 }
 
 // NewMemoryStorage creates a new MemoryStorage.
@@ -179,6 +223,8 @@ func NewMemoryStorage(opts ...Option) *MemoryStorage {
 		OIDCProviders:    make(map[string]*OIDCProvider),
 		InstanceProfiles: make(map[string]*InstanceProfile),
 		Groups:           make(map[string]*Group),
+		MFADevices:       make(map[string]*MFADevice),
+		SAMLProviders:    make(map[string]*SAMLProvider),
 		accountID:        service.AccountID(),
 	}
 	for _, o := range opts {
@@ -220,33 +266,11 @@ func (s *MemoryStorage) UnmarshalJSON(data []byte) error {
 		return fmt.Errorf("failed to unmarshal: %w", err)
 	}
 
-	if s.Users == nil {
-		s.Users = make(map[string]*User)
-	}
-
-	if s.Roles == nil {
-		s.Roles = make(map[string]*Role)
-	}
-
-	if s.Policies == nil {
-		s.Policies = make(map[string]*Policy)
-	}
-
-	if s.AccessKeys == nil {
-		s.AccessKeys = make(map[string]map[string]*AccessKey)
-	}
-
-	if s.OIDCProviders == nil {
-		s.OIDCProviders = make(map[string]*OIDCProvider)
-	}
-
-	if s.InstanceProfiles == nil {
-		s.InstanceProfiles = make(map[string]*InstanceProfile)
-	}
-
-	if s.Groups == nil {
-		s.Groups = make(map[string]*Group)
-	}
+	s.Users, s.Roles = orEmpty(s.Users), orEmpty(s.Roles)
+	s.Policies, s.Groups = orEmpty(s.Policies), orEmpty(s.Groups)
+	s.AccessKeys, s.InstanceProfiles = orEmpty(s.AccessKeys), orEmpty(s.InstanceProfiles)
+	s.OIDCProviders, s.SAMLProviders = orEmpty(s.OIDCProviders), orEmpty(s.SAMLProviders)
+	s.MFADevices = orEmpty(s.MFADevices)
 
 	for _, policy := range s.Policies {
 		migrateLegacyPolicy(policy)
@@ -269,6 +293,16 @@ func (s *MemoryStorage) UnmarshalJSON(data []byte) error {
 	}
 
 	return nil
+}
+
+// orEmpty returns m, or an empty map for one a snapshot left out or held as
+// null.
+func orEmpty[K comparable, V any](m map[K]V) map[K]V {
+	if m == nil {
+		return make(map[K]V)
+	}
+
+	return m
 }
 
 // saveLocked persists the current state to disk while the caller holds the lock.
@@ -378,6 +412,10 @@ func (s *MemoryStorage) DeleteUser(_ context.Context, userName string) error {
 		}
 	}
 
+	if err := s.credentialsLeftLocked(key, user); err != nil {
+		return err
+	}
+
 	delete(s.Users, key)
 	delete(s.AccessKeys, key)
 
@@ -473,7 +511,7 @@ func (s *MemoryStorage) DeleteRole(_ context.Context, roleName string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	key, role, err := s.roleLocked(roleName)
+	key, role, err := s.modifiableRoleLocked(roleName)
 	if err != nil {
 		return err
 	}
@@ -576,7 +614,7 @@ func (s *MemoryStorage) UpdateAssumeRolePolicy(_ context.Context, roleName, poli
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	_, role, err := s.roleLocked(roleName)
+	_, role, err := s.modifiableRoleLocked(roleName)
 	if err != nil {
 		return err
 	}
@@ -774,7 +812,7 @@ func (s *MemoryStorage) AttachRolePolicy(_ context.Context, roleName, policyArn 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	_, role, err := s.roleLocked(roleName)
+	_, role, err := s.modifiableRoleLocked(roleName)
 	if err != nil {
 		return err
 	}
@@ -787,7 +825,7 @@ func (s *MemoryStorage) DetachRolePolicy(_ context.Context, roleName, policyArn 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	_, role, err := s.roleLocked(roleName)
+	_, role, err := s.modifiableRoleLocked(roleName)
 	if err != nil {
 		return err
 	}
@@ -906,7 +944,7 @@ func (s *MemoryStorage) PutRolePolicy(_ context.Context, roleName, policyName, p
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	_, role, err := s.roleLocked(roleName)
+	_, role, err := s.modifiableRoleLocked(roleName)
 	if err != nil {
 		return err
 	}
@@ -952,7 +990,7 @@ func (s *MemoryStorage) DeleteRolePolicy(_ context.Context, roleName, policyName
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	_, role, err := s.roleLocked(roleName)
+	_, role, err := s.modifiableRoleLocked(roleName)
 	if err != nil {
 		return err
 	}

@@ -111,7 +111,7 @@ func (s *MemoryStorage) SetRolePermissionsBoundary(_ context.Context, roleName, 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	_, role, err := s.roleLocked(roleName)
+	_, role, err := s.modifiableRoleLocked(roleName)
 	if err != nil {
 		return err
 	}

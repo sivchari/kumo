@@ -189,6 +189,39 @@ func (s *Service) CreateRole(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// UpdateRoleDescription handles the UpdateRoleDescription action, which
+// answers with the role. An empty Description clears it.
+func (s *Service) UpdateRoleDescription(w http.ResponseWriter, r *http.Request) {
+	roleName, description := getFormValue(r, "RoleName"), getFormValue(r, "Description")
+
+	var presentErr *Error
+	if !hasFormValue(r, "Description") {
+		presentErr = missingParam("Description")
+	}
+
+	if !checkParams(w, validateNameMax("RoleName", roleName, maxRoleNameLength), presentErr, validateDescription(description)) {
+		return
+	}
+
+	if err := s.storage.UpdateRole(r.Context(), roleName, &description, nil); err != nil {
+		handleIAMError(w, err)
+
+		return
+	}
+
+	role, err := s.storage.GetRole(r.Context(), roleName)
+	if err != nil {
+		handleIAMError(w, err)
+
+		return
+	}
+
+	writeIAMXMLResponse(w, UpdateRoleDescriptionResponse{
+		UpdateRoleDescriptionResult: CreateRoleResult{Role: encodeRole(role)},
+		ResponseMetadata:            newMetadata(),
+	})
+}
+
 // UpdateRole handles the UpdateRole action. terraform aws_iam_role
 // and alchemy's Role both call this on every apply after GetRole;
 // without it those resources fail on second-and-later runs.
@@ -443,7 +476,7 @@ func (s *Service) GetPolicy(w http.ResponseWriter, r *http.Request) {
 // ListPolicies handles the ListPolicies action.
 func (s *Service) ListPolicies(w http.ResponseWriter, r *http.Request) {
 	pathPrefix := getFormValue(r, "PathPrefix")
-	onlyAttached := getFormValue(r, "OnlyAttached") == "true"
+	onlyAttached := getFormValue(r, "OnlyAttached") == formTrue
 
 	if !checkParams(w, validatePathPrefix(pathPrefix)) {
 		return
@@ -1328,9 +1361,9 @@ func handleIAMError(w http.ResponseWriter, err error) {
 		status := http.StatusBadRequest
 
 		switch iamErr.Code {
-		case errNoSuchEntity:
+		case errNoSuchEntity, errNotSupportedService:
 			status = http.StatusNotFound
-		case errDeleteConflict, errEntityAlreadyExists, errLimitExceeded:
+		case errDeleteConflict, errEntityAlreadyExists, errLimitExceeded, errDuplicateCertificate:
 			status = http.StatusConflict
 		}
 

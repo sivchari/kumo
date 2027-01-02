@@ -21,7 +21,7 @@ func TestService_ResponseEnvelope(t *testing.T) {
 	}{
 		{"CreateRoleResponse", []string{createRole, "RoleName=envelope", testTrust}},
 		{"ListInstanceProfilesForRoleResponse", []string{"Action=ListInstanceProfilesForRole", "RoleName=envelope"}},
-		{"ErrorResponse", []string{"Action=GetRole", "RoleName=missing"}},
+		{"ErrorResponse", []string{getRole, "RoleName=missing"}},
 	} {
 		root := tt.root
 		w := callQuery(t, svc, tt.request...)

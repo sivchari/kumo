@@ -113,7 +113,74 @@ func (s *Service) initActionHandlers() {
 		"RemoveRoleFromInstanceProfile": s.RemoveRoleFromInstanceProfile,
 	}
 
-	maps.Copy(s.actionHandlers, s.userAndTagActionHandlers())
+	s.addActionHandlers(s.userAndTagActionHandlers(), s.userCredentialActionHandlers(), s.accountActionHandlers())
+}
+
+// addActionHandlers adds groups of actions to the action handlers map.
+func (s *Service) addActionHandlers(groups ...map[string]http.HandlerFunc) {
+	for _, group := range groups {
+		maps.Copy(s.actionHandlers, group)
+	}
+}
+
+// userCredentialActionHandlers returns the actions on the SSH public keys,
+// signing certificates, service-specific credentials and MFA devices of users.
+func (s *Service) userCredentialActionHandlers() map[string]http.HandlerFunc {
+	return map[string]http.HandlerFunc{
+		// SSH public keys
+		"UploadSSHPublicKey": s.UploadSSHPublicKey,
+		"GetSSHPublicKey":    s.GetSSHPublicKey,
+		"ListSSHPublicKeys":  s.ListSSHPublicKeys,
+		"UpdateSSHPublicKey": s.UpdateSSHPublicKey,
+		"DeleteSSHPublicKey": s.DeleteSSHPublicKey,
+		// Signing certificates
+		"UploadSigningCertificate": s.UploadSigningCertificate,
+		"ListSigningCertificates":  s.ListSigningCertificates,
+		"UpdateSigningCertificate": s.UpdateSigningCertificate,
+		"DeleteSigningCertificate": s.DeleteSigningCertificate,
+		// Service-specific credentials
+		"CreateServiceSpecificCredential": s.CreateServiceSpecificCredential,
+		"ResetServiceSpecificCredential":  s.ResetServiceSpecificCredential,
+		"ListServiceSpecificCredentials":  s.ListServiceSpecificCredentials,
+		"UpdateServiceSpecificCredential": s.UpdateServiceSpecificCredential,
+		"DeleteServiceSpecificCredential": s.DeleteServiceSpecificCredential,
+		// MFA devices
+		"CreateVirtualMFADevice": s.CreateVirtualMFADevice,
+		"DeleteVirtualMFADevice": s.DeleteVirtualMFADevice,
+		"EnableMFADevice":        s.EnableMFADevice,
+		"DeactivateMFADevice":    s.DeactivateMFADevice,
+		"ListMFADevices":         s.ListMFADevices,
+		"ListVirtualMFADevices":  s.ListVirtualMFADevices,
+		"TagMFADevice":           s.TagMFADevice,
+		"UntagMFADevice":         s.UntagMFADevice,
+		"ListMFADeviceTags":      s.ListMFADeviceTags,
+	}
+}
+
+// accountActionHandlers returns the actions on the account itself, on
+// service-linked roles and on SAML providers.
+func (s *Service) accountActionHandlers() map[string]http.HandlerFunc {
+	return map[string]http.HandlerFunc{
+		"UpdateRoleDescription": s.UpdateRoleDescription,
+		// Account
+		"CreateAccountAlias": s.CreateAccountAlias,
+		"DeleteAccountAlias": s.DeleteAccountAlias,
+		"ListAccountAliases": s.ListAccountAliases,
+		"GetAccountSummary":  s.GetAccountSummary,
+		// Service-linked roles
+		"CreateServiceLinkedRole":            s.CreateServiceLinkedRole,
+		"DeleteServiceLinkedRole":            s.DeleteServiceLinkedRole,
+		"GetServiceLinkedRoleDeletionStatus": s.GetServiceLinkedRoleDeletionStatus,
+		// SAML providers
+		"CreateSAMLProvider":   s.CreateSAMLProvider,
+		"GetSAMLProvider":      s.GetSAMLProvider,
+		"UpdateSAMLProvider":   s.UpdateSAMLProvider,
+		"DeleteSAMLProvider":   s.DeleteSAMLProvider,
+		"ListSAMLProviders":    s.ListSAMLProviders,
+		"TagSAMLProvider":      s.TagSAMLProvider,
+		"UntagSAMLProvider":    s.UntagSAMLProvider,
+		"ListSAMLProviderTags": s.ListSAMLProviderTags,
+	}
 }
 
 // userAndTagActionHandlers returns the actions on users, their policies, login
