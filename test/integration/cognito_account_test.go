@@ -128,6 +128,70 @@ func TestCognito_ChangePassword(t *testing.T) {
 	cognitoTokens(t, client, clientID, "self", "Changed123!")
 }
 
+// TestCognito_ForgotPassword checks that a user with a verified address chooses
+// a new password with the code sent there, once, and that a user without one
+// cannot.
+func TestCognito_ForgotPassword(t *testing.T) {
+	t.Parallel()
+
+	client := newCognitoClient(t)
+	ctx := t.Context()
+	poolID := createCognitoPool(t, client, &cognitoidentityprovider.CreateUserPoolInput{
+		AutoVerifiedAttributes: []types.VerifiedAttributeType{types.VerifiedAttributeTypeEmail},
+	})
+	clientID := createCognitoClientID(t, client, poolID)
+
+	signUpConfirmed(t, client, clientID, "forgetful", "email", "forgetful@example.com")
+
+	forgot := func(username string) (*cognitoidentityprovider.ForgotPasswordOutput, error) {
+		return client.ForgotPassword(ctx, &cognitoidentityprovider.ForgotPasswordInput{
+			ClientId: aws.String(clientID), Username: aws.String(username),
+		})
+	}
+	reset := func(code, password string) error {
+		_, err := client.ConfirmForgotPassword(ctx, &cognitoidentityprovider.ConfirmForgotPasswordInput{
+			ClientId: aws.String(clientID), Username: aws.String("forgetful"),
+			ConfirmationCode: aws.String(code), Password: aws.String(password),
+		})
+
+		return err
+	}
+
+	assertAPIErrorCode(t, reset(cognitoCode, "Reset123!"), "ExpiredCodeException")
+
+	out, err := forgot("forgetful")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name(), out)
+
+	assertAPIErrorCode(t, reset("000000", "Reset123!"), "CodeMismatchException")
+	assertAPIErrorCode(t, reset(cognitoCode, "weak"), "InvalidPasswordException")
+
+	if err := reset(cognitoCode, "Reset123!"); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = signInCognitoUser(ctx, client, clientID, "forgetful", cognitoPassword)
+	assertAPIErrorCode(t, err, "NotAuthorizedException")
+	cognitoTokens(t, client, clientID, "forgetful", "Reset123!")
+	assertAPIErrorCode(t, reset(cognitoCode, "Again123!"), "ExpiredCodeException")
+
+	// An address that nobody has shown to be theirs gets no code.
+	createCognitoUser(t, client, poolID, "unverified", "email", "unverified@example.com")
+	confirmCognitoUser(t, client, poolID, "unverified")
+
+	_, err = forgot("unverified")
+	assertAPIErrorCode(t, err, "InvalidParameterException")
+
+	// A temporary password is replaced by signing in with it.
+	createCognitoUser(t, client, poolID, "invited", "email", "invited@example.com", "email_verified", "true")
+
+	_, err = forgot("invited")
+	assertAPIErrorCode(t, err, "NotAuthorizedException")
+}
+
 // TestCognito_UpdateUserPoolClient checks that an update keeps the ID, secret
 // and name of a client and resets the settings that it leaves out.
 func TestCognito_UpdateUserPoolClient(t *testing.T) {
