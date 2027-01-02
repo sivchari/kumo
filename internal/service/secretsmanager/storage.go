@@ -467,7 +467,6 @@ func (m *MemoryStorage) DeleteSecret(_ context.Context, secretID string, recover
 	deletionDate := now.AddDate(0, 0, int(recoveryWindow))
 	secret.DeletedDate = &now
 	secret.ScheduledDeletionDate = &deletionDate
-	secret.RecoveryWindowInDays = recoveryWindow
 
 	m.saveLocked()
 
@@ -500,7 +499,6 @@ func (m *MemoryStorage) RestoreSecret(_ context.Context, secretID string) (*Secr
 	if secret.DeletedDate != nil {
 		secret.DeletedDate = nil
 		secret.ScheduledDeletionDate = nil
-		secret.RecoveryWindowInDays = 0
 		secret.LastChangedDate = m.now()
 
 		m.saveLocked()
