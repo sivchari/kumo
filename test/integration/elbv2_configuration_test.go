@@ -695,6 +695,96 @@ func TestELBv2_MappingsAndVersions(t *testing.T) {
 	golden.New(t, golden.WithIgnoreOrder(false)).Assert(t.Name(), got)
 }
 
+// A target group gets the health check and attributes of its kind.
+func TestELBv2_TargetGroupDefaults(t *testing.T) {
+	client := newELBv2Client(t)
+	ctx := t.Context()
+	group := func(name string, protocol types.ProtocolEnum, targetType types.TargetTypeEnum) *elasticloadbalancingv2.CreateTargetGroupInput {
+		input := &elasticloadbalancingv2.CreateTargetGroupInput{
+			Name: aws.String("kind-" + name), Protocol: protocol, TargetType: targetType,
+		}
+		if targetType != types.TargetTypeEnumLambda {
+			input.VpcId, input.Port = aws.String("vpc-12345678"), aws.Int32(80)
+		}
+
+		return input
+	}
+	got := map[string]any{}
+
+	for name, input := range map[string]*elasticloadbalancingv2.CreateTargetGroupInput{
+		"https":  group("https", types.ProtocolEnumHttps, types.TargetTypeEnumInstance),
+		"tcp":    group("tcp", types.ProtocolEnumTcp, types.TargetTypeEnumInstance),
+		"tcp-ip": group("tcp-ip", types.ProtocolEnumTcp, types.TargetTypeEnumIp),
+		"udp":    group("udp", types.ProtocolEnumUdp, types.TargetTypeEnumInstance),
+		"geneve": group("geneve", types.ProtocolEnumGeneve, types.TargetTypeEnumInstance),
+		"lambda": group("lambda", "", types.TargetTypeEnumLambda),
+		"http2":  group("http2", types.ProtocolEnumHttp, types.TargetTypeEnumInstance),
+	} {
+		if name == "http2" {
+			input.ProtocolVersion = aws.String("HTTP2")
+		}
+
+		arn := createELBv2TargetGroup(t, client, input)
+
+		groups, err := client.DescribeTargetGroups(ctx, &elasticloadbalancingv2.DescribeTargetGroupsInput{
+			TargetGroupArns: []string{aws.ToString(arn)},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		attributes, err := client.DescribeTargetGroupAttributes(ctx, &elasticloadbalancingv2.DescribeTargetGroupAttributesInput{
+			TargetGroupArn: arn,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		described := groups.TargetGroups[0]
+		got[name] = elbv2Reported(t, map[string]any{
+			"healthCheck": []any{
+				described.HealthCheckProtocol, described.HealthCheckPort, described.HealthCheckPath,
+				described.HealthCheckIntervalSeconds, described.HealthCheckTimeoutSeconds,
+				described.HealthyThresholdCount, described.UnhealthyThresholdCount, described.Matcher,
+			},
+			"attributes": attributes.Attributes,
+		})
+	}
+
+	golden.New(t).Assert(t.Name(), got)
+}
+
+// A load balancer gets the attributes of its type and scheme, and setting one
+// leaves the others at their defaults.
+func TestELBv2_LoadBalancerDefaults(t *testing.T) {
+	client := newELBv2Client(t)
+	ctx := t.Context()
+	got := map[string]any{}
+
+	for name, input := range map[string]*elasticloadbalancingv2.CreateLoadBalancerInput{
+		"application": {Type: types.LoadBalancerTypeEnumApplication},
+		"network":     {Type: types.LoadBalancerTypeEnumNetwork, Scheme: types.LoadBalancerSchemeEnumInternal},
+		"gateway":     {Type: types.LoadBalancerTypeEnumGateway},
+	} {
+		input.Name, input.Subnets = aws.String("defaults-"+name), []string{"subnet-one", "subnet-two"}
+		arn := createELBv2LoadBalancer(t, client, input)
+
+		modified, err := client.ModifyLoadBalancerAttributes(ctx, &elasticloadbalancingv2.ModifyLoadBalancerAttributesInput{
+			LoadBalancerArn: arn,
+			Attributes: []types.LoadBalancerAttribute{
+				{Key: aws.String("load_balancing.cross_zone.enabled"), Value: aws.String("true")},
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		got[name] = elbv2Reported(t, modified.Attributes)
+	}
+
+	golden.New(t).Assert(t.Name(), got)
+}
+
 // String members that look like numbers or booleans stay strings.
 func TestELBv2_StringsThatLookLikeNumbers(t *testing.T) {
 	client := newELBv2Client(t)
