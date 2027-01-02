@@ -550,12 +550,12 @@ func (m *MemoryStorage) UpdateSecret(_ context.Context, req *UpdateSecretRequest
 	// Restored when the new value is refused.
 	description, kmsKeyID := secret.Description, secret.KmsKeyID
 
-	if req.Description != "" {
-		secret.Description = req.Description
+	if req.Description != nil {
+		secret.Description = *req.Description
 	}
 
-	if req.KmsKeyID != "" {
-		secret.KmsKeyID = req.KmsKeyID
+	if req.KmsKeyID != nil {
+		secret.KmsKeyID = *req.KmsKeyID
 	}
 
 	var version *SecretVersion
@@ -571,11 +571,27 @@ func (m *MemoryStorage) UpdateSecret(_ context.Context, req *UpdateSecretRequest
 		version = created.clone()
 	}
 
+	if req.KmsKeyID != nil {
+		secret.rekeyVersions()
+	}
+
 	secret.LastChangedDate = m.now()
 
 	m.saveLocked()
 
 	return secret.clone(), version, nil
+}
+
+// rekeyVersions encrypts under the secret's key the versions AWS encrypts again
+// when the key changes: those labelled AWSCURRENT, AWSPENDING or AWSPREVIOUS.
+func (s *Secret) rekeyVersions() {
+	rekeyed := []string{stageCurrent, stagePending, stagePrevious}
+
+	for _, v := range s.VersionIDs {
+		if slices.ContainsFunc(v.VersionStages, func(stage string) bool { return slices.Contains(rekeyed, stage) }) {
+			v.KmsKeyID = s.KmsKeyID
+		}
+	}
 }
 
 // expired reports whether the secret's recovery window has elapsed, at which

@@ -388,7 +388,17 @@ func (s *Service) UpdateSecret(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := validateSettings(req.Description, req.KmsKeyID, req.SecretString, req.SecretBinary); err != nil {
+	// The limits apply to what is given; nothing given is within them.
+	description, kmsKeyID := "", ""
+	if req.Description != nil {
+		description = *req.Description
+	}
+
+	if req.KmsKeyID != nil {
+		kmsKeyID = *req.KmsKeyID
+	}
+
+	if err := validateSettings(description, kmsKeyID, req.SecretString, req.SecretBinary); err != nil {
 		writeStorageError(w, err)
 
 		return
