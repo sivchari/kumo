@@ -135,6 +135,7 @@ func errorLines(failures []failedRecord, at time.Time) []byte {
 			ErrorMessage:           failure.message,
 			AttemptEndingTimestamp: at.UnixMilli(),
 			RawData:                failure.record.Data,
+			LambdaARN:              failure.lambdaARN,
 		})
 	}
 

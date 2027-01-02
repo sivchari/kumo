@@ -11,6 +11,7 @@ import (
 // deliveryPlan is what the delivery of a stream's records needs of its settings.
 type deliveryPlan struct {
 	stream  string
+	arn     string
 	version string
 	// bucket is the S3 destination.
 	bucket s3Location
@@ -46,6 +47,7 @@ func planOf(stream *DeliveryStream) (*deliveryPlan, bool) {
 
 	plan := &deliveryPlan{
 		stream:  stream.DeliveryStreamName,
+		arn:     stream.DeliveryStreamARN,
 		version: stream.VersionID,
 		zone:    time.UTC,
 	}

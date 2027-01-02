@@ -25,7 +25,8 @@ type Objects interface {
 
 // Targets reaches what delivery streams deliver to.
 type Targets struct {
-	Objects Objects
+	Objects   Objects
+	Functions Functions
 }
 
 // Run delivers the records of every stream as they become due, until ctx ends.
@@ -167,14 +168,8 @@ func dueBuffer(records []StoredRecord, window bufferWindow, now time.Time) (time
 // together now: those that fill its size, or all of them once the oldest has
 // waited its interval.
 func takeDue(records []StoredRecord, window bufferWindow, now time.Time) []StoredRecord {
-	size := 0
-
-	for i, record := range records {
-		size += len(record.Data)
-
-		if size >= window.bytes {
-			return records[:i+1]
-		}
+	if count := filling(records, window.bytes); count > 0 {
+		return records[:count]
 	}
 
 	if len(records) == 0 || now.Before(records[0].Received.Add(window.interval)) {
@@ -182,6 +177,22 @@ func takeDue(records []StoredRecord, window bufferWindow, now time.Time) []Store
 	}
 
 	return records
+}
+
+// filling returns how many records at the head of records it takes to reach
+// size, and zero if all of them do not.
+func filling(records []StoredRecord, size int) int {
+	total := 0
+
+	for i, record := range records {
+		total += len(record.Data)
+
+		if total >= size {
+			return i + 1
+		}
+	}
+
+	return 0
 }
 
 // work does what is due for one stream.
@@ -203,7 +214,7 @@ func (s *MemoryStorage) work(ctx context.Context, to Targets, name string, data 
 	s.mu.Unlock()
 
 	if ok {
-		s.deliverRecords(plan, name, data)
+		s.deliverRecords(ctx, to, plan, name, data)
 		s.deliverBackup(plan, name, data)
 	}
 
@@ -232,7 +243,7 @@ func (s *MemoryStorage) expireLocked(name string, data *StreamData) {
 
 // deliverRecords makes the writes of the records that are due for the
 // destination. The records stay buffered until their writes are stored.
-func (s *MemoryStorage) deliverRecords(plan *deliveryPlan, name string, data *StreamData) {
+func (s *MemoryStorage) deliverRecords(ctx context.Context, to Targets, plan *deliveryPlan, name string, data *StreamData) {
 	s.mu.RLock()
 	batch := slices.Clone(takeDue(data.Records, plan.bucket.window, time.Now()))
 	s.mu.RUnlock()
@@ -241,7 +252,11 @@ func (s *MemoryStorage) deliverRecords(plan *deliveryPlan, name string, data *St
 		return
 	}
 
-	writes := process(plan, batch)
+	writes, err := process(ctx, to, plan, batch)
+	if err != nil {
+		// The records are delivered when kumo next runs.
+		return
+	}
 
 	s.mu.Lock()
 	defer s.mu.Unlock()

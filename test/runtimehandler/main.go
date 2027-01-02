@@ -13,6 +13,17 @@ import (
 )
 
 func handler(ctx context.Context, event map[string]any) (map[string]any, error) {
+	// A delivery stream that transforms records gets them back as they are.
+	if records, ok := event["records"].([]any); ok && event["deliveryStreamArn"] != nil {
+		for _, record := range records {
+			if fields, ok := record.(map[string]any); ok {
+				fields["result"] = "Ok"
+			}
+		}
+
+		return map[string]any{"records": records}, nil
+	}
+
 	resp := map[string]any{
 		"handled": true,
 		"echo":    event,
