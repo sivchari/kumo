@@ -57,6 +57,7 @@ func (s *Service) getActionHandlers() map[string]handlerFunc {
 		"ForgotPassword":        s.ForgotPassword,
 		"ConfirmForgotPassword": s.ConfirmForgotPassword,
 		"GlobalSignOut":         s.GlobalSignOut,
+		"RevokeToken":           s.RevokeToken,
 		// Operations of an administrator on a user.
 		"AdminUserGlobalSignOut": s.AdminUserGlobalSignOut,
 		// Attribute operations.

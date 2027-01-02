@@ -3,9 +3,16 @@ package cognito
 import (
 	"context"
 	"net/http"
+	"strings"
 )
 
-const msgRevokedAccessToken = "Access Token has been revoked"
+const (
+	msgRevokedAccessToken = "Access Token has been revoked"
+
+	errUnauthorized         = "UnauthorizedException"
+	errUnsupportedOperation = "UnsupportedOperationException"
+	errUnsupportedTokenType = "UnsupportedTokenTypeException"
+)
 
 // GlobalSignOut handles the GlobalSignOut API, with which users end all their
 // sessions.
@@ -26,6 +33,58 @@ func (s *Service) AdminUserGlobalSignOut(w http.ResponseWriter, r *http.Request)
 	}
 
 	writeEmpty(w, s.storage.AdminUserGlobalSignOut(r.Context(), req.UserPoolID, req.Username))
+}
+
+// RevokeToken handles the RevokeToken API, which ends the session of a refresh
+// token.
+func (s *Service) RevokeToken(w http.ResponseWriter, r *http.Request) {
+	var req RevokeTokenRequest
+	if !decodeCognitoRequest(w, r, &req) {
+		return
+	}
+
+	writeEmpty(w, s.storage.RevokeToken(r.Context(), req.ClientID, req.ClientSecret, req.Token))
+}
+
+// RevokeToken revokes a refresh token of the client, and with it the access
+// tokens of the same sign-in. A token that stands for nothing is left as it is.
+func (s *MemoryStorage) RevokeToken(_ context.Context, clientID, clientSecret, token string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	client, ok := s.UserPoolClients[clientID]
+	if !ok {
+		return unknownClient(clientID)
+	}
+
+	if client.ClientSecret != clientSecret {
+		return &ServiceError{Code: errUnauthorized, Message: "Invalid client secret"}
+	}
+
+	if !client.revokesTokens() {
+		return &ServiceError{Code: errUnsupportedOperation, Message: "Token revocation is not enabled for this client"}
+	}
+
+	// A signed token is an access or ID token, and not one to revoke.
+	if strings.Count(token, ".") > 0 {
+		return &ServiceError{Code: errUnsupportedTokenType, Message: "Only refresh tokens can be revoked"}
+	}
+
+	grant, ok := s.RefreshTokens[token]
+	if !ok {
+		return nil
+	}
+
+	if grant.ClientID != clientID {
+		return &ServiceError{Code: errUnauthorized, Message: "The token was not issued to this client"}
+	}
+
+	grant.Revoked = true
+	s.RefreshTokens[token] = grant
+
+	s.saveLocked()
+
+	return nil
 }
 
 // GlobalSignOut revokes every token of the user of accessToken.
