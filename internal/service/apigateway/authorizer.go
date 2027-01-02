@@ -20,8 +20,7 @@ const (
 	// authTypeCustom marks a method whose authorization is delegated to a
 	// Lambda authorizer.
 	authTypeCustom = "CUSTOM"
-	// authorizerTypeRequest is the only authorizer type the execute-api data
-	// plane evaluates; TOKEN and COGNITO_USER_POOLS are stored but not run.
+	// The authorizer types of a REST API.
 	authorizerTypeRequest = "REQUEST"
 	authorizerTypeToken   = "TOKEN"
 	authorizerTypeCognito = "COGNITO_USER_POOLS"
@@ -31,15 +30,6 @@ const (
 	identityPrefixQueryString = "method.request.querystring."
 	identityPrefixStageVar    = "stageVariables."
 	identityPrefixContext     = "context."
-
-	// executeAPIRegion is kumo's conventional region, matching the Lambda
-	// service default. It appears in the methodArn that the authorizer's
-	// returned policy is matched against.
-	executeAPIRegion = "us-east-1"
-
-	// unauthorizedErrorMessage is the error a Lambda authorizer raises to ask
-	// for a 401 instead of a 403.
-	unauthorizedErrorMessage = "Unauthorized"
 )
 
 // authorizeMethod applies the method's authorization type. It returns 0 to let
@@ -88,7 +78,7 @@ func (s *Service) authorize(r *http.Request, apiID, stage string, resolved *reso
 		return http.StatusInternalServerError
 	}
 
-	methodArn := buildMethodArn(apiID, stage, r.Method, resolved.resource.Path)
+	methodArn := execapi.MethodARN(apiID, stage, r.Method, resolved.resource.Path)
 
 	event, identity, status := authorizerInput(r, authorizer, apiID, stage, resolved, methodArn)
 	if status != 0 {
@@ -224,58 +214,10 @@ func validIdentity(expression, value string) bool {
 func (s *Service) authorizerPayload(
 	r *http.Request, authorizer *Authorizer, fn string, identity []string, event any,
 ) ([]byte, int) {
-	ttl := authorizer.cacheTTL()
-
-	var key string
-	if ttl > 0 {
-		key = authorizerCacheKey(authorizer, identity)
-
-		if cached, ok := s.authorizerResults.get(key); ok {
-			return cached, 0
-		}
-	}
-
-	body, err := json.Marshal(event)
-	if err != nil {
-		slog.Error("execute-api: marshal authorizer event failed", "error", err)
-
-		return nil, http.StatusInternalServerError
-	}
-
-	result, err := execapi.InvokeFunctionSync(r.Context(), s.baseURLOrDefault(), fn, body, execapi.WithTraceOf(r))
-	if err != nil {
-		slog.Error("execute-api: authorizer invoke failed", "function", fn, "error", err)
-
-		return nil, http.StatusInternalServerError
-	}
-
-	if result.FunctionError != "" {
-		return nil, authorizerFunctionErrorStatus(result.Payload)
-	}
-
-	if ttl > 0 {
-		s.authorizerResults.put(key, result.Payload, ttl)
-	}
-
-	return result.Payload, 0
-}
-
-// authorizerFunctionErrorStatus maps a failed authorizer invocation to a status.
-// A function that raises the literal "Unauthorized" error asks for a 401;
-// any other failure is an authorizer failure and surfaces as 500.
-func authorizerFunctionErrorStatus(payload []byte) int {
-	var envelope struct {
-		ErrorMessage string `json:"errorMessage"`
-	}
-
-	if err := json.Unmarshal(payload, &envelope); err == nil &&
-		strings.TrimSpace(envelope.ErrorMessage) == unauthorizedErrorMessage {
-		return http.StatusUnauthorized
-	}
-
-	slog.Warn("execute-api: authorizer function failed", "payload", string(payload))
-
-	return http.StatusInternalServerError
+	return s.authorizers.Invoke(r, &execapi.AuthorizerCall{
+		BaseURL: s.baseURLOrDefault(), Function: fn, Event: event,
+		CacheKey: authorizerCacheKey(authorizer, identity), TTL: authorizer.cacheTTL(),
+	})
 }
 
 // authorizerCacheKey derives the cache key from the authorizer and its identity
@@ -371,14 +313,6 @@ func requestContextValue(reqCtx *AuthorizerRequestCtx, key string) (string, bool
 	default:
 		return "", false
 	}
-}
-
-// buildMethodArn assembles the execute-api ARN identifying the invoked method.
-// It is both sent to the authorizer (as methodArn) and matched against the
-// Resource of the policy the authorizer returns.
-func buildMethodArn(apiID, stage, httpMethod, resourcePath string) string {
-	return fmt.Sprintf("arn:aws:execute-api:%s:%s:%s/%s/%s%s",
-		executeAPIRegion, service.AccountID(), apiID, stage, httpMethod, resourcePath)
 }
 
 // buildAuthorizerEvent builds the REQUEST-type authorizer input event.

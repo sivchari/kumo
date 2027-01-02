@@ -7,6 +7,7 @@ import (
 	"os"
 
 	"github.com/sivchari/kumo/internal/service"
+	"github.com/sivchari/kumo/internal/service/execapi"
 )
 
 const (
@@ -34,6 +35,9 @@ func init() {
 type Service struct {
 	storage Storage
 	baseURL string
+	// authorizers invokes Lambda authorizers, caching their responses for
+	// their authorizerResultTtlInSeconds.
+	authorizers execapi.Authorizers
 }
 
 // New creates a new API Gateway v2 service.
