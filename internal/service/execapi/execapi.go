@@ -58,6 +58,8 @@ type Target struct {
 	// Mapping is set for a REST integration that is not a proxy, whose backend
 	// receives only what is mapped to it.
 	Mapping *Mapping
+	// HTTPMappings are the parameter mappings of an HTTP API integration.
+	HTTPMappings *HTTPMappings
 }
 
 // Request carries the metadata needed to build the Lambda event.
@@ -82,6 +84,19 @@ type Request struct {
 // Dispatch resolves the integration target and writes the HTTP response. It is
 // the single entry point shared by the v1 and v2 execute-api handlers.
 func Dispatch(w http.ResponseWriter, r *http.Request, target *Target, req *Request) {
+	if mappings := target.HTTPMappings; mappings != nil && len(mappings.Response) > 0 {
+		buffered := &bufferedResponse{header: http.Header{}}
+		dispatch(buffered, r, target, req)
+		mappings.writeResponse(w, buffered, r, req)
+
+		return
+	}
+
+	dispatch(w, r, target, req)
+}
+
+// dispatch is Dispatch without the response mappings of an HTTP API.
+func dispatch(w http.ResponseWriter, r *http.Request, target *Target, req *Request) {
 	// A copy, so that the caller's target keeps its stage variables.
 	t := *target
 	t.URI = substituteStageVariables(t.URI, req.StageVariables)
@@ -102,6 +117,10 @@ func Dispatch(w http.ResponseWriter, r *http.Request, target *Target, req *Reque
 		invokeLambda(w, r, &t, req)
 	case TypeHTTPProxy:
 		out, uri, err := backendRequest(&t, r, req)
+		if err == nil && t.HTTPMappings != nil && uri != "" {
+			uri, err = t.HTTPMappings.mapRequest(out, uri, r, req)
+		}
+
 		if err != nil {
 			slog.Warn("execute-api: invalid integration URI", "error", err, "apiId", req.APIID)
 			writeError(w, http.StatusInternalServerError)

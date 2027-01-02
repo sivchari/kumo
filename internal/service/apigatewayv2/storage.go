@@ -678,6 +678,10 @@ func (s *MemoryStorage) CreateIntegration(_ context.Context, apiID string, req *
 		TLSConfig:                   req.TLSConfig,
 	}
 
+	if err := data.checkParameterMappings(integration, req); err != nil {
+		return nil, err
+	}
+
 	data.Integrations[id] = integration
 
 	s.saveLocked()
@@ -734,6 +738,10 @@ func (s *MemoryStorage) UpdateIntegration(_ context.Context, apiID, integrationI
 	integration, exists := data.Integrations[integrationID]
 	if !exists {
 		return nil, &ServiceError{Code: errNotFound, Message: msgInvalidIntegrationID}
+	}
+
+	if err := data.checkParameterMappings(integration, req); err != nil {
+		return nil, err
 	}
 
 	mergeStr(&integration.IntegrationType, req.IntegrationType)

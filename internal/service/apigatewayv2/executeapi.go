@@ -174,12 +174,24 @@ func targetFor(integration *Integration) *execapi.Target {
 		payloadFormat = defaultPayloadFormatVersion
 	}
 
-	return &execapi.Target{
+	target := &execapi.Target{
 		Type:                 integration.IntegrationType,
 		URI:                  integration.IntegrationURI,
 		PayloadFormatVersion: payloadFormat,
 		Method:               integration.IntegrationMethod,
 	}
+
+	// The parameters of a service integration, which has a subtype, are no
+	// mappings.
+	if integration.IntegrationSubtype == "" &&
+		(len(integration.RequestParameters) > 0 || len(integration.ResponseParameters) > 0) {
+		target.HTTPMappings = &execapi.HTTPMappings{
+			Request:  integration.RequestParameters,
+			Response: integration.ResponseParameters,
+		}
+	}
+
+	return target
 }
 
 // resolveStage determines the stage, the resolved stage object, and the

@@ -1,10 +1,14 @@
 package apigatewayv2
 
 import (
+	"cmp"
+	"errors"
 	"maps"
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/sivchari/kumo/internal/service/execapi"
 )
 
 // The protocols of an API.
@@ -15,6 +19,9 @@ const (
 
 // The route keys of an HTTP API: a method and a path, or $default.
 var httpRouteKeyPattern = regexp.MustCompile(`^(\$default|(ANY|DELETE|GET|HEAD|OPTIONS|PATCH|POST|PUT) /\S*)$`)
+
+// The status codes response parameters are given by.
+var responseStatusPattern = regexp.MustCompile(`^[2-5]\d{2}$`)
 
 // integrationTargetPrefix precedes the integration id in the target of a route.
 const integrationTargetPrefix = "integrations/"
@@ -131,6 +138,40 @@ func (d *APIData) checkDeploymentUnused(deploymentID string) error {
 		if stage.DeploymentID == deploymentID {
 			return badRequest("Active stages pointing to this deployment must be moved or deleted")
 		}
+	}
+
+	return nil
+}
+
+// checkParameterMappings refuses the parameter mappings an HTTP API does not
+// take. integration is the one req creates or changes.
+func (d *APIData) checkParameterMappings(integration *Integration, req *CreateIntegrationRequest) error {
+	// The parameters of a service integration, which has a subtype, are no
+	// mappings.
+	if d.API == nil || d.API.ProtocolType != protocolHTTP || integration.IntegrationSubtype != "" {
+		return nil
+	}
+
+	var errs []error
+
+	if cmp.Or(req.IntegrationType, integration.IntegrationType) == execapi.TypeHTTPProxy {
+		for _, key := range slices.Sorted(maps.Keys(req.RequestParameters)) {
+			errs = append(errs, execapi.CheckRequestMapping(key))
+		}
+	}
+
+	for _, status := range slices.Sorted(maps.Keys(req.ResponseParameters)) {
+		if !responseStatusPattern.MatchString(status) {
+			return badRequest("Invalid status code in the response parameters: " + status)
+		}
+
+		for _, key := range slices.Sorted(maps.Keys(req.ResponseParameters[status])) {
+			errs = append(errs, execapi.CheckResponseMapping(key))
+		}
+	}
+
+	if err := errors.Join(errs...); err != nil {
+		return badRequest(err.Error())
 	}
 
 	return nil

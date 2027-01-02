@@ -144,15 +144,20 @@ func bodyValues(body []byte, path string) []string {
 	return present(jsonText(value))
 }
 
-// mapsBody reports whether a request parameter of t comes from the body.
+// mapsBody reports whether a request parameter of t, or a parameter mapping of
+// an HTTP API, comes from the body.
 func mapsBody(t *Target) bool {
-	for _, source := range t.RequestParameters {
-		if strings.HasPrefix(source, "method.request.body") {
-			return true
+	sources := slices.Collect(maps.Values(t.RequestParameters))
+
+	if t.HTTPMappings != nil {
+		sources = append(sources, slices.Collect(maps.Values(t.HTTPMappings.Request))...)
+
+		for _, parameters := range t.HTTPMappings.Response {
+			sources = append(sources, slices.Collect(maps.Values(parameters))...)
 		}
 	}
 
-	return false
+	return slices.ContainsFunc(sources, func(source string) bool { return strings.Contains(source, "request.body") })
 }
 
 // contextVariable returns the $context variable called name, or "" for one kumo
