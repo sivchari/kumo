@@ -44,18 +44,6 @@ func putTestEvents(t *testing.T, storage *MemoryStorage, timestamps ...int64) {
 	}
 }
 
-// describeTestStream returns what DescribeLogStreams says about testLogStream.
-func describeTestStream(t *testing.T, storage *MemoryStorage) LogStreamResponse {
-	t.Helper()
-
-	resp, err := storage.DescribeLogStreams(t.Context(), &DescribeLogStreamsRequest{LogGroupName: testLogGroup})
-	if err != nil || len(resp.LogStreams) != 1 {
-		t.Fatalf("failed to describe the log stream: %v", err)
-	}
-
-	return resp.LogStreams[0]
-}
-
 func TestLogEvents_IngestionTime(t *testing.T) {
 	t.Parallel()
 
@@ -79,78 +67,38 @@ func TestLogEvents_IngestionTime(t *testing.T) {
 	})
 }
 
-func TestMemoryStorage_IngestionTimeOfOlderSnapshot(t *testing.T) {
+func TestMemoryStorage_OlderSnapshot(t *testing.T) {
 	t.Parallel()
 
-	const snapshot = `{"logGroups":{"g":{"group":{},"streams":{"s":{"stream":{"LastIngestionTime":7},"events":[{"Timestamp":1,"Message":"a"}]}}}}}`
+	// The older kumo recorded no ingestionTime for an event, and the times of
+	// the events put first and last for a stream.
+	const snapshot = `{"logGroups":{"g":{"group":{},"streams":{"s":{` +
+		`"stream":{"FirstEventTimestamp":5,"LastEventTimestamp":1,"LastIngestionTime":7},` +
+		`"events":[{"Timestamp":5},{"Timestamp":9},{"Timestamp":1}]}}}}}`
 
 	storage := NewMemoryStorage("")
 	if err := storage.UnmarshalJSON([]byte(snapshot)); err != nil {
 		t.Fatalf("UnmarshalJSON() = %v", err)
 	}
 
+	streams, err := storage.DescribeLogStreams(t.Context(), &DescribeLogStreamsRequest{LogGroupName: testLogGroup})
+	if err != nil || len(streams.LogStreams) != 1 {
+		t.Fatalf("failed to describe the log stream: %v", err)
+	}
+
+	stream := streams.LogStreams[0]
+	if stream.FirstEventTimestamp == nil || *stream.FirstEventTimestamp != 1 ||
+		stream.LastEventTimestamp == nil || *stream.LastEventTimestamp != 9 {
+		t.Errorf("event times = %v and %v, want 1 and 9", stream.FirstEventTimestamp, stream.LastEventTimestamp)
+	}
+
 	got, err := storage.GetLogEvents(t.Context(), &GetLogEventsRequest{LogGroupName: testLogGroup, LogStreamName: testLogStream})
-	if err != nil || len(got.Events) != 1 || got.Events[0].IngestionTime != 7 {
-		t.Fatalf("GetLogEvents() = %+v, %v, want one event ingested at 7", got, err)
+	if err != nil || len(got.Events) != 3 || got.Events[0].IngestionTime != 7 {
+		t.Fatalf("GetLogEvents() = %+v, %v, want three events ingested at 7", got, err)
 	}
 }
 
-func TestDescribeLogGroups_ARNs(t *testing.T) {
-	t.Parallel()
-
-	storage := newStorageWithStream(t)
-
-	resp, err := storage.DescribeLogGroups(t.Context(), &DescribeLogGroupsRequest{})
-	if err != nil || len(resp.LogGroups) != 1 {
-		t.Fatalf("DescribeLogGroups() = %+v, %v, want one group", resp, err)
-	}
-
-	arn := storage.buildLogGroupARN(testLogGroup)
-	if got := resp.LogGroups[0]; got.LogGroupARN != arn+":*" || got.LogGroupArn != arn {
-		t.Errorf("arn = %q, logGroupArn = %q, want %q and %q", got.LogGroupARN, got.LogGroupArn, arn+":*", arn)
-	}
-}
-
-func TestDescribeLogGroups_Identifiers(t *testing.T) {
-	t.Parallel()
-
-	storage := newStorageWithStream(t)
-	if err := storage.CreateLogGroup(t.Context(), &CreateLogGroupRequest{LogGroupName: "other"}); err != nil {
-		t.Fatalf("failed to create log group: %v", err)
-	}
-
-	describe := func(req *DescribeLogGroupsRequest) ([]string, error) {
-		resp, err := storage.DescribeLogGroups(t.Context(), req)
-		if err != nil {
-			return nil, err
-		}
-
-		var names []string
-		for _, group := range resp.LogGroups {
-			names = append(names, group.LogGroupName)
-		}
-
-		return names, nil
-	}
-
-	identifiers := []string{storage.buildLogGroupARN(testLogGroup), "unknown"}
-
-	got, err := describe(&DescribeLogGroupsRequest{LogGroupIdentifiers: identifiers})
-	if want := []string{testLogGroup}; err != nil || !slices.Equal(got, want) {
-		t.Errorf("DescribeLogGroups() = %v, %v, want %v", got, err, want)
-	}
-
-	for name, req := range map[string]*DescribeLogGroupsRequest{
-		"empty list":  {LogGroupIdentifiers: []string{}},
-		"too many":    {LogGroupIdentifiers: make([]string, maxGroupIdentifiers+1)},
-		"with prefix": {LogGroupIdentifiers: identifiers, LogGroupNamePrefix: testLogGroup},
-	} {
-		if _, err := describe(req); err == nil {
-			t.Errorf("DescribeLogGroups() with %s = nil error, want one", name)
-		}
-	}
-}
-
+// The test module's SDK has no FilterLogEvents startFromHead to ask for this.
 func TestFilterLogEvents_NewestFirst(t *testing.T) {
 	t.Parallel()
 
@@ -218,25 +166,6 @@ func TestFilterDirection_StartTime(t *testing.T) {
 	}
 }
 
-func TestMemoryStorage_EventTimesOfOlderSnapshot(t *testing.T) {
-	t.Parallel()
-
-	// The older kumo recorded the times of the events put first and last.
-	const snapshot = `{"logGroups":{"g":{"group":{},"streams":{"s":{"stream":{"FirstEventTimestamp":5,"LastEventTimestamp":1},` +
-		`"events":[{"Timestamp":5},{"Timestamp":9},{"Timestamp":1}]}}}}}`
-
-	storage := NewMemoryStorage("")
-	if err := storage.UnmarshalJSON([]byte(snapshot)); err != nil {
-		t.Fatalf("UnmarshalJSON() = %v", err)
-	}
-
-	stream := describeTestStream(t, storage)
-	if stream.FirstEventTimestamp == nil || *stream.FirstEventTimestamp != 1 ||
-		stream.LastEventTimestamp == nil || *stream.LastEventTimestamp != 9 {
-		t.Errorf("event times = %v and %v, want 1 and 9", stream.FirstEventTimestamp, stream.LastEventTimestamp)
-	}
-}
-
 // A slow pattern must not hold up PutLogEvents.
 func TestFilterLogEvents_MatchesWithoutLock(t *testing.T) {
 	t.Parallel()
@@ -260,29 +189,5 @@ func TestFilterLogEvents_MatchesWithoutLock(t *testing.T) {
 
 	if _, err := storage.FilterLogEvents(t.Context(), &FilterLogEventsRequest{LogGroupName: testLogGroup}); err != nil {
 		t.Fatalf("FilterLogEvents() failed: %v", err)
-	}
-}
-
-func TestPutLogEvents_EventTimesAcrossBatches(t *testing.T) {
-	t.Parallel()
-
-	storage := newStorageWithStream(t)
-	now := time.Now().UnixMilli()
-
-	putTestEvents(t, storage, now-3000, now-1000)
-	putTestEvents(t, storage, now-5000, now-2000)
-
-	stream := describeTestStream(t, storage)
-	if stream.FirstEventTimestamp == nil || *stream.FirstEventTimestamp != now-5000 {
-		t.Errorf("FirstEventTimestamp = %v, want %d", stream.FirstEventTimestamp, now-5000)
-	}
-
-	if stream.LastEventTimestamp == nil || *stream.LastEventTimestamp != now-1000 {
-		t.Errorf("LastEventTimestamp = %v, want %d", stream.LastEventTimestamp, now-1000)
-	}
-
-	// AWS always reports 0 for a stream.
-	if stream.StoredBytes != 0 {
-		t.Errorf("StoredBytes = %d, want 0", stream.StoredBytes)
 	}
 }

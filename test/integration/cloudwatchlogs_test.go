@@ -22,412 +22,376 @@ func newCloudWatchLogsClient(t *testing.T) *cloudwatchlogs.Client {
 	})
 }
 
-func TestCloudWatchLogs_CreateAndDeleteLogGroup(t *testing.T) {
-	client := newCloudWatchLogsClient(t)
-	ctx := t.Context()
-	logGroupName := "test-create-delete-log-group"
+// describeLogGroups returns the groups of the first page for the prefix.
+func describeLogGroups(t *testing.T, client *cloudwatchlogs.Client, prefix string) []types.LogGroup {
+	t.Helper()
 
-	// Create log group
-	_, err := client.CreateLogGroup(ctx, &cloudwatchlogs.CreateLogGroupInput{
-		LogGroupName: aws.String(logGroupName),
+	out, err := client.DescribeLogGroups(t.Context(), &cloudwatchlogs.DescribeLogGroupsInput{
+		LogGroupNamePrefix: aws.String(prefix),
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	// Verify log group exists
-	descResult, err := client.DescribeLogGroups(ctx, &cloudwatchlogs.DescribeLogGroupsInput{
-		LogGroupNamePrefix: aws.String(logGroupName),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	found := false
-	for _, lg := range descResult.LogGroups {
-		if *lg.LogGroupName == logGroupName {
-			found = true
-
-			break
-		}
-	}
-
-	if !found {
-		t.Error("created log group not found in describe result")
-	}
-
-	// Delete log group
-	_, err = client.DeleteLogGroup(ctx, &cloudwatchlogs.DeleteLogGroupInput{
-		LogGroupName: aws.String(logGroupName),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	return out.LogGroups
 }
 
-func TestCloudWatchLogs_CreateAndDeleteLogStream(t *testing.T) {
-	client := newCloudWatchLogsClient(t)
-	ctx := t.Context()
-	logGroupName := "test-log-stream-group"
-	logStreamName := "test-log-stream"
+// describeLogStreams returns the streams of the first page of the group.
+func describeLogStreams(t *testing.T, client *cloudwatchlogs.Client, group string) []types.LogStream {
+	t.Helper()
 
-	// Create log group
-	_, err := client.CreateLogGroup(ctx, &cloudwatchlogs.CreateLogGroupInput{
-		LogGroupName: aws.String(logGroupName),
+	out, err := client.DescribeLogStreams(t.Context(), &cloudwatchlogs.DescribeLogStreamsInput{
+		LogGroupName: aws.String(group),
 	})
 	if err != nil {
+		t.Fatal(err)
+	}
+
+	return out.LogStreams
+}
+
+func logGroupNames(groups []types.LogGroup) []string {
+	names := []string{}
+	for _, group := range groups {
+		names = append(names, aws.ToString(group.LogGroupName))
+	}
+
+	return names
+}
+
+// createStandardLogGroup is createPagingLogGroup with the class named: kumo
+// describes a group created without one with none.
+func createStandardLogGroup(t *testing.T, client *cloudwatchlogs.Client, name string) {
+	t.Helper()
+
+	if _, err := client.CreateLogGroup(t.Context(), &cloudwatchlogs.CreateLogGroupInput{
+		LogGroupName:  aws.String(name),
+		LogGroupClass: types.LogGroupClassStandard,
+	}); err != nil {
 		t.Fatal(err)
 	}
 
 	t.Cleanup(func() {
-		_, _ = client.DeleteLogStream(context.Background(), &cloudwatchlogs.DeleteLogStreamInput{
-			LogGroupName:  aws.String(logGroupName),
-			LogStreamName: aws.String(logStreamName),
-		})
-		_, _ = client.DeleteLogGroup(context.Background(), &cloudwatchlogs.DeleteLogGroupInput{
-			LogGroupName: aws.String(logGroupName),
-		})
+		_, _ = client.DeleteLogGroup(context.Background(), &cloudwatchlogs.DeleteLogGroupInput{LogGroupName: aws.String(name)})
 	})
-
-	// Create log stream
-	_, err = client.CreateLogStream(ctx, &cloudwatchlogs.CreateLogStreamInput{
-		LogGroupName:  aws.String(logGroupName),
-		LogStreamName: aws.String(logStreamName),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Verify log stream exists
-	descResult, err := client.DescribeLogStreams(ctx, &cloudwatchlogs.DescribeLogStreamsInput{
-		LogGroupName:        aws.String(logGroupName),
-		LogStreamNamePrefix: aws.String(logStreamName),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	found := false
-	for _, ls := range descResult.LogStreams {
-		if *ls.LogStreamName == logStreamName {
-			found = true
-
-			break
-		}
-	}
-
-	if !found {
-		t.Error("created log stream not found in describe result")
-	}
-
-	// Delete log stream
-	_, err = client.DeleteLogStream(ctx, &cloudwatchlogs.DeleteLogStreamInput{
-		LogGroupName:  aws.String(logGroupName),
-		LogStreamName: aws.String(logStreamName),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
 }
 
-func TestCloudWatchLogs_PutAndGetLogEvents(t *testing.T) {
+func TestCloudWatchLogs_LogGroups(t *testing.T) {
 	client := newCloudWatchLogsClient(t)
-	ctx := t.Context()
-	logGroupName := "test-put-get-events-group"
-	logStreamName := "test-put-get-events-stream"
+	prefix := "test-log-groups/"
+	createStandardLogGroup(t, client, prefix+"alpha")
+	createStandardLogGroup(t, client, prefix+"beta")
+	createStandardLogGroup(t, client, "test-log-groups-elsewhere")
 
-	// Create log group
-	_, err := client.CreateLogGroup(ctx, &cloudwatchlogs.CreateLogGroupInput{
-		LogGroupName: aws.String(logGroupName),
+	_, duplicateErr := client.CreateLogGroup(t.Context(), &cloudwatchlogs.CreateLogGroupInput{
+		LogGroupName: aws.String(prefix + "alpha"),
 	})
-	if err != nil {
+	created := describeLogGroups(t, client, prefix)
+
+	deleteAlpha := &cloudwatchlogs.DeleteLogGroupInput{LogGroupName: aws.String(prefix + "alpha")}
+	if _, err := client.DeleteLogGroup(t.Context(), deleteAlpha); err != nil {
 		t.Fatal(err)
 	}
 
-	t.Cleanup(func() {
-		_, _ = client.DeleteLogStream(context.Background(), &cloudwatchlogs.DeleteLogStreamInput{
-			LogGroupName:  aws.String(logGroupName),
-			LogStreamName: aws.String(logStreamName),
-		})
-		_, _ = client.DeleteLogGroup(context.Background(), &cloudwatchlogs.DeleteLogGroupInput{
-			LogGroupName: aws.String(logGroupName),
-		})
+	_, missingErr := client.DeleteLogGroup(t.Context(), deleteAlpha)
+
+	golden.New(t, golden.WithIgnoreFields("CreationTime")).Assert(t.Name(), map[string]any{
+		"created":       created,
+		"afterDelete":   logGroupNames(describeLogGroups(t, client, prefix)),
+		"duplicate":     refusalFrom(t, duplicateErr),
+		"deleteMissing": refusalFrom(t, missingErr),
 	})
-
-	// Create log stream
-	_, err = client.CreateLogStream(ctx, &cloudwatchlogs.CreateLogStreamInput{
-		LogGroupName:  aws.String(logGroupName),
-		LogStreamName: aws.String(logStreamName),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Put log events
-	now := time.Now().UnixMilli()
-	_, err = client.PutLogEvents(ctx, &cloudwatchlogs.PutLogEventsInput{
-		LogGroupName:  aws.String(logGroupName),
-		LogStreamName: aws.String(logStreamName),
-		LogEvents: []types.InputLogEvent{
-			{
-				Timestamp: aws.Int64(now),
-				Message:   aws.String("Test message 1"),
-			},
-			{
-				Timestamp: aws.Int64(now + 1000),
-				Message:   aws.String("Test message 2"),
-			},
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Get log events
-	getResult, err := client.GetLogEvents(ctx, &cloudwatchlogs.GetLogEventsInput{
-		LogGroupName:  aws.String(logGroupName),
-		LogStreamName: aws.String(logStreamName),
-		StartFromHead: aws.Bool(true),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	golden.New(t, golden.WithIgnoreFields("Timestamp", "IngestionTime", "NextBackwardToken", "NextForwardToken", "ResultMetadata")).Assert(t.Name(), getResult)
-}
-
-func TestCloudWatchLogs_FilterLogEvents(t *testing.T) {
-	client := newCloudWatchLogsClient(t)
-	ctx := t.Context()
-	logGroupName := "test-filter-events-group"
-	logStreamName := "test-filter-events-stream"
-
-	// Create log group
-	_, err := client.CreateLogGroup(ctx, &cloudwatchlogs.CreateLogGroupInput{
-		LogGroupName: aws.String(logGroupName),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteLogStream(context.Background(), &cloudwatchlogs.DeleteLogStreamInput{
-			LogGroupName:  aws.String(logGroupName),
-			LogStreamName: aws.String(logStreamName),
-		})
-		_, _ = client.DeleteLogGroup(context.Background(), &cloudwatchlogs.DeleteLogGroupInput{
-			LogGroupName: aws.String(logGroupName),
-		})
-	})
-
-	// Create log stream
-	_, err = client.CreateLogStream(ctx, &cloudwatchlogs.CreateLogStreamInput{
-		LogGroupName:  aws.String(logGroupName),
-		LogStreamName: aws.String(logStreamName),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Put log events
-	now := time.Now().UnixMilli()
-	_, err = client.PutLogEvents(ctx, &cloudwatchlogs.PutLogEventsInput{
-		LogGroupName:  aws.String(logGroupName),
-		LogStreamName: aws.String(logStreamName),
-		LogEvents: []types.InputLogEvent{
-			{
-				Timestamp: aws.Int64(now),
-				Message:   aws.String("ERROR: Something went wrong"),
-			},
-			{
-				Timestamp: aws.Int64(now + 1000),
-				Message:   aws.String("INFO: All is well"),
-			},
-			{
-				Timestamp: aws.Int64(now + 2000),
-				Message:   aws.String("ERROR: Another error occurred"),
-			},
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Filter log events for ERROR
-	filterResult, err := client.FilterLogEvents(ctx, &cloudwatchlogs.FilterLogEventsInput{
-		LogGroupName:  aws.String(logGroupName),
-		FilterPattern: aws.String("ERROR"),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	golden.New(t, golden.WithIgnoreFields("Timestamp", "IngestionTime", "EventId", "ResultMetadata")).Assert(t.Name(), filterResult)
-}
-
-func TestCloudWatchLogs_DescribeLogGroups(t *testing.T) {
-	client := newCloudWatchLogsClient(t)
-	ctx := t.Context()
-	logGroupPrefix := "test-describe-groups-"
-	logGroupName1 := logGroupPrefix + "alpha"
-	logGroupName2 := logGroupPrefix + "beta"
-
-	// Create log groups
-	_, err := client.CreateLogGroup(ctx, &cloudwatchlogs.CreateLogGroupInput{
-		LogGroupName: aws.String(logGroupName1),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	_, err = client.CreateLogGroup(ctx, &cloudwatchlogs.CreateLogGroupInput{
-		LogGroupName: aws.String(logGroupName2),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteLogGroup(context.Background(), &cloudwatchlogs.DeleteLogGroupInput{
-			LogGroupName: aws.String(logGroupName1),
-		})
-		_, _ = client.DeleteLogGroup(context.Background(), &cloudwatchlogs.DeleteLogGroupInput{
-			LogGroupName: aws.String(logGroupName2),
-		})
-	})
-
-	// Describe log groups with prefix
-	descResult, err := client.DescribeLogGroups(ctx, &cloudwatchlogs.DescribeLogGroupsInput{
-		LogGroupNamePrefix: aws.String(logGroupPrefix),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	golden.New(t, golden.WithIgnoreFields("Arn", "LogGroupArn", "CreationTime", "ResultMetadata")).Assert(t.Name(), descResult)
-}
-
-func TestCloudWatchLogs_DescribeLogStreams(t *testing.T) {
-	client := newCloudWatchLogsClient(t)
-	ctx := t.Context()
-	logGroupName := "test-describe-streams-group"
-	logStreamPrefix := "test-stream-"
-	logStreamName1 := logStreamPrefix + "alpha"
-	logStreamName2 := logStreamPrefix + "beta"
-
-	// Create log group
-	_, err := client.CreateLogGroup(ctx, &cloudwatchlogs.CreateLogGroupInput{
-		LogGroupName: aws.String(logGroupName),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteLogStream(context.Background(), &cloudwatchlogs.DeleteLogStreamInput{
-			LogGroupName:  aws.String(logGroupName),
-			LogStreamName: aws.String(logStreamName1),
-		})
-		_, _ = client.DeleteLogStream(context.Background(), &cloudwatchlogs.DeleteLogStreamInput{
-			LogGroupName:  aws.String(logGroupName),
-			LogStreamName: aws.String(logStreamName2),
-		})
-		_, _ = client.DeleteLogGroup(context.Background(), &cloudwatchlogs.DeleteLogGroupInput{
-			LogGroupName: aws.String(logGroupName),
-		})
-	})
-
-	// Create log streams
-	_, err = client.CreateLogStream(ctx, &cloudwatchlogs.CreateLogStreamInput{
-		LogGroupName:  aws.String(logGroupName),
-		LogStreamName: aws.String(logStreamName1),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	_, err = client.CreateLogStream(ctx, &cloudwatchlogs.CreateLogStreamInput{
-		LogGroupName:  aws.String(logGroupName),
-		LogStreamName: aws.String(logStreamName2),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Describe log streams with prefix
-	descResult, err := client.DescribeLogStreams(ctx, &cloudwatchlogs.DescribeLogStreamsInput{
-		LogGroupName:        aws.String(logGroupName),
-		LogStreamNamePrefix: aws.String(logStreamPrefix),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	golden.New(t, golden.WithIgnoreFields("Arn", "CreationTime", "FirstEventTimestamp", "LastEventTimestamp", "LastIngestionTime", "UploadSequenceToken", "ResultMetadata")).Assert(t.Name(), descResult)
 }
 
 func TestCloudWatchLogs_RetentionPolicy(t *testing.T) {
 	client := newCloudWatchLogsClient(t)
-	ctx := t.Context()
-	groupName := "/test/retention-policy"
+	group := "/test/retention-policy"
+	createPagingLogGroup(t, client, group)
 
-	if _, err := client.CreateLogGroup(ctx, &cloudwatchlogs.CreateLogGroupInput{
-		LogGroupName: aws.String(groupName),
+	retention := func() *int32 {
+		groups := describeLogGroups(t, client, group)
+		if len(groups) != 1 {
+			t.Fatalf("log groups = %d, want 1", len(groups))
+		}
+
+		return groups[0].RetentionInDays
+	}
+
+	put := func(days int32) error {
+		_, err := client.PutRetentionPolicy(t.Context(), &cloudwatchlogs.PutRetentionPolicyInput{
+			LogGroupName:    aws.String(group),
+			RetentionInDays: aws.Int32(days),
+		})
+
+		return err
+	}
+
+	outcomes := map[string]any{"default": retention(), "zeroDays": refusalFrom(t, put(0))}
+
+	if err := put(30); err != nil {
+		t.Fatal(err)
+	}
+
+	outcomes["put"] = retention()
+
+	if _, err := client.DeleteRetentionPolicy(t.Context(), &cloudwatchlogs.DeleteRetentionPolicyInput{
+		LogGroupName: aws.String(group),
 	}); err != nil {
-		t.Fatalf("CreateLogGroup: %v", err)
+		t.Fatal(err)
+	}
+
+	outcomes["deleted"] = retention()
+
+	golden.New(t).Assert(t.Name(), outcomes)
+}
+
+func TestCloudWatchLogs_PutAndGetLogEvents(t *testing.T) {
+	client := newCloudWatchLogsClient(t)
+	group, stream := "test-put-get-log-events", "events"
+	createPagingLogGroup(t, client, group)
+	createPagingLogStreams(t, client, group, []string{stream, "spare"}, nil)
+
+	_, duplicateErr := client.CreateLogStream(t.Context(), &cloudwatchlogs.CreateLogStreamInput{
+		LogGroupName:  aws.String(group),
+		LogStreamName: aws.String(stream),
+	})
+
+	// The second batch holds the earlier events.
+	start := time.Now().Add(-time.Minute).UnixMilli()
+	before := time.Now().UnixMilli()
+	putPagingEvents(t, client, group, stream, start, []int64{2000}, "late")
+	putPagingEvents(t, client, group, stream, start, []int64{0, 1000}, "early")
+
+	get := func(input cloudwatchlogs.GetLogEventsInput) string {
+		input.LogGroupName, input.LogStreamName = aws.String(group), aws.String(stream)
+		input.StartFromHead = aws.Bool(true)
+
+		out, err := client.GetLogEvents(t.Context(), &input)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return outputMessages(out.Events)
+	}
+
+	streams := describeLogStreams(t, client, group)
+	for _, described := range streams {
+		if aws.ToString(described.LogStreamName) != stream {
+			continue
+		}
+
+		first, last := aws.ToInt64(described.FirstEventTimestamp), aws.ToInt64(described.LastEventTimestamp)
+		if first != start || last != start+2000 {
+			t.Errorf("event times = %d and %d, want %d and %d", first, last, start, start+2000)
+		}
+
+		if got := aws.ToInt64(described.LastIngestionTime); got < before {
+			t.Errorf("LastIngestionTime = %d, want the time of PutLogEvents, not before %d", got, before)
+		}
+	}
+
+	groups := describeLogGroups(t, client, group)
+	if len(groups) != 1 || aws.ToInt64(groups[0].StoredBytes) <= 0 {
+		t.Errorf("log groups = %+v, want one with storedBytes counted", groups)
+	}
+
+	_, missingErr := client.GetLogEvents(t.Context(), &cloudwatchlogs.GetLogEventsInput{
+		LogGroupName: aws.String(group), LogStreamName: aws.String("missing"),
+	})
+
+	if _, err := client.DeleteLogStream(t.Context(), &cloudwatchlogs.DeleteLogStreamInput{
+		LogGroupName: aws.String(group), LogStreamName: aws.String("spare"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	remaining := []string{}
+	for _, described := range describeLogStreams(t, client, group) {
+		remaining = append(remaining, aws.ToString(described.LogStreamName))
+	}
+
+	prefixed, err := client.DescribeLogStreams(t.Context(), &cloudwatchlogs.DescribeLogStreamsInput{
+		LogGroupName: aws.String(group), LogStreamNamePrefix: aws.String("ev"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	withPrefix := []string{}
+	for _, described := range prefixed.LogStreams {
+		withPrefix = append(withPrefix, aws.ToString(described.LogStreamName))
+	}
+
+	golden.New(t, golden.WithIgnoreFields(
+		"CreationTime", "FirstEventTimestamp", "LastEventTimestamp", "LastIngestionTime", "UploadSequenceToken",
+	)).Assert(t.Name(), map[string]any{
+		"withPrefix":      withPrefix,
+		"events":          get(cloudwatchlogs.GetLogEventsInput{}),
+		"sinceSecond":     get(cloudwatchlogs.GetLogEventsInput{StartTime: aws.Int64(start + 1000)}),
+		"streams":         streams,
+		"afterDelete":     remaining,
+		"duplicateStream": refusalFrom(t, duplicateErr),
+		"missingStream":   refusalFrom(t, missingErr),
+	})
+}
+
+func TestCloudWatchLogs_FilterLogEvents(t *testing.T) {
+	client := newCloudWatchLogsClient(t)
+	group := "test-filter-events-group"
+	createPagingLogGroup(t, client, group)
+	createPagingLogStreams(t, client, group, []string{"app-1", "app-2", "db-1"}, nil)
+
+	start := time.Now().Add(-time.Minute).UnixMilli()
+
+	for i, stream := range []string{"app-1", "app-2", "db-1"} {
+		_, err := client.PutLogEvents(t.Context(), &cloudwatchlogs.PutLogEventsInput{
+			LogGroupName:  aws.String(group),
+			LogStreamName: aws.String(stream),
+			LogEvents: []types.InputLogEvent{
+				{Timestamp: aws.Int64(start + int64(2*i)), Message: aws.String("ERROR broke")},
+				{Timestamp: aws.Int64(start + int64(2*i+1)), Message: aws.String("INFO fine")},
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	matching, err := client.FilterLogEvents(t.Context(), &cloudwatchlogs.FilterLogEventsInput{
+		LogGroupName: aws.String(group), FilterPattern: aws.String("ERROR"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	of := func(input cloudwatchlogs.FilterLogEventsInput) eventReading {
+		input.LogGroupName = aws.String(group)
+
+		return readFiltered(t, client, &input)
+	}
+
+	golden.New(t, golden.WithIgnoreFields("Timestamp", "IngestionTime", "EventId")).Assert(t.Name(), map[string]any{
+		"pattern":          matching.Events,
+		"logStreamNames":   of(cloudwatchlogs.FilterLogEventsInput{LogStreamNames: []string{"db-1", "app-2"}}),
+		"logStreamsPrefix": of(cloudwatchlogs.FilterLogEventsInput{LogStreamNamePrefix: aws.String("app-")}),
+	})
+}
+
+// numberedTags returns n tags.
+func numberedTags(n int) map[string]string {
+	tags := make(map[string]string, n)
+	for i := range n {
+		tags[fmt.Sprintf("key-%02d", i)] = "value"
+	}
+
+	return tags
+}
+
+func TestCloudWatchLogs_Tags(t *testing.T) {
+	client := newCloudWatchLogsClient(t)
+	group := "test-log-group-tags"
+
+	if _, err := client.CreateLogGroup(t.Context(), &cloudwatchlogs.CreateLogGroupInput{
+		LogGroupName: aws.String(group),
+		Tags:         map[string]string{"Project": "kumo"},
+	}); err != nil {
+		t.Fatal(err)
 	}
 
 	t.Cleanup(func() {
-		_, _ = client.DeleteLogGroup(context.Background(), &cloudwatchlogs.DeleteLogGroupInput{
-			LogGroupName: aws.String(groupName),
-		})
+		_, _ = client.DeleteLogGroup(context.Background(), &cloudwatchlogs.DeleteLogGroupInput{LogGroupName: aws.String(group)})
 	})
 
-	descBefore, err := client.DescribeLogGroups(ctx, &cloudwatchlogs.DescribeLogGroupsInput{
-		LogGroupNamePrefix: aws.String(groupName),
-	})
-	if err != nil {
+	groups := describeLogGroups(t, client, group)
+	if len(groups) != 1 {
+		t.Fatalf("log groups = %d, want 1", len(groups))
+	}
+
+	arn := groups[0].LogGroupArn
+
+	tag := func(arn *string, tags map[string]string) error {
+		_, err := client.TagResource(t.Context(), &cloudwatchlogs.TagResourceInput{ResourceArn: arn, Tags: tags})
+
+		return err
+	}
+
+	list := func() map[string]string {
+		out, err := client.ListTagsForResource(t.Context(), &cloudwatchlogs.ListTagsForResourceInput{ResourceArn: arn})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return out.Tags
+	}
+
+	outcomes := map[string]any{"created": list()}
+
+	if err := tag(arn, map[string]string{"Env": "dev"}); err != nil {
 		t.Fatal(err)
 	}
 
-	if got := descBefore.LogGroups[0].RetentionInDays; got != nil {
-		t.Errorf("default RetentionInDays = %d, want nil", *got)
-	}
+	outcomes["tagged"] = list()
 
-	if _, err := client.PutRetentionPolicy(ctx, &cloudwatchlogs.PutRetentionPolicyInput{
-		LogGroupName:    aws.String(groupName),
-		RetentionInDays: aws.Int32(30),
+	if _, err := client.UntagResource(t.Context(), &cloudwatchlogs.UntagResourceInput{
+		ResourceArn: arn, TagKeys: []string{"Project", "not-a-tag"},
 	}); err != nil {
-		t.Fatalf("PutRetentionPolicy: %v", err)
-	}
-
-	descAfter, err := client.DescribeLogGroups(ctx, &cloudwatchlogs.DescribeLogGroupsInput{
-		LogGroupNamePrefix: aws.String(groupName),
-	})
-	if err != nil {
 		t.Fatal(err)
 	}
 
-	if got := descAfter.LogGroups[0].RetentionInDays; got == nil || *got != 30 {
-		t.Errorf("after Put, RetentionInDays = %v, want 30", got)
-	}
+	outcomes["untagged"] = list()
 
-	if _, err := client.DeleteRetentionPolicy(ctx, &cloudwatchlogs.DeleteRetentionPolicyInput{
-		LogGroupName: aws.String(groupName),
+	// The operations on a log group name, which AWS deprecates and older tools
+	// still call.
+	name := aws.String(group)
+	if _, err := client.TagLogGroup(t.Context(), &cloudwatchlogs.TagLogGroupInput{
+		LogGroupName: name, Tags: map[string]string{"Team": "a"},
 	}); err != nil {
-		t.Fatalf("DeleteRetentionPolicy: %v", err)
+		t.Fatal(err)
 	}
 
-	descCleared, err := client.DescribeLogGroups(ctx, &cloudwatchlogs.DescribeLogGroupsInput{
-		LogGroupNamePrefix: aws.String(groupName),
-	})
+	if _, err := client.UntagLogGroup(t.Context(), &cloudwatchlogs.UntagLogGroupInput{
+		LogGroupName: name, Tags: []string{"Env"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	byName, err := client.ListTagsLogGroup(t.Context(), &cloudwatchlogs.ListTagsLogGroupInput{LogGroupName: name})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if got := descCleared.LogGroups[0].RetentionInDays; got != nil {
-		t.Errorf("after Delete, RetentionInDays = %d, want nil", *got)
+	outcomes["byName"] = byName.Tags
+
+	// A group holds 50 tags, and it holds one already.
+	_, overOnCreate := client.CreateLogGroup(t.Context(), &cloudwatchlogs.CreateLogGroupInput{
+		LogGroupName: aws.String(group + "-too-many"), Tags: numberedTags(51),
+	})
+	outcomes["createWith51"] = refusalFrom(t, overOnCreate)
+
+	full := aws.String(group + "-full")
+	if _, err := client.CreateLogGroup(t.Context(), &cloudwatchlogs.CreateLogGroupInput{
+		LogGroupName: full, Tags: numberedTags(50),
+	}); err != nil {
+		t.Errorf("creating a group with 50 tags: %v", err)
 	}
+
+	t.Cleanup(func() {
+		_, _ = client.DeleteLogGroup(context.Background(), &cloudwatchlogs.DeleteLogGroupInput{LogGroupName: full})
+	})
+
+	if err := tag(arn, numberedTags(49)); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := tag(arn, map[string]string{"Team": "b"}); err != nil {
+		t.Errorf("overwriting a tag of a group that holds 50: %v", err)
+	}
+
+	outcomes["tag51st"] = refusalFrom(t, tag(arn, map[string]string{"one-more": "v"}))
+	outcomes["count"] = len(list())
+	outcomes["missingGroup"] = refusalFrom(t, tag(aws.String(aws.ToString(arn)+"-missing"), map[string]string{"k": "v"}))
+
+	golden.New(t).Assert(t.Name(), outcomes)
 }
 
 // createPagingLogGroup creates the log group and deletes it when the test ends.

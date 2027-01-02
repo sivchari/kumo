@@ -190,8 +190,10 @@ func TestCloudWatchLogs_LogEventsAcrossStreams(t *testing.T) {
 	putPagingEvents(t, client, group, "b", start, []int64{0, 1, 2}, "b")
 
 	ids := filteredEventIDs(t, client, group)
-	if unique := len(slices.Compact(slices.Sorted(slices.Values(ids)))); unique != 6 {
-		t.Errorf("unique eventIds = %d of %v", unique, ids)
+	// The first page ends on the second of two events that share a timestamp,
+	// and neither of them may come again.
+	if unique := len(slices.Compact(slices.Sorted(slices.Values(ids)))); unique != 6 || len(ids) != 6 {
+		t.Errorf("eventIds = %v, want 6 different ones", ids)
 	}
 
 	if again := filteredEventIDs(t, client, group); !slices.Equal(again, ids) {

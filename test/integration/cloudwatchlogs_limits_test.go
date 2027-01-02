@@ -86,6 +86,7 @@ func TestCloudWatchLogs_PutLogEventsLimits(t *testing.T) {
 	tooMany := slices.Repeat([]types.InputLogEvent{logEvent("a", 0)}, 10001)
 
 	outcomes := map[string]putOutcome{
+		"noEvents":      put([]types.InputLogEvent{}...),
 		"tooManyEvents": put(tooMany...),
 		"tooManyBytes":  put(logEvent(strings.Repeat("a", 1<<20), 0)),
 		"outOfOrder":    put(logEvent("later", 0), logEvent("earlier", time.Minute)),
@@ -102,7 +103,7 @@ func TestCloudWatchLogs_PutLogEventsLimits(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	outcomes["expired"] = put(logEvent("expired", 2*day), logEvent("within retention", 0))
+	outcomes["expired"] = put(logEvent("too old as well", 15*day), logEvent("expired", 2*day), logEvent("within retention", 0))
 
 	golden.New(t, golden.WithIgnoreOrder(false)).Assert(t.Name(), map[string]any{
 		"outcomes": outcomes,
@@ -180,17 +181,28 @@ func TestCloudWatchLogs_LogGroupIdentifier(t *testing.T) {
 		LogStreamName:      aws.String(stream),
 	})
 
-	if getErr != nil || filterErr != nil || streamsErr != nil {
-		t.Fatal(getErr, filterErr, streamsErr)
+	byName, byNameErr := client.GetLogEvents(t.Context(), &cloudwatchlogs.GetLogEventsInput{
+		LogGroupIdentifier: aws.String(group),
+		LogStreamName:      aws.String(stream),
+	})
+
+	_, neitherErr := client.GetLogEvents(t.Context(), &cloudwatchlogs.GetLogEventsInput{
+		LogStreamName: aws.String(stream),
+	})
+
+	if getErr != nil || filterErr != nil || streamsErr != nil || byNameErr != nil {
+		t.Fatal(getErr, filterErr, streamsErr, byNameErr)
 	}
 
 	golden.New(t).Assert(t.Name(), map[string]any{
+		"nameAsIdentifier":             len(byName.Events),
 		"arnIsLogGroupArnWithWildcard": arn == logGroupARN+":*",
 		"logGroupArnNamesTheGroup":     strings.HasSuffix(logGroupARN, ":log-group:"+group),
 		"getLogEvents":                 len(got.Events),
 		"filterLogEvents":              len(filtered.Events),
 		"describeLogStreams":           len(streams.LogStreams),
 		"nameAndIdentifier":            dynamoDBOutcome(t, bothErr),
+		"neither":                      dynamoDBOutcome(t, neitherErr),
 	})
 }
 
@@ -237,14 +249,60 @@ func TestCloudWatchLogs_RefusedReads(t *testing.T) {
 			LogStreamNamePrefix: aws.String("e"),
 		}),
 		"negativeStart": filter(cloudwatchlogs.FilterLogEventsInput{StartTime: aws.Int64(-1)}),
+		"negativeEnd":   filter(cloudwatchlogs.FilterLogEventsInput{EndTime: aws.Int64(-1)}),
+		"longPrefix": describeGroups(cloudwatchlogs.DescribeLogGroupsInput{
+			LogGroupNamePrefix: aws.String(strings.Repeat("a", 513)),
+		}),
+		"noIdentifiers": describeGroups(cloudwatchlogs.DescribeLogGroupsInput{LogGroupIdentifiers: []string{}}),
+		"tooManyIdentifiers": describeGroups(cloudwatchlogs.DescribeLogGroupsInput{
+			LogGroupIdentifiers: slices.Repeat([]string{group}, 51),
+		}),
+		"identifiersWithPrefix": describeGroups(cloudwatchlogs.DescribeLogGroupsInput{
+			LogGroupIdentifiers: []string{group},
+			LogGroupNamePrefix:  aws.String(group),
+		}),
+		"noStreamNames": filter(cloudwatchlogs.FilterLogEventsInput{LogStreamNames: []string{}}),
+		"tooManyStreamNames": filter(cloudwatchlogs.FilterLogEventsInput{
+			LogStreamNames: slices.Repeat([]string{"events"}, 101),
+		}),
+		"longPattern": describeGroups(cloudwatchlogs.DescribeLogGroupsInput{
+			LogGroupNamePattern: aws.String(strings.Repeat("a", 513)),
+		}),
+		// The last values that are not refused.
+		"hundredStreamNames": filter(cloudwatchlogs.FilterLogEventsInput{
+			LogStreamNames: slices.Repeat([]string{"events"}, 100),
+		}),
+		"epochTimes": filter(cloudwatchlogs.FilterLogEventsInput{StartTime: aws.Int64(0), EndTime: aws.Int64(0)}),
+		"nameOrderWithPrefix": describeStreams(cloudwatchlogs.DescribeLogStreamsInput{
+			OrderBy:             types.OrderByLogStreamName,
+			LogStreamNamePrefix: aws.String("e"),
+		}),
 	})
 }
 
 func TestCloudWatchLogs_DescribeLogGroupsByPatternAndIdentifier(t *testing.T) {
 	client := newCloudWatchLogsClient(t)
 	first, second := "test-by-pattern/one", "test-by-pattern/two"
-	createPagingLogGroup(t, client, first)
-	createPagingLogGroup(t, client, second)
+	createStandardLogGroup(t, client, first)
+
+	if _, err := client.CreateLogGroup(t.Context(), &cloudwatchlogs.CreateLogGroupInput{
+		LogGroupName:  aws.String(second),
+		LogGroupClass: types.LogGroupClassInfrequentAccess,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		_, _ = client.DeleteLogGroup(context.Background(), &cloudwatchlogs.DeleteLogGroupInput{LogGroupName: aws.String(second)})
+	})
+
+	byClass, err := client.DescribeLogGroups(t.Context(), &cloudwatchlogs.DescribeLogGroupsInput{
+		LogGroupNamePrefix: aws.String("test-by-pattern/"),
+		LogGroupClass:      types.LogGroupClassInfrequentAccess,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	byPattern, err := client.DescribeLogGroups(t.Context(), &cloudwatchlogs.DescribeLogGroupsInput{
 		LogGroupNamePattern: aws.String("by-pattern/"),
@@ -263,6 +321,7 @@ func TestCloudWatchLogs_DescribeLogGroupsByPatternAndIdentifier(t *testing.T) {
 	golden.New(t, golden.WithIgnoreFields("Arn", "LogGroupArn", "CreationTime", "ResultMetadata")).Assert(t.Name(), map[string]any{
 		"byPattern":    byPattern.LogGroups,
 		"byIdentifier": byIdentifier.LogGroups,
+		"byClass":      logGroupNames(byClass.LogGroups),
 		// The golden ignores LogGroupArn, so its absence is recorded here.
 		"byPatternNamesNoLogGroupArn": !slices.ContainsFunc(byPattern.LogGroups, func(group types.LogGroup) bool {
 			return group.LogGroupArn != nil

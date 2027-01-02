@@ -1,10 +1,30 @@
 package cloudwatchlogs
 
 import (
+	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 )
+
+func dispatchAction(t *testing.T, svc *Service, action string, body any) *httptest.ResponseRecorder {
+	t.Helper()
+
+	payload, err := json.Marshal(body)
+	if err != nil {
+		t.Fatalf("failed to marshal request: %v", err)
+	}
+
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/", strings.NewReader(string(payload)))
+	req.Header.Set("X-Amz-Target", "Logs_20140328."+action)
+
+	rec := httptest.NewRecorder()
+
+	svc.DispatchAction(rec, req)
+
+	return rec
+}
 
 // Clients such as `aws logs tail` index the list of a response, so it must be
 // there when nothing matches.
