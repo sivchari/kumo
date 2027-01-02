@@ -17,6 +17,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/cloudformation"
 	"github.com/aws/aws-sdk-go-v2/service/cloudwatch"
 	"github.com/aws/aws-sdk-go-v2/service/cloudwatchlogs"
+	"github.com/aws/aws-sdk-go-v2/service/cognitoidentityprovider"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodbstreams"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
@@ -119,6 +120,11 @@ var sdkBindings = map[string]sdkBinding{
 		ClientType: reflect.TypeOf(budgets.Client{}),
 		ImportPath: "github.com/aws/aws-sdk-go-v2/service/budgets",
 		CLIName:    "Budgets",
+	},
+	"cognito-idp": {
+		ClientType: reflect.TypeOf(cognitoidentityprovider.Client{}),
+		ImportPath: "github.com/aws/aws-sdk-go-v2/service/cognitoidentityprovider",
+		CLIName:    "CognitoIDP",
 	},
 	"dynamodb": {
 		ClientType: reflect.TypeOf(dynamodb.Client{}),
