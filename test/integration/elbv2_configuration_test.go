@@ -625,6 +625,29 @@ func TestELBv2_ListenerAttributes(t *testing.T) {
 	golden.New(t, golden.WithIgnoreOrder(false)).Assert(t.Name(), got)
 }
 
+// A weight outside 0 to 999 is refused.
+func TestELBv2_Weights(t *testing.T) {
+	client := newELBv2Client(t)
+	ctx := t.Context()
+	lb, group := elbv2Listener(t, client, "weights")
+	got := map[string]string{}
+
+	for i, weight := range []int32{-1, 0, 999, 1000} {
+		_, err := client.CreateListener(ctx, &elasticloadbalancingv2.CreateListenerInput{
+			LoadBalancerArn: lb, Port: aws.Int32(int32(80 + i)), Protocol: types.ProtocolEnumHttp,
+			DefaultActions: []types.Action{{
+				Type: types.ActionTypeEnumForward,
+				ForwardConfig: &types.ForwardActionConfig{TargetGroups: []types.TargetGroupTuple{
+					{TargetGroupArn: group, Weight: aws.Int32(weight)},
+				}},
+			}},
+		})
+		got[fmt.Sprintf("weight %d", weight)] = elbv2Outcome(t, err)
+	}
+
+	golden.New(t).Assert(t.Name(), got)
+}
+
 // String members that look like numbers or booleans stay strings.
 func TestELBv2_StringsThatLookLikeNumbers(t *testing.T) {
 	client := newELBv2Client(t)
