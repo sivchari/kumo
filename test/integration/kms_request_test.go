@@ -396,6 +396,52 @@ func TestKMS_PendingDeletionKey(t *testing.T) {
 	}
 }
 
+// A key that KMS would not create, or a request kumo cannot fulfil, must fail
+// here rather than only against AWS.
+func TestKMS_CreateKeyRequestErrors(t *testing.T) {
+	client := newKMSClient(t)
+	ctx := t.Context()
+
+	create := func(input *kms.CreateKeyInput) *kmsErrorOutcome {
+		_, err := client.CreateKey(ctx, input)
+
+		return kmsErrorOf(t, err)
+	}
+	keyID := createKMSTestKey(t, client, &kms.CreateKeyInput{Description: aws.String("Create key errors")})
+	recipient := &types.RecipientInfo{AttestationDocument: []byte("document"), KeyEncryptionAlgorithm: types.KeyEncryptionMechanismRsaesOaepSha256}
+
+	_, err := client.GenerateDataKey(ctx, &kms.GenerateDataKeyInput{KeyId: aws.String(keyID), KeySpec: types.DataKeySpecAes256, Recipient: recipient})
+	dataKeyForRecipient := kmsErrorOf(t, err)
+
+	_, err = client.GenerateRandom(ctx, &kms.GenerateRandomInput{NumberOfBytes: aws.Int32(32), Recipient: recipient})
+	randomForRecipient := kmsErrorOf(t, err)
+
+	golden.New(t).Assert(t.Name(), map[string]*kmsErrorOutcome{
+		"rsa_without_usage":      create(&kms.CreateKeyInput{KeySpec: types.KeySpecRsa2048}),
+		"ecc_for_encryption":     create(&kms.CreateKeyInput{KeySpec: types.KeySpecEccNistP256, KeyUsage: types.KeyUsageTypeEncryptDecrypt}),
+		"symmetric_for_signing":  create(&kms.CreateKeyInput{KeyUsage: types.KeyUsageTypeSignVerify}),
+		"unknown_key_spec":       create(&kms.CreateKeyInput{KeySpec: "RSA_1024", KeyUsage: types.KeyUsageTypeSignVerify}),
+		"unsupported_key_spec":   create(&kms.CreateKeyInput{KeySpec: types.KeySpecEccSecgP256k1, KeyUsage: types.KeyUsageTypeSignVerify}),
+		"two_key_specs":          create(&kms.CreateKeyInput{KeySpec: types.KeySpecRsa2048, CustomerMasterKeySpec: types.CustomerMasterKeySpecRsa4096, KeyUsage: types.KeyUsageTypeSignVerify}),
+		"unknown_origin":         create(&kms.CreateKeyInput{Origin: "ELSEWHERE"}),
+		"cloudhsm_origin":        create(&kms.CreateKeyInput{Origin: types.OriginTypeAwsCloudhsm}),
+		"custom_key_store":       create(&kms.CreateKeyInput{CustomKeyStoreId: aws.String("cks-1234567890abcdef0")}),
+		"data_key_for_recipient": dataKeyForRecipient,
+		"random_for_recipient":   randomForRecipient,
+	})
+
+	// The message repeats the description, so only the code is compared.
+	if got := create(&kms.CreateKeyInput{Description: aws.String(strings.Repeat("d", 8193))}).Code; got != "ValidationException" {
+		t.Errorf("CreateKey with a description of 8193 characters = %s, want ValidationException", got)
+	}
+
+	// The deprecated name of KeySpec still picks the key.
+	signing := createKMSTestKey(t, client, &kms.CreateKeyInput{CustomerMasterKeySpec: types.CustomerMasterKeySpecEccNistP384, KeyUsage: types.KeyUsageTypeSignVerify})
+	if spec := describeKMSKey(t, client, signing).KeySpec; spec != types.KeySpecEccNistP384 {
+		t.Errorf("KeySpec = %s for CustomerMasterKeySpec ECC_NIST_P384", spec)
+	}
+}
+
 // CancelKeyDeletion is the only way back for a key scheduled for deletion by
 // mistake.
 func TestKMS_CancelKeyDeletion(t *testing.T) {

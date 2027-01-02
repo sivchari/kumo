@@ -98,7 +98,7 @@ func (s *Service) DispatchAction(w http.ResponseWriter, r *http.Request) {
 // CreateKey handles the CreateKey API.
 func (s *Service) CreateKey(w http.ResponseWriter, r *http.Request) {
 	var req CreateKeyRequest
-	if !decodeKMSRequest(w, r, &req) {
+	if !decodeKMSRequest(w, r, &req) || !normalizeCreateKey(w, &req) {
 		return
 	}
 
@@ -326,7 +326,7 @@ func (s *Service) Decrypt(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !validateData(w, "ciphertextBlob", req.CiphertextBlob, maxCiphertextBytes) {
+	if !validateData(w, "ciphertextBlob", req.CiphertextBlob, maxCiphertextBytes) || !requireNoRecipient(w, req.Recipient) {
 		return
 	}
 
@@ -391,7 +391,7 @@ func (s *Service) checkDecryptRequest(ctx context.Context, req *DecryptRequest) 
 func (s *Service) GenerateDataKey(w http.ResponseWriter, r *http.Request) {
 	var req GenerateDataKeyRequest
 	if !decodeKMSRequest(w, r, &req) || !requireKMSKeyID(w, nil, req.KeyID) || !validateDataKeySize(w, req.KeySpec, req.NumberOfBytes) ||
-		!s.validateGrantTokens(w, r, req.GrantTokens) {
+		!s.validateGrantTokens(w, r, req.GrantTokens) || !requireNoRecipient(w, req.Recipient) {
 		return
 	}
 
@@ -1023,7 +1023,13 @@ func validateByteCount(w http.ResponseWriter, numberOfBytes *int32) bool {
 // GenerateRandom handles the GenerateRandom API.
 func (s *Service) GenerateRandom(w http.ResponseWriter, r *http.Request) {
 	var req GenerateRandomRequest
-	if !decodeKMSRequest(w, r, &req) || !validateByteCount(w, req.NumberOfBytes) {
+	if !decodeKMSRequest(w, r, &req) || !validateByteCount(w, req.NumberOfBytes) || !requireNoRecipient(w, req.Recipient) {
+		return
+	}
+
+	if req.CustomKeyStoreID != "" {
+		writeKMSError(w, errUnsupported, "kumo does not support custom key stores.", http.StatusBadRequest)
+
 		return
 	}
 
