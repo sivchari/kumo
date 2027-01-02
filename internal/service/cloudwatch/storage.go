@@ -37,7 +37,7 @@ type Storage interface {
 	DeleteAlarms(ctx context.Context, alarmNames []string) error
 	DescribeAlarms(ctx context.Context, req *DescribeAlarmsRequest) (*DescribeAlarmsResult, error)
 	DescribeAlarmHistory(ctx context.Context, req *DescribeAlarmHistoryRequest) (*DescribeAlarmHistoryResult, error)
-	SetAlarmState(ctx context.Context, alarmName, stateValue, stateReason string) error
+	SetAlarmState(ctx context.Context, alarmName, stateValue, stateReason string, opts ...SetAlarmStateOption) error
 	TagResource(ctx context.Context, resourceARN string, tags []Tag) error
 	UntagResource(ctx context.Context, resourceARN string, tagKeys []string) error
 	ListTagsForResource(ctx context.Context, resourceARN string) ([]Tag, error)
@@ -292,6 +292,7 @@ func (s *MemoryStorage) PutMetricAlarm(_ context.Context, req *PutMetricAlarmReq
 	if updated {
 		alarm.StateValue = existing.StateValue
 		alarm.StateReason = existing.StateReason
+		alarm.StateReasonData = existing.StateReasonData
 		alarm.StateUpdatedAt = existing.StateUpdatedAt
 	} else if len(req.Tags) > 0 {
 		s.Tags[alarmARN] = mergeTags(nil, req.Tags)
@@ -373,70 +374,6 @@ func (s *MemoryStorage) DeleteAlarms(_ context.Context, alarmNames []string) err
 		return &Error{
 			Code:    errResourceNotFound,
 			Message: fmt.Sprintf("Alarm %s does not exist", strings.Join(missing, ", ")),
-		}
-	}
-
-	return nil
-}
-
-// SetAlarmState sets the state of an alarm and fires the corresponding
-// alarm actions (AlarmActions for ALARM, OKActions for OK) by publishing
-// a notification message to each SNS topic ARN listed in the action list.
-func (s *MemoryStorage) SetAlarmState(ctx context.Context, alarmName, stateValue, stateReason string) error {
-	s.mu.Lock()
-
-	alarm, exists := s.Alarms[alarmName]
-	if !exists {
-		s.mu.Unlock()
-
-		return &Error{
-			Code:    "ResourceNotFound",
-			Message: fmt.Sprintf("Alarm %s does not exist", alarmName),
-		}
-	}
-
-	previousState := alarm.StateValue
-	previousReason := alarm.StateReason
-	alarm.StateValue = stateValue
-	alarm.StateReason = stateReason
-	alarm.StateUpdatedAt = time.Now().UTC()
-
-	if stateValue != previousState {
-		s.recordStateUpdate(alarm, previousState, previousReason)
-	}
-
-	// Determine which actions to fire based on the new state.
-	var actionARNs []string
-
-	if alarm.ActionsEnabled {
-		switch stateValue {
-		case stateAlarm:
-			actionARNs = append(actionARNs, alarm.AlarmActions...)
-		case stateOK:
-			actionARNs = append(actionARNs, alarm.OKActions...)
-		}
-	}
-
-	// Copy alarm fields needed for the notification while still holding
-	// the lock, then release before performing I/O.
-	notification := s.buildAlarmNotification(alarm, previousState)
-	s.saveLocked()
-	s.mu.Unlock()
-
-	// Publish to each action target (SNS topic ARNs).
-	if s.snsPublisher != nil && len(actionARNs) > 0 {
-		body, err := json.Marshal(notification)
-		if err != nil {
-			return fmt.Errorf("SetAlarmState failed: %w", err)
-		}
-
-		subject := fmt.Sprintf("ALARM: %q in %s", alarmName, s.region)
-
-		for _, arn := range actionARNs {
-			// Best-effort delivery: log but do not fail the SetAlarmState
-			// call if a publish fails (matches AWS behaviour where action
-			// delivery is asynchronous).
-			_ = s.snsPublisher.Publish(ctx, arn, string(body), subject)
 		}
 	}
 
@@ -833,6 +770,7 @@ func convertAlarmToJSON(alarm *Alarm) MetricAlarm {
 		InsufficientDataActions:          alarm.InsufficientDataActions,
 		EvaluateLowSampleCountPercentile: alarm.EvaluateLowSampleCountPercentile,
 		Metrics:                          alarm.Metrics,
+		StateReasonData:                  alarm.StateReasonData,
 	}
 }
 

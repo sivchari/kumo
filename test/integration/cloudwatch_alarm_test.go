@@ -15,6 +15,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/cloudwatch"
 	"github.com/aws/aws-sdk-go-v2/service/cloudwatch/types"
+	"github.com/aws/aws-sdk-go-v2/service/sns"
+	"github.com/aws/aws-sdk-go-v2/service/sqs"
 	"github.com/sivchari/golden"
 )
 
@@ -384,6 +386,109 @@ func TestCLI_CloudWatch_DescribeAlarmHistory_EveryPage(t *testing.T) {
 	if len(history.AlarmHistoryItems) != changes || history.NextToken != nil {
 		t.Errorf("got %d items and NextToken %v, want %d and none", len(history.AlarmHistoryItems), history.NextToken, changes)
 	}
+}
+
+func TestCloudWatch_SetAlarmState_ActsOnChange(t *testing.T) {
+	client := newCloudWatchClient(t)
+	topics, queues := newSNSClient(t), newSQSClient(t)
+	topic, queueURL := newAlarmActionTarget(t, topics, queues, "test-state-change")
+	name := "test-state-change"
+
+	// The envelope of SNS holds the subject, which raw delivery leaves out.
+	subscriptions, err := topics.ListSubscriptionsByTopic(t.Context(), &sns.ListSubscriptionsByTopicInput{TopicArn: &topic})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := topics.SetSubscriptionAttributes(t.Context(), &sns.SetSubscriptionAttributesInput{
+		SubscriptionArn: subscriptions.Subscriptions[0].SubscriptionArn,
+		AttributeName:   aws.String("RawMessageDelivery"),
+		AttributeValue:  aws.String("false"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	input := validAlarm(name)
+	input.AlarmActions, input.OKActions, input.InsufficientDataActions = []string{topic}, []string{topic}, []string{topic}
+	putAlarm(t, client, input)
+
+	set := func(state types.StateValue, reason string, data *string) map[string]any {
+		if _, err := client.SetAlarmState(t.Context(), &cloudwatch.SetAlarmStateInput{
+			AlarmName: &name, StateValue: state, StateReason: &reason, StateReasonData: data,
+		}); err != nil {
+			t.Fatal(err)
+		}
+
+		alarm := describeAlarms(t, client, &cloudwatch.DescribeAlarmsInput{AlarmNames: []string{name}})[0]
+
+		return map[string]any{"reason": alarm.StateReason, "data": alarm.StateReasonData}
+	}
+
+	states := []map[string]any{
+		set(types.StateValueAlarm, "breached", aws.String(`{"value":2}`)),
+		set(types.StateValueAlarm, "still breached", nil),
+		set(types.StateValueOk, "recovered", aws.String(`[1]`)),
+		set(types.StateValueInsufficientData, "gone", nil),
+	}
+
+	out, err := queues.ReceiveMessage(t.Context(), &sqs.ReceiveMessageInput{QueueUrl: queueURL, MaxNumberOfMessages: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	subjects := []string{}
+
+	for _, raw := range out.Messages {
+		var envelope struct{ Subject string }
+		if err := json.Unmarshal([]byte(aws.ToString(raw.Body)), &envelope); err != nil {
+			t.Fatal(err)
+		}
+
+		subjects = append(subjects, envelope.Subject)
+	}
+
+	golden.New(t).Assert(t.Name(), map[string]any{"states": states, "subjects": subjects})
+}
+
+func TestCloudWatch_SetAlarmState_Refused(t *testing.T) {
+	client := newCloudWatchClient(t)
+	name := "test-state-refused"
+	putAlarm(t, client, validAlarm(name))
+
+	refused := func(label string, change func(*cloudwatch.SetAlarmStateInput)) refusedRequest {
+		return refusedRequest{name: label, send: func(t *testing.T) error {
+			input := &cloudwatch.SetAlarmStateInput{
+				AlarmName: &name, StateValue: types.StateValueAlarm, StateReason: aws.String("test"),
+			}
+			change(input)
+
+			_, err := client.SetAlarmState(t.Context(), input)
+
+			return err
+		}}
+	}
+
+	assertRefusals(t, []refusedRequest{
+		refused("emptyAlarmName", func(in *cloudwatch.SetAlarmStateInput) { in.AlarmName = aws.String("") }),
+		refused("unknownState", func(in *cloudwatch.SetAlarmStateInput) { in.StateValue = "BROKEN" }),
+		refused("longReason", func(in *cloudwatch.SetAlarmStateInput) { in.StateReason = aws.String(strings.Repeat("a", 1024)) }),
+		refused("longReasonData", func(in *cloudwatch.SetAlarmStateInput) {
+			in.StateReasonData = aws.String(`["` + strings.Repeat("a", 4000) + `"]`)
+		}),
+		refused("reasonDataNotJSON", func(in *cloudwatch.SetAlarmStateInput) { in.StateReasonData = aws.String("{") }),
+		refused("reasonDataScalar", func(in *cloudwatch.SetAlarmStateInput) { in.StateReasonData = aws.String("1") }),
+	})
+}
+
+// The SDK refuses to send a SetAlarmState without StateReason.
+func TestCloudWatch_JSONProtocol_SetAlarmStateWithoutReason(t *testing.T) {
+	client := newCloudWatchClient(t)
+	name := "test-json-state-without-reason"
+	putAlarm(t, client, validAlarm(name))
+
+	response := sendCloudWatchJSON(t.Context(), t, "SetAlarmState", `{"AlarmName":"`+name+`","StateValue":"ALARM"}`)
+
+	golden.New(t).Assert(t.Name(), map[string]any{"status": response.status, "body": string(response.body)})
 }
 
 // queryAlarm is what terraform-provider-aws reads back of an alarm.
