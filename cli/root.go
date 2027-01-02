@@ -76,6 +76,7 @@ func NewRootCmd() *cobra.Command {
 		newELBv2Cmd(),
 		newEventsCmd(),
 		newFirehoseCmd(),
+		newGlueCmd(),
 		newIAMCmd(),
 		newKMSCmd(),
 		newKinesisCmd(),
