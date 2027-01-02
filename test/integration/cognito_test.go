@@ -392,8 +392,8 @@ func TestCognito_Users(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if status := get().UserStatus; status == types.UserStatusTypeConfirmed {
-		t.Errorf("status after a temporary password = %s", status)
+	if status := get().UserStatus; status != types.UserStatusTypeForceChangePassword {
+		t.Errorf("status after a temporary password = %s, want FORCE_CHANGE_PASSWORD", status)
 	}
 
 	if err := setPassword(*username, cognitoPassword, true); err != nil {

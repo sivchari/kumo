@@ -16,12 +16,6 @@ const (
 	paramUserAttributes     = "userAttributes"
 )
 
-// mustChangePassword reports whether the password of the user is a temporary
-// one, which signs them in only to choose their own.
-func (u *User) mustChangePassword() bool {
-	return u.UserStatus == UserStatusForceChangePassword || u.UserStatus == UserStatusResetRequired
-}
-
 // challengeNewPasswordLocked asks a user who signed in with a temporary password
 // for one of their own. The caller must hold s.mu.
 func (s *MemoryStorage) challengeNewPasswordLocked(client *UserPoolClient, pool *UserPool, user *User) (*AuthContext, error) {
@@ -68,7 +62,7 @@ func (s *MemoryStorage) setNewPasswordLocked(clientID, session string, responses
 		return nil, err
 	}
 
-	if !pending.isFor(user) || !user.mustChangePassword() {
+	if !pending.isFor(user) || user.UserStatus != UserStatusForceChangePassword {
 		return nil, invalidSession()
 	}
 
