@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"maps"
+	"net/url"
 	"slices"
 	"strings"
 	"testing"
@@ -126,8 +127,15 @@ func TestAPIGatewayV2_APILifecycle(t *testing.T) {
 
 		requireRecent(t, "CreatedDate", got.CreatedDate)
 
-		if !strings.Contains(aws.ToString(got.ApiEndpoint), aws.ToString(created.ApiId)) {
-			t.Errorf("ApiEndpoint = %q, want it to name the API", aws.ToString(got.ApiEndpoint))
+		// The endpoint reaches this server, not AWS.
+		server, err := url.Parse(testEndpoint())
+		if err != nil {
+			t.Fatalf("test endpoint: %v", err)
+		}
+
+		want := "http://" + aws.ToString(created.ApiId) + ".execute-api.localhost:" + server.Port()
+		if got := aws.ToString(got.ApiEndpoint); got != want {
+			t.Errorf("ApiEndpoint = %q, want %q", got, want)
 		}
 
 		return got
