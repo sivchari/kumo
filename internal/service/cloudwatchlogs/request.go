@@ -2,6 +2,8 @@ package cloudwatchlogs
 
 import (
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -11,6 +13,26 @@ const maxGroupFilterLength = 512
 // groupNamePattern is what logGroupNamePattern can hold. The prefix is not held
 // to it, as CreateLogGroup is not either.
 var groupNamePattern = regexp.MustCompile(`^[.\-_/#A-Za-z0-9]*$`)
+
+// retentionDays are the values retentionInDays can have.
+var retentionDays = []int32{
+	1, 3, 5, 7, 14, 30, 60, 90, 120, 150, 180, 365, 400, 545, 731,
+	1096, 1827, 2192, 2557, 2922, 3288, 3653,
+}
+
+// validateRetention reports a retentionInDays AWS does not offer.
+func validateRetention(days int32) error {
+	if slices.Contains(retentionDays, days) {
+		return nil
+	}
+
+	values := make([]string, len(retentionDays))
+	for i, value := range retentionDays {
+		values[i] = strconv.Itoa(int(value))
+	}
+
+	return invalidParameter("Invalid retention value. Valid values are: [%s]", strings.Join(values, ", "))
+}
 
 // validateGroupNameFilter reports the name filters of a DescribeLogGroups
 // request that AWS refuses.
