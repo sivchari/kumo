@@ -36,8 +36,8 @@
   },
   "idUsedTwice": {
     "Status": 400,
-    "Code": "ValidationError",
-    "Message": "Error in expression \"e1\": metric math is not supported"
+    "Code": "InvalidParameterValue",
+    "Message": "The Id \"e1\" is used by more than one query"
   },
   "noStatistics": {
     "Status": 400,
@@ -49,10 +49,15 @@
     "Code": "InvalidParameterValue",
     "Message": "The parameter Period must be 1, 5, 10, 20, 30 or a multiple of 60"
   },
+  "scalarResult": {
+    "Status": 400,
+    "Code": "ValidationError",
+    "Message": "Error in expression \"e1\": the result must be a time series or an array of time series"
+  },
   "search": {
     "Status": 400,
     "Code": "ValidationError",
-    "Message": "Error in expression \"e1\": metric math is not supported"
+    "Message": "Error in expression \"e1\": the function SEARCH is not supported"
   },
   "setStateOfMissingAlarm": {
     "Status": 404,

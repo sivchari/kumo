@@ -370,6 +370,67 @@ func TestCloudWatch_GetMetricData_Periods(t *testing.T) {
 	})
 }
 
+func TestCloudWatch_GetMetricData_MetricMath(t *testing.T) {
+	client := newCloudWatchClient(t)
+	namespace := uniqueName("Kumo/MetricMath")
+	at := time.Now().Add(-time.Hour).Truncate(time.Minute)
+
+	data := []types.MetricDatum{}
+
+	for name, values := range map[string][]float64{"Errors": {1, 3}, "Requests": {10, 20, 40}} {
+		for i, value := range values {
+			datum := metricDatum(name, value)
+			datum.Timestamp = aws.Time(at.Add(time.Duration(i) * time.Minute))
+			data = append(data, datum)
+		}
+	}
+
+	putMetricData(t, client, namespace, data...)
+
+	metric := func(id, name string) types.MetricDataQuery {
+		return types.MetricDataQuery{
+			Id:    aws.String(id),
+			Label: aws.String(name),
+			MetricStat: &types.MetricStat{
+				Metric: &types.Metric{Namespace: aws.String(namespace), MetricName: aws.String(name)},
+				Period: aws.Int32(60),
+				Stat:   aws.String("Sum"),
+			},
+			ReturnData: aws.Bool(false),
+		}
+	}
+
+	expression := func(id, text string) types.MetricDataQuery {
+		return types.MetricDataQuery{Id: aws.String(id), Expression: aws.String(text)}
+	}
+
+	rate := expression("rate", "FILL(errors, 0) / requests * 100")
+	rate.Label = aws.String("Error rate")
+
+	// With an expression there are no pages, whatever MaxDatapoints says.
+	out, err := client.GetMetricData(t.Context(), &cloudwatch.GetMetricDataInput{
+		StartTime:     aws.Time(at),
+		EndTime:       aws.Time(at.Add(3 * time.Minute)),
+		MaxDatapoints: aws.Int32(1),
+		ScanBy:        types.ScanByTimestampAscending,
+		MetricDataQueries: []types.MetricDataQuery{
+			metric("errors", "Errors"),
+			metric("requests", "Requests"),
+			rate,
+			expression("doubled", "METRICS() * 2"),
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if out.NextToken != nil {
+		t.Errorf("NextToken = %q, want none", *out.NextToken)
+	}
+
+	golden.New(t, golden.WithIgnoreFields("Timestamps"), golden.WithIgnoreOrder(false)).Assert(t.Name(), out.MetricDataResults)
+}
+
 func TestCloudWatch_ListMetrics(t *testing.T) {
 	client := newCloudWatchClient(t)
 	namespace, otherNamespace := "Kumo/List", "Kumo/ListOther"
@@ -712,6 +773,7 @@ func TestCloudWatch_RefusedRequests(t *testing.T) {
 		"idNotLowercase":         data(expression("E1", "TIME_SERIES(1)")),
 		"idUsedTwice":            data(expression("e1", "TIME_SERIES(1)"), expression("e1", "TIME_SERIES(2)")),
 		"search":                 data(expression("e1", `SEARCH('{Kumo} x', 'Sum', 60)`)),
+		"scalarResult":           data(expression("e1", "1 + 1")),
 		"setStateOfMissingAlarm": refusalFrom(t, missingErr),
 		"historyMaxRecords":      history(cloudwatch.DescribeAlarmHistoryInput{MaxRecords: aws.Int32(101)}),
 		"historyNextToken":       history(cloudwatch.DescribeAlarmHistoryInput{NextToken: aws.String("not-a-token")}),
