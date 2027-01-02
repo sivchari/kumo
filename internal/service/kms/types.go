@@ -98,7 +98,6 @@ const (
 type Key struct {
 	KeyID                 string
 	Arn                   string
-	Alias                 string
 	Description           string
 	KeyState              KeyState
 	KeyUsage              KeyUsage
@@ -487,12 +486,6 @@ type AliasListEntry struct {
 	TargetKeyID     string  `json:"TargetKeyId,omitempty"`
 	CreationDate    float64 `json:"CreationDate,omitempty"`
 	LastUpdatedDate float64 `json:"LastUpdatedDate,omitempty"`
-}
-
-// ErrorResponse represents a KMS error response.
-type ErrorResponse struct {
-	Type    string `json:"__type"`
-	Message string `json:"message"`
 }
 
 // ServiceError represents a KMS service error.

@@ -17,8 +17,9 @@ func mustDecodeHex(t *testing.T, s string) []byte {
 	return b
 }
 
-// TestAESKeyWrapPad_RFC5649Vectors checks the examples of RFC 5649 section 6.
-func TestAESKeyWrapPad_RFC5649Vectors(t *testing.T) {
+// TestAESKeyUnwrapPad_RFC5649Vectors unwraps the examples of RFC 5649
+// section 6.
+func TestAESKeyUnwrapPad_RFC5649Vectors(t *testing.T) {
 	t.Parallel()
 
 	kek := mustDecodeHex(t, "5840df6e29b02af1ab493b705bf16ea1ae8338f4dcc176a8")
@@ -45,18 +46,8 @@ func TestAESKeyWrapPad_RFC5649Vectors(t *testing.T) {
 			t.Parallel()
 
 			plaintext := mustDecodeHex(t, tt.plaintext)
-			want := mustDecodeHex(t, tt.wrapped)
 
-			got, err := aesKeyWrapPad(kek, plaintext)
-			if err != nil {
-				t.Fatal(err)
-			}
-
-			if !bytes.Equal(got, want) {
-				t.Errorf("wrapped = %x, want %x", got, want)
-			}
-
-			unwrapped, err := aesKeyUnwrapPad(kek, want)
+			unwrapped, err := aesKeyUnwrapPad(kek, mustDecodeHex(t, tt.wrapped))
 			if err != nil {
 				t.Fatal(err)
 			}

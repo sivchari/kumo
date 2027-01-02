@@ -11,13 +11,18 @@ import (
 // Service implements the AWS KMS service.
 type Service struct {
 	storage Storage
+	// handlers holds the handler of each action.
+	handlers map[string]handlerFunc
 }
 
 // New creates a new KMS service.
 func New(storage Storage) *Service {
-	return &Service{
+	s := &Service{
 		storage: storage,
 	}
+	s.handlers = s.actionHandlers()
+
+	return s
 }
 
 // Name returns the service name.

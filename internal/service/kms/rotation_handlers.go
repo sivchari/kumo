@@ -36,7 +36,7 @@ func (s *Service) ListKeyRotations(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !validateGrantPaging(w, req.Limit, req.Marker) {
+	if !validatePaging(w, req.Limit, req.Marker, maxGrantPageSize) {
 		return
 	}
 

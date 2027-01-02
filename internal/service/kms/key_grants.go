@@ -234,12 +234,6 @@ func validateStringMember(w http.ResponseWriter, field string, value *string, ma
 	return false
 }
 
-// validateGrantPaging writes a ValidationException and returns false when Limit
-// or Marker is out of range.
-func validateGrantPaging(w http.ResponseWriter, limit *int32, marker *string) bool {
-	return validatePaging(w, limit, marker, maxGrantPageSize)
-}
-
 // validatePaging writes a ValidationException and returns false when Limit,
 // which may be at most maxLimit, or Marker is out of range.
 func validatePaging(w http.ResponseWriter, limit *int32, marker *string, maxLimit int32) bool {
@@ -330,7 +324,7 @@ func validateCreateGrantRequest(w http.ResponseWriter, req *CreateGrantRequest) 
 
 // validateListGrantsRequest checks a ListGrants request before it touches storage.
 func validateListGrantsRequest(w http.ResponseWriter, req *ListGrantsRequest) bool {
-	if !validateGrantPaging(w, req.Limit, req.Marker) ||
+	if !validatePaging(w, req.Limit, req.Marker, maxGrantPageSize) ||
 		!validateStringMember(w, "grantId", req.GrantID, maxGrantIDMemberLength, nil) ||
 		!validateStringMember(w, "granteePrincipal", req.GranteePrincipal, maxPrincipalLength, principalIDPattern) ||
 		!validateStringMember(w, "granteeServicePrincipal", req.GranteeServicePrincipal, maxServicePrincipalLength, servicePrincipalPattern) {
@@ -355,7 +349,7 @@ func validateListGrantsRequest(w http.ResponseWriter, req *ListGrantsRequest) bo
 // validateListRetirableGrantsRequest checks a ListRetirableGrants request before
 // it touches storage.
 func validateListRetirableGrantsRequest(w http.ResponseWriter, req *ListRetirableGrantsRequest) bool {
-	if !validateGrantPaging(w, req.Limit, req.Marker) ||
+	if !validatePaging(w, req.Limit, req.Marker, maxGrantPageSize) ||
 		!validateStringMember(w, "retiringPrincipal", req.RetiringPrincipal, maxPrincipalLength, principalIDPattern) ||
 		!validateStringMember(w, "retiringServicePrincipal", req.RetiringServicePrincipal, maxServicePrincipalLength, servicePrincipalPattern) {
 		return false
