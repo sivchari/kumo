@@ -70,7 +70,14 @@ type UserPool struct {
 	AdminCreateUserConfig *AdminCreateUserConfig
 	Tags                  map[string]string
 	DeletionProtection    string
+	UsernameConfiguration *UsernameConfiguration
 	SigningKey            *signingKey // RSA key pair used to sign and publish JWTs (lazily generated)
+}
+
+// UsernameConfiguration says how a pool compares usernames. A pool that was
+// given none tells capitals from small letters.
+type UsernameConfiguration struct {
+	CaseSensitive bool `json:"CaseSensitive"`
 }
 
 // AdminCreateUserConfig represents the admin-create-user configuration of a
@@ -199,9 +206,10 @@ type MFAOption struct {
 // CreateUserPoolRequest is the request for CreateUserPool.
 type CreateUserPoolRequest struct {
 	UserPoolSettings
-	PoolName           string   `json:"PoolName"`
-	UsernameAttributes []string `json:"UsernameAttributes,omitempty"`
-	Region             string   `json:"-"`
+	PoolName              string                 `json:"PoolName"`
+	UsernameAttributes    []string               `json:"UsernameAttributes,omitempty"`
+	UsernameConfiguration *UsernameConfiguration `json:"UsernameConfiguration,omitempty"`
+	Region                string                 `json:"-"`
 }
 
 // UserPoolSettings are the settings that both CreateUserPool and UpdateUserPool
@@ -304,7 +312,7 @@ type UserPoolOutput struct {
 	DeviceConfiguration         *DeviceConfigurationOutput         `json:"DeviceConfiguration,omitempty"`
 	VerificationMessageTemplate *VerificationMessageTemplateOutput `json:"VerificationMessageTemplate"`
 	UserPoolAddOns              *UserPoolAddOnsOutput              `json:"UserPoolAddOns,omitempty"`
-	UsernameConfiguration       *UsernameConfigurationOutput       `json:"UsernameConfiguration,omitempty"`
+	UsernameConfiguration       *UsernameConfiguration             `json:"UsernameConfiguration,omitempty"`
 	UserAttributeUpdateSettings *UserAttributeUpdateSettingsOutput `json:"UserAttributeUpdateSettings,omitempty"`
 	SchemaAttributes            []SchemaAttributeOutput            `json:"SchemaAttributes"`
 	UserPoolTags                map[string]string                  `json:"UserPoolTags"`
@@ -361,11 +369,6 @@ type VerificationMessageTemplateOutput struct {
 // UserPoolAddOnsOutput mirrors AWS's UserPoolAddOnsType.
 type UserPoolAddOnsOutput struct {
 	AdvancedSecurityMode string `json:"AdvancedSecurityMode"`
-}
-
-// UsernameConfigurationOutput mirrors AWS's UsernameConfigurationType.
-type UsernameConfigurationOutput struct {
-	CaseSensitive bool `json:"CaseSensitive"`
 }
 
 // UserAttributeUpdateSettingsOutput mirrors AWS's UserAttributeUpdateSettingsType.

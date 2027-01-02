@@ -535,6 +535,7 @@ func userPoolToOutput(pool *UserPool) *UserPoolOutput {
 		EstimatedNumberOfUsers:      0,
 		DeletionProtection:          cmp.Or(pool.DeletionProtection, deletionProtectionInactive),
 		UserPoolTier:                "ESSENTIALS",
+		UsernameConfiguration:       pool.UsernameConfiguration,
 	}
 
 	if pool.Tags != nil {

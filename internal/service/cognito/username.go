@@ -26,11 +26,21 @@ func usernameAttributeName(username string) string {
 // attributes say by now. In a pool that signs users in by attributes, another
 // value means the user who holds it.
 func (s *MemoryStorage) userLocked(userPoolID, username string) *User {
-	if user, ok := s.Users[userPoolID][username]; ok {
+	if user, ok := s.Users[userPoolID][s.UserPools[userPoolID].foldName(username)]; ok {
 		return user
 	}
 
 	return s.holderLocked(userPoolID, username)
+}
+
+// foldName returns the form under which the pool compares and stores a name,
+// which is in small letters when the pool does not tell them from capitals.
+func (p *UserPool) foldName(name string) string {
+	if p == nil || p.UsernameConfiguration == nil || p.UsernameConfiguration.CaseSensitive {
+		return name
+	}
+
+	return strings.ToLower(name)
 }
 
 // signInUserLocked is userLocked for signing in: whoever holds the value comes
@@ -38,9 +48,9 @@ func (s *MemoryStorage) userLocked(userPoolID, username string) *User {
 // longer counts once their attribute has another value or has been deleted. The
 // caller must hold s.mu.
 func (s *MemoryStorage) signInUserLocked(userPoolID, username string) *User {
-	stored := s.Users[userPoolID][username]
-
 	pool := s.UserPools[userPoolID]
+	stored := s.Users[userPoolID][pool.foldName(username)]
+
 	if pool == nil || len(pool.UsernameAttributes) == 0 || (stored != nil && stored.signsInWith(pool, username)) {
 		return stored
 	}
@@ -76,7 +86,7 @@ func (s *MemoryStorage) holderLocked(userPoolID, value string) *User {
 			byAttribute = user
 		}
 
-		if user.Sub == value {
+		if user.Sub == pool.foldName(value) {
 			bySub = user
 		}
 	}
@@ -94,7 +104,7 @@ func (u *User) olderThan(other *User) bool {
 // signs users in.
 func (u *User) signsInWith(pool *UserPool, value string) bool {
 	return slices.ContainsFunc(u.Attributes, func(a UserAttribute) bool {
-		return a.Value == value && slices.Contains(pool.UsernameAttributes, a.Name)
+		return pool.foldName(a.Value) == pool.foldName(value) && slices.Contains(pool.UsernameAttributes, a.Name)
 	})
 }
 
@@ -103,7 +113,7 @@ func (u *User) signsInWith(pool *UserPool, value string) bool {
 // theirs, so that no request naming it can mean someone else. The caller must
 // hold s.mu.
 func (s *MemoryStorage) takenLocked(userPoolID, value string, self *User) bool {
-	stored, holder := s.Users[userPoolID][value], s.holderLocked(userPoolID, value)
+	stored, holder := s.Users[userPoolID][s.UserPools[userPoolID].foldName(value)], s.holderLocked(userPoolID, value)
 
 	return (stored != nil && stored != self) || (holder != nil && holder != self)
 }
@@ -120,6 +130,7 @@ func (s *MemoryStorage) addUserLocked(pool *UserPool, user *User) error {
 		return usernameExists()
 	}
 
+	user.Username = pool.foldName(user.Username)
 	if len(pool.UsernameAttributes) > 0 {
 		user.Username = user.Sub
 	}
