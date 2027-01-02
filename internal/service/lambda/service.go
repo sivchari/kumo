@@ -57,6 +57,12 @@ func (s *Service) Name() string {
 	return "lambda"
 }
 
+// Storage returns the storage, through which other services of kumo look
+// functions up.
+func (s *Service) Storage() Storage {
+	return s.storage
+}
+
 // BaseURL returns the kumo server base URL the service self-calls against.
 func (s *Service) BaseURL() string {
 	if s.baseURL != "" {

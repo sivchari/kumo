@@ -37,6 +37,11 @@ func (s *Service) TargetPrefix() string {
 // JSONProtocol marks this service as using AWS JSON protocol.
 func (s *Service) JSONProtocol() {}
 
+// Storage returns the storage, through which other services of kumo put records.
+func (s *Service) Storage() Storage {
+	return s.storage
+}
+
 // RegisterRoutes registers routes for the service.
 func (s *Service) RegisterRoutes(_ service.Router) {
 	// Firehose uses AWS JSON 1.1 protocol with X-Amz-Target header.

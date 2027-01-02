@@ -136,6 +136,107 @@ type PutLogEventsResponse struct {
 	NextSequenceToken     string                 `json:"nextSequenceToken,omitempty"`
 	RejectedLogEventsInfo *RejectedLogEventsInfo `json:"rejectedLogEventsInfo,omitempty"`
 	RejectedEntityInfo    *RejectedEntityInfo    `json:"rejectedEntityInfo,omitempty"`
+
+	// ingestion is what the filters of the log group are to be given.
+	ingestion ingestion
+}
+
+// MetricFilter is a metric filter of a log group, as requests put it and
+// responses describe it. A stored one is replaced, never changed.
+type MetricFilter struct {
+	FilterName                string                 `json:"filterName"`
+	LogGroupName              string                 `json:"logGroupName"`
+	FilterPattern             *string                `json:"filterPattern"`
+	MetricTransformations     []MetricTransformation `json:"metricTransformations"`
+	ApplyOnTransformedLogs    bool                   `json:"applyOnTransformedLogs,omitempty"`
+	EmitSystemFieldDimensions []string               `json:"emitSystemFieldDimensions,omitempty"`
+	FieldSelectionCriteria    string                 `json:"fieldSelectionCriteria,omitempty"`
+	CreationTime              int64                  `json:"creationTime,omitempty"`
+}
+
+// MetricTransformation says what metric the events a metric filter selects
+// publish.
+type MetricTransformation struct {
+	MetricName      string            `json:"metricName"`
+	MetricNamespace string            `json:"metricNamespace"`
+	MetricValue     string            `json:"metricValue"`
+	DefaultValue    *float64          `json:"defaultValue,omitempty"`
+	Dimensions      map[string]string `json:"dimensions,omitempty"`
+	Unit            string            `json:"unit,omitempty"`
+}
+
+// DescribeMetricFiltersRequest is the request for DescribeMetricFilters.
+type DescribeMetricFiltersRequest struct {
+	LogGroupName     string `json:"logGroupName,omitempty"`
+	FilterNamePrefix string `json:"filterNamePrefix,omitempty"`
+	MetricName       string `json:"metricName,omitempty"`
+	MetricNamespace  string `json:"metricNamespace,omitempty"`
+	NextToken        string `json:"nextToken,omitempty"`
+	Limit            *int32 `json:"limit,omitempty"`
+}
+
+// DescribeMetricFiltersResponse is the response for DescribeMetricFilters.
+type DescribeMetricFiltersResponse struct {
+	MetricFilters []*MetricFilter `json:"metricFilters"`
+	NextToken     string          `json:"nextToken,omitempty"`
+}
+
+// DeleteFilterRequest is the request for DeleteMetricFilter and
+// DeleteSubscriptionFilter.
+type DeleteFilterRequest struct {
+	LogGroupName string `json:"logGroupName"`
+	FilterName   string `json:"filterName"`
+}
+
+// TestMetricFilterRequest is the request for TestMetricFilter.
+type TestMetricFilterRequest struct {
+	FilterPattern    *string  `json:"filterPattern"`
+	LogEventMessages []string `json:"logEventMessages"`
+}
+
+// TestMetricFilterResponse is the response for TestMetricFilter.
+type TestMetricFilterResponse struct {
+	Matches []MetricFilterMatch `json:"matches"`
+}
+
+// MetricFilterMatch is a message TestMetricFilter selects, and what the pattern
+// reads in it.
+type MetricFilterMatch struct {
+	// EventNumber is the 1-based position of the message in the request.
+	EventNumber     int               `json:"eventNumber"`
+	EventMessage    string            `json:"eventMessage"`
+	ExtractedValues map[string]string `json:"extractedValues"`
+}
+
+// SubscriptionFilter is a subscription filter of a log group, as requests put it
+// and responses describe it. A stored one is replaced, never changed.
+type SubscriptionFilter struct {
+	FilterName             string   `json:"filterName"`
+	LogGroupName           string   `json:"logGroupName"`
+	FilterPattern          *string  `json:"filterPattern"`
+	DestinationARN         string   `json:"destinationArn"`
+	RoleARN                string   `json:"roleArn,omitempty"`
+	Distribution           string   `json:"distribution,omitempty"`
+	ApplyOnTransformedLogs bool     `json:"applyOnTransformedLogs,omitempty"`
+	EmitSystemFields       []string `json:"emitSystemFields,omitempty"`
+	FieldSelectionCriteria string   `json:"fieldSelectionCriteria,omitempty"`
+	CreationTime           int64    `json:"creationTime,omitempty"`
+}
+
+// DescribeSubscriptionFiltersRequest is the request for
+// DescribeSubscriptionFilters.
+type DescribeSubscriptionFiltersRequest struct {
+	LogGroupName     string `json:"logGroupName"`
+	FilterNamePrefix string `json:"filterNamePrefix,omitempty"`
+	NextToken        string `json:"nextToken,omitempty"`
+	Limit            *int32 `json:"limit,omitempty"`
+}
+
+// DescribeSubscriptionFiltersResponse is the response for
+// DescribeSubscriptionFilters.
+type DescribeSubscriptionFiltersResponse struct {
+	SubscriptionFilters []*SubscriptionFilter `json:"subscriptionFilters"`
+	NextToken           string                `json:"nextToken,omitempty"`
 }
 
 // RejectedLogEventsInfo contains info about rejected log events.

@@ -1,6 +1,7 @@
 package cloudwatchlogs
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strings"
@@ -150,6 +151,11 @@ func (s *Service) PutLogEvents(w http.ResponseWriter, r *http.Request) {
 
 		return
 	}
+
+	// The events are stored, so the filters get them even if the caller leaves.
+	ctx := context.WithoutCancel(r.Context())
+	s.publishMetrics(ctx, &resp.ingestion)
+	s.deliverSubscriptions(ctx, &resp.ingestion)
 
 	writeJSONResponse(w, resp)
 }
@@ -435,6 +441,14 @@ func (s *Service) actionHandlers() map[string]func(http.ResponseWriter, *http.Re
 		actionUntagResource:       s.UntagResource,
 		actionTagLogGroup:         s.TagLogGroup,
 		actionUntagLogGroup:       s.UntagLogGroup,
+
+		"PutMetricFilter":             s.PutMetricFilter,
+		"DescribeMetricFilters":       s.DescribeMetricFilters,
+		"DeleteMetricFilter":          s.DeleteMetricFilter,
+		"TestMetricFilter":            s.TestMetricFilter,
+		"PutSubscriptionFilter":       s.PutSubscriptionFilter,
+		"DescribeSubscriptionFilters": s.DescribeSubscriptionFilters,
+		"DeleteSubscriptionFilter":    s.DeleteSubscriptionFilter,
 	}
 }
 
