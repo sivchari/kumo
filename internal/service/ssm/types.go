@@ -175,6 +175,8 @@ const (
 	ErrInvalidFilterKey       = "InvalidFilterKey"
 	ErrInvalidFilterOption    = "InvalidFilterOption"
 	ErrInvalidFilterValue     = "InvalidFilterValue"
+	ErrHierarchyLevelLimit    = "HierarchyLevelLimitExceededException"
+	ErrAccessDenied           = "AccessDeniedException"
 )
 
 // Tag represents an SSM resource tag.

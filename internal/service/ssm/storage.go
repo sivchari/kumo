@@ -161,13 +161,28 @@ func (s *MemoryStorage) setNewTagsLocked(name string, tags []Tag) {
 
 // PutParameter creates or updates a parameter.
 func (s *MemoryStorage) PutParameter(_ context.Context, req *PutParameterRequest) (*Parameter, error) {
+	if err := validatePut(req); err != nil {
+		return nil, err
+	}
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	existing, exists := s.Parameters[req.Name]
+	if !exists {
+		// AWS removes the spaces around a name.
+		req.Name = strings.TrimSpace(req.Name)
+		existing, exists = s.Parameters[req.Name]
+	}
 
 	if err := refusePut(req, exists); err != nil {
 		return nil, err
+	}
+
+	if !exists {
+		if err := validateNewName(req.Name); err != nil {
+			return nil, err
+		}
 	}
 
 	param, err := s.nextVersion(req, existing)

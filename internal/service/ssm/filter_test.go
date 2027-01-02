@@ -210,7 +210,7 @@ func TestPutParameter_NewParameterHasNoLeftoverTags(t *testing.T) {
 	storage.Tags[tagKey(resourceTypeParameter, "/old")] = []Tag{{Key: "team", Value: "gone"}}
 	s := New(storage)
 
-	mustCall(t, s, "PutParameter", `{"Name":"/old","Value":"v"}`)
+	mustCall(t, s, "PutParameter", `{"Name":"/old","Value":"v","Type":"String"}`)
 
 	w := mustCall(t, s, "ListTagsForResource", `{"ResourceType":"Parameter","ResourceId":"/old"}`)
 	if strings.Contains(w.Body.String(), "gone") {
