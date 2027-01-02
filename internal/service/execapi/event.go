@@ -1,11 +1,17 @@
 package execapi
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strings"
+	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
+
+	"github.com/sivchari/kumo/internal/service"
 )
 
 // defaultStage is the HTTP API catch-all stage, served at the root of the
@@ -89,6 +95,7 @@ type proxyEventV2 struct {
 	RouteKey              string            `json:"routeKey"`
 	RawPath               string            `json:"rawPath"`
 	RawQueryString        string            `json:"rawQueryString"`
+	Cookies               []string          `json:"cookies,omitempty"`
 	Headers               map[string]string `json:"headers"`
 	QueryStringParameters map[string]string `json:"queryStringParameters,omitempty"`
 	PathParameters        map[string]string `json:"pathParameters,omitempty"`
@@ -99,19 +106,25 @@ type proxyEventV2 struct {
 }
 
 type requestContextV2 struct {
-	APIID      string             `json:"apiId"`
-	Stage      string             `json:"stage"`
-	RouteKey   string             `json:"routeKey"`
-	RequestID  string             `json:"requestId"`
-	HTTP       httpV2             `json:"http"`
-	Authorizer *AuthorizerContext `json:"authorizer,omitempty"`
+	AccountID    string             `json:"accountId"`
+	APIID        string             `json:"apiId"`
+	DomainName   string             `json:"domainName"`
+	DomainPrefix string             `json:"domainPrefix"`
+	Stage        string             `json:"stage"`
+	RouteKey     string             `json:"routeKey"`
+	RequestID    string             `json:"requestId"`
+	Time         string             `json:"time"`
+	TimeEpoch    int64              `json:"timeEpoch"`
+	HTTP         httpV2             `json:"http"`
+	Authorizer   *AuthorizerContext `json:"authorizer,omitempty"`
 }
 
 type httpV2 struct {
-	Method   string `json:"method"`
-	Path     string `json:"path"`
-	Protocol string `json:"protocol"`
-	SourceIP string `json:"sourceIp"`
+	Method    string `json:"method"`
+	Path      string `json:"path"`
+	Protocol  string `json:"protocol"`
+	SourceIP  string `json:"sourceIp"`
+	UserAgent string `json:"userAgent"`
 }
 
 // AuthorizerContext is the requestContext.authorizer block for a route
@@ -129,31 +142,43 @@ type JWTAuthorizerClaims struct {
 
 // buildEventV2 builds the payload-2.0 proxy event from the HTTP request.
 func buildEventV2(r *http.Request, req *Request, body []byte) ([]byte, error) {
-	headers, _ := collectHeaders(r)
-	query, _ := collectQuery(r)
-
 	path := stagePath(req.Stage, req.Path)
+	now := time.Now().UTC()
+	domain := hostWithoutPort(r.Host)
+	domainPrefix, _, _ := strings.Cut(domain, ".")
+	sourceIP := remoteIP(r.RemoteAddr)
+	proto, port := forwardedProtoAndPort(r)
+	headers, cookies := payload2Headers(r.Header, r.Host, sourceIP, proto, port)
+	text, isBase64 := encodeBody(body)
 
 	event := proxyEventV2{
 		Version:               "2.0",
 		RouteKey:              req.RouteKey,
 		RawPath:               path,
 		RawQueryString:        r.URL.RawQuery,
+		Cookies:               cookies,
 		Headers:               headers,
-		QueryStringParameters: emptyToNil(query),
+		QueryStringParameters: joinedQuery(r.URL.Query()),
 		PathParameters:        emptyToNil(req.PathParameters),
 		StageVariables:        emptyToNil(req.StageVariables),
-		Body:                  string(body),
+		Body:                  text,
+		IsBase64Encoded:       isBase64,
 		RequestContext: requestContextV2{
-			APIID:     req.APIID,
-			Stage:     req.Stage,
-			RouteKey:  req.RouteKey,
-			RequestID: uuid.New().String(),
+			AccountID:    service.AccountID(),
+			APIID:        req.APIID,
+			DomainName:   domain,
+			DomainPrefix: domainPrefix,
+			Stage:        req.Stage,
+			RouteKey:     req.RouteKey,
+			RequestID:    uuid.New().String(),
+			Time:         now.Format(payload2TimeLayout),
+			TimeEpoch:    now.UnixMilli(),
 			HTTP: httpV2{
-				Method:   r.Method,
-				Path:     path,
-				Protocol: r.Proto,
-				SourceIP: r.RemoteAddr,
+				Method:    r.Method,
+				Path:      path,
+				Protocol:  r.Proto,
+				SourceIP:  sourceIP,
+				UserAgent: r.UserAgent(),
 			},
 			Authorizer: req.Authorizer,
 		},
@@ -195,6 +220,16 @@ func collectQuery(r *http.Request) (map[string]string, map[string][]string) {
 	}
 
 	return single, multi
+}
+
+// encodeBody returns a request body as an event carries it: as it is when it is
+// text, and in base64 otherwise, which JSON would not keep intact.
+func encodeBody(body []byte) (text string, isBase64 bool) {
+	if utf8.Valid(body) {
+		return string(body), false
+	}
+
+	return base64.StdEncoding.EncodeToString(body), true
 }
 
 func emptyToNil(m map[string]string) map[string]string {
