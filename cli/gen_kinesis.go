@@ -47,7 +47,6 @@ func newKinesisCmd() *cobra.Command {
 		newKinesisListTagsForStreamCmd(),
 		newKinesisMergeShardsCmd(),
 		newKinesisPutRecordCmd(),
-		newKinesisPutRecordsCmd(),
 		newKinesisPutResourcePolicyCmd(),
 		newKinesisRegisterStreamConsumerCmd(),
 		newKinesisRemoveTagsFromStreamCmd(),
@@ -62,6 +61,8 @@ func newKinesisCmd() *cobra.Command {
 		newKinesisUpdateStreamModeCmd(),
 		newKinesisUpdateStreamWarmThroughputCmd(),
 	)
+
+	cmd.AddCommand(KinesisOverrideCommands()...)
 
 	return cmd
 }
@@ -1521,71 +1522,6 @@ func newKinesisPutRecordCmd() *cobra.Command {
 	cmd.Flags().StringVar(&explicitHashKey, "explicit-hash-key", "", "Explicit hash key")
 
 	cmd.Flags().StringVar(&sequenceNumberForOrdering, "sequence-number-for-ordering", "", "Sequence number for ordering")
-
-	cmd.Flags().StringVar(&streamARN, "stream-arn", "", "Stream arn")
-
-	cmd.Flags().StringVar(&streamId, "stream-id", "", "Stream id")
-
-	cmd.Flags().StringVar(&streamName, "stream-name", "", "Stream name")
-
-	return cmd
-}
-
-func newKinesisPutRecordsCmd() *cobra.Command {
-	var records []string
-	var streamARN string
-	var streamId string
-	var streamName string
-
-	cmd := &cobra.Command{
-		Use:   "put-records",
-		Short: "PutRecords",
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			cfg, err := newAWSConfig(cmd.Context())
-			if err != nil {
-				return err
-			}
-
-			client := kinesis.NewFromConfig(cfg, func(o *kinesis.Options) {
-				o.BaseEndpoint = aws.String(endpointURL)
-			})
-
-			input := &kinesis.PutRecordsInput{}
-
-			for _, raw := range records {
-				var val types.PutRecordsRequestEntry
-				if err := cligen.SetFieldsFromKVWithBlobs(reflect.ValueOf(&val).Elem(), raw, decodeBlob); err != nil {
-					return fmt.Errorf("put-records: parse --records: %w", err)
-				}
-				input.Records = append(input.Records, val)
-			}
-
-			if cmd.Flags().Changed("stream-arn") {
-				input.StreamARN = aws.String(streamARN)
-			}
-
-			if cmd.Flags().Changed("stream-id") {
-				input.StreamId = aws.String(streamId)
-			}
-
-			if cmd.Flags().Changed("stream-name") {
-				input.StreamName = aws.String(streamName)
-			}
-
-			out, err := client.PutRecords(cmd.Context(), input)
-			if err != nil {
-				return fmt.Errorf("put-records failed: %w", err)
-			}
-
-			if err := writeOutput(out); err != nil {
-				return err
-			}
-
-			return nil
-		},
-	}
-
-	cmd.Flags().StringArrayVar(&records, "records", nil, "Records (key=value,key2=value2, repeatable)")
 
 	cmd.Flags().StringVar(&streamARN, "stream-arn", "", "Stream arn")
 

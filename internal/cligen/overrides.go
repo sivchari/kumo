@@ -36,6 +36,9 @@ const decodeDynamoDBJSON = "decodeDynamoDBJSON"
 // below and from sdkbinding.go's service registry.
 const serviceKMS = "kms"
 
+// serviceKinesis is the kumo service name for Kinesis, like serviceKMS.
+const serviceKinesis = "kinesis"
+
 // fieldExpressionAttributeValues/fieldKey are the DynamoDB Input struct field
 // names repeated across fieldOverrides below.
 const (
@@ -107,9 +110,10 @@ var skipAutoGeneration = map[string][]string{
 	// kms Sign/Verify operate on raw message bytes and need bespoke
 	// base64/raw-bytes handling that the generic field-kind rules don't cover.
 	serviceKMS: {"Sign", "Verify"},
-	// kinesis SubscribeToShard answers with an event stream, which a generated
-	// command cannot print. The AWS CLI has no such command either.
-	"kinesis": {"SubscribeToShard"},
+	// kinesis PutRecords takes its records as the AWS CLI does, as a JSON list
+	// too. SubscribeToShard answers with an event stream, which a generated
+	// command cannot print; the AWS CLI has no such command either.
+	serviceKinesis: {"PutRecords", "SubscribeToShard"},
 }
 
 // ignoredBackCompatFlags lists, per kumo service and SDK action name, Input
@@ -122,10 +126,11 @@ var ignoredBackCompatFlags = map[string]map[string][]string{}
 // must also call {CLIName}OverrideCommands() (implemented in a hand-written
 // cli/{service}_overrides.go) to add commands the generator cannot produce.
 var overrideServices = map[string]bool{
-	"ecr":      true,
-	"s3":       true,
-	"s3api":    true,
-	serviceKMS: true,
+	"ecr":          true,
+	"s3":           true,
+	"s3api":        true,
+	serviceKMS:     true,
+	serviceKinesis: true,
 }
 
 // suppressOutputPrint lists, per kumo service and SDK action name, actions
