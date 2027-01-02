@@ -180,7 +180,7 @@ func TestPutSecretValue_RebasesNextRotation(t *testing.T) {
 			t.Parallel()
 
 			now := time.Date(2026, time.January, 4, 10, 30, 0, 0, time.UTC)
-			store := NewMemoryStorage("", WithClock(func() time.Time { return now }))
+			store := NewMemoryStorage(WithClock(func() time.Time { return now }))
 			newTestSecret(t, store)
 
 			if _, err := store.RotateSecret(t.Context(), &RotateSecretRequest{

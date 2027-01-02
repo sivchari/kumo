@@ -308,26 +308,8 @@ func convertSecretsToListEntries(secrets []*Secret) []SecretListEntry {
 
 	for _, secret := range secrets {
 		secretList = append(secretList, SecretListEntry{
-			ARN:                            secret.ARN,
-			Name:                           secret.Name,
-			Description:                    secret.Description,
-			KmsKeyID:                       secret.KmsKeyID,
-			RotationEnabled:                secret.RotationEnabled,
-			RotationLambdaARN:              secret.RotationLambdaARN,
-			RotationRules:                  secret.RotationRules,
-			LastRotatedDate:                optEpoch(secret.LastRotationDate),
-			LastChangedDate:                optEpoch(&secret.LastChangedDate),
-			LastAccessedDate:               optEpoch(secret.LastAccessedDate),
-			DeletedDate:                    optEpoch(secret.DeletedDate),
-			NextRotationDate:               optEpoch(secret.NextRotationDate),
-			Tags:                           secret.Tags,
-			SecretVersionsToStages:         secret.versionStages(),
-			OwningService:                  secret.OwningService,
-			CreatedDate:                    epoch(secret.CreatedDate),
-			PrimaryRegion:                  secret.PrimaryRegion,
-			Type:                           secret.Type,
-			ExternalSecretRotationMetadata: secret.ExternalSecretRotationMetadata,
-			ExternalSecretRotationRoleArn:  secret.ExternalSecretRotationRoleArn,
+			SecretAttributes:       secretAttributes(secret),
+			SecretVersionsToStages: secret.versionStages(),
 		})
 	}
 
@@ -354,24 +336,30 @@ func (s *Service) DescribeSecret(w http.ResponseWriter, r *http.Request) {
 // buildDescribeSecretResponse builds the DescribeSecret response.
 func buildDescribeSecretResponse(secret *Secret) DescribeSecretResponse {
 	return DescribeSecretResponse{
-		ARN:                secret.ARN,
-		Name:               secret.Name,
-		Description:        secret.Description,
-		KmsKeyID:           secret.KmsKeyID,
-		RotationEnabled:    secret.RotationEnabled,
-		RotationLambdaARN:  secret.RotationLambdaARN,
-		RotationRules:      secret.RotationRules,
-		LastRotatedDate:    optEpoch(secret.LastRotationDate),
-		LastChangedDate:    optEpoch(&secret.LastChangedDate),
-		LastAccessedDate:   optEpoch(secret.LastAccessedDate),
-		DeletedDate:        optEpoch(secret.DeletedDate),
-		NextRotationDate:   optEpoch(secret.NextRotationDate),
-		Tags:               secret.Tags,
+		SecretAttributes:   secretAttributes(secret),
 		VersionIDsToStages: secret.versionStages(),
-		OwningService:      secret.OwningService,
-		CreatedDate:        epoch(secret.CreatedDate),
-		PrimaryRegion:      secret.PrimaryRegion,
 		ReplicationStatus:  secret.ReplicationStatus,
+	}
+}
+
+// secretAttributes returns what ListSecrets and DescribeSecret both report.
+func secretAttributes(secret *Secret) SecretAttributes {
+	return SecretAttributes{
+		ARN:               secret.ARN,
+		Name:              secret.Name,
+		Description:       secret.Description,
+		KmsKeyID:          secret.KmsKeyID,
+		RotationEnabled:   secret.RotationEnabled,
+		RotationLambdaARN: secret.RotationLambdaARN,
+		RotationRules:     secret.RotationRules,
+		LastRotatedDate:   optEpoch(secret.LastRotationDate),
+		LastChangedDate:   optEpoch(&secret.LastChangedDate),
+		LastAccessedDate:  optEpoch(secret.LastAccessedDate),
+		DeletedDate:       optEpoch(secret.DeletedDate),
+		NextRotationDate:  optEpoch(secret.NextRotationDate),
+		Tags:              secret.Tags,
+		CreatedDate:       epoch(secret.CreatedDate),
+		PrimaryRegion:     secret.PrimaryRegion,
 	}
 }
 

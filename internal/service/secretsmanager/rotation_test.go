@@ -77,10 +77,10 @@ func callRotate(t *testing.T, svc *Service, body string) *httptest.ResponseRecor
 func newRotationService(t *testing.T, invoker LambdaInvoker) (*Service, *MemoryStorage) {
 	t.Helper()
 
-	store := NewMemoryStorage("")
+	store := NewMemoryStorage()
 	newTestSecret(t, store)
 
-	svc := New(store, "")
+	svc := New(store)
 	svc.SetLambdaInvoker(invoker)
 
 	return svc, store
@@ -130,7 +130,7 @@ func TestRotateSecret_FailedStepStopsAndBlocksNextRotation(t *testing.T) {
 	}
 
 	// The outstanding AWSPENDING version blocks a different rotation.
-	retry := New(store, "")
+	retry := New(store)
 	retry.SetLambdaInvoker(&recordingInvoker{})
 
 	assertErrorCode(t, callRotate(t, retry, `{"SecretId":"unit","ClientRequestToken":"`+tokenV3+`"}`), errInvalidRequest)

@@ -90,7 +90,6 @@ func (s *Secret) clone() *Secret {
 	c := *s
 	c.Tags = slices.Clone(s.Tags)
 	c.ReplicationStatus = slices.Clone(s.ReplicationStatus)
-	c.ExternalSecretRotationMetadata = slices.Clone(s.ExternalSecretRotationMetadata)
 	c.LastAccessedDate = cloneTime(s.LastAccessedDate)
 	c.DeletedDate = cloneTime(s.DeletedDate)
 	c.NextRotationDate = cloneTime(s.NextRotationDate)

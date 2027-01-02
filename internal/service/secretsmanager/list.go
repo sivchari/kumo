@@ -138,7 +138,8 @@ func secretMatches(secret *Secret, key, value string) bool {
 	case filterPrimaryRegion:
 		return strings.HasPrefix(secret.PrimaryRegion, value)
 	case filterOwningService:
-		return strings.HasPrefix(secret.OwningService, value)
+		// kumo has no managed secrets, so no service owns one.
+		return value == ""
 	case filterAll:
 		return matchesAllWords(secret, value)
 	default:
@@ -149,8 +150,8 @@ func secretMatches(secret *Secret, key, value string) bool {
 // matchesAllWords reports whether every word of value is a case-insensitive
 // prefix of some word in a searchable attribute of the secret.
 func matchesAllWords(secret *Secret, value string) bool {
-	attrs := make([]string, 0, 4+2*len(secret.Tags))
-	attrs = append(attrs, secret.Name, secret.Description, secret.PrimaryRegion, secret.OwningService)
+	attrs := make([]string, 0, 3+2*len(secret.Tags))
+	attrs = append(attrs, secret.Name, secret.Description, secret.PrimaryRegion)
 
 	for _, t := range secret.Tags {
 		attrs = append(attrs, t.Key, t.Value)
@@ -244,15 +245,6 @@ func (m *MemoryStorage) matchingLocked(filters []Filter, includePlannedDeletion 
 	}
 
 	return matched
-}
-
-// ListSecrets returns secrets in the default order.
-func (m *MemoryStorage) ListSecrets(ctx context.Context, maxResults int, nextToken string, includePlannedDeletion bool) ([]*Secret, string, error) {
-	return m.SearchSecrets(ctx, &SecretQuery{
-		MaxResults:             maxResults,
-		NextToken:              nextToken,
-		IncludePlannedDeletion: includePlannedDeletion,
-	})
 }
 
 // validPageSize answers with InvalidParameterException when MaxResults is

@@ -12,7 +12,7 @@ func TestService_CloseGivesUpAfterASecond(t *testing.T) {
 	t.Parallel()
 
 	synctest.Test(t, func(t *testing.T) {
-		s := New(NewMemoryStorage(""), "")
+		s := New(NewMemoryStorage())
 		s.wg.Add(1)
 
 		start := time.Now()
