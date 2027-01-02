@@ -180,6 +180,20 @@ func TestELBv2_TargetGroupUse(t *testing.T) {
 
 	states["4 default weighted to green, rule to blue"] = use.state(t, client)
 
+	// A group that a default action and a rule forward to names the load
+	// balancer once.
+	if _, err := client.ModifyRule(ctx, &elasticloadbalancingv2.ModifyRuleInput{
+		RuleArn: rule.Rules[0].RuleArn,
+		Actions: []types.Action{{Type: types.ActionTypeEnumForward, TargetGroupArn: use.green}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	states["5 both to green"] = use.state(t, client)
+
+	_, inUse = client.DeleteTargetGroup(ctx, &elasticloadbalancingv2.DeleteTargetGroupInput{TargetGroupArn: use.green})
+	states["6 delete of the default group"] = pageSizeRefusalOf(t, inUse).Code
+
 	if _, err := client.DeleteLoadBalancer(ctx, &elasticloadbalancingv2.DeleteLoadBalancerInput{
 		LoadBalancerArn: use.loadBalancer,
 	}); err != nil {
