@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -17,12 +19,14 @@ import (
 
 const createStream = "CreateDeliveryStream"
 
+const keptStream = `{"DeliveryStreamName":"kept"}`
+
 const s3Destination = `"ExtendedS3DestinationConfiguration":` +
 	`{"BucketARN":"arn:aws:s3:::bucket","RoleARN":"arn:aws:iam::000000000000:role/firehose","Prefix":"in/"}`
 
 const kinesisSource = `"DeliveryStreamType":"KinesisStreamAsSource","KinesisStreamSourceConfiguration":` +
 	`{"KinesisStreamARN":"arn:aws:kinesis:us-east-1:000000000000:stream/in",` +
-	`"RoleARN":"arn:aws:iam::000000000000:role/source"}`
+	`"RoleARN":"arn:aws:iam::000000000000:role/source"},` + s3Destination
 
 // TestMain keeps the background flusher from ticking, so that the tests alone
 // decide when a scheduled snapshot is written.
@@ -112,6 +116,9 @@ func TestMemoryStorage_Restart(t *testing.T) {
 		{"TagDeliveryStream", `{"DeliveryStreamName":"kept","Tags":[{"Key":"a","Value":"1"},{"Key":"b","Value":"2"}]}`},
 		{"UntagDeliveryStream", `{"DeliveryStreamName":"kept","TagKeys":["a"]}`},
 		{"UpdateDestination", ""},
+		{"StartDeliveryStreamEncryption", keptStream},
+		{"StopDeliveryStreamEncryption", keptStream},
+		{"StartDeliveryStreamEncryption", keptStream},
 		{"DeleteDeliveryStream", `{"DeliveryStreamName":"sourced"}`},
 		{createStream, `{"DeliveryStreamName":"sourced",` + kinesisSource + `}`},
 	}
@@ -153,14 +160,22 @@ func TestDescribeDeliveryStream_Timestamps(t *testing.T) {
 
 	synctest.Test(t, func(t *testing.T) {
 		svc := New(NewMemoryStorage())
-		created := float64(time.Now().Unix())
 
-		call(t, svc, createStream, `{"DeliveryStreamName":"timed",`+s3Destination+`}`)
+		// The clock of the bubble starts on a whole second.
+		time.Sleep(1500 * time.Millisecond)
+
+		created := float64(time.Now().UnixMilli()) / 1000
+
+		call(t, svc, createStream, `{"DeliveryStreamName":"timed",`+kinesisSource+`}`)
 
 		before := describe(t, svc, "timed")
-		if before["CreateTimestamp"] != created || before["LastUpdateTimestamp"] != created {
-			t.Fatalf("created %v, last updated %v, want both %v",
-				before["CreateTimestamp"], before["LastUpdateTimestamp"], created)
+		source, _ := before["Source"].(map[string]any)
+		kinesis, _ := source["KinesisStreamSourceDescription"].(map[string]any)
+
+		if before["CreateTimestamp"] != created || before["LastUpdateTimestamp"] != created ||
+			kinesis["DeliveryStartTimestamp"] != created {
+			t.Fatalf("created %v, last updated %v, reading from %v, want all %v",
+				before["CreateTimestamp"], before["LastUpdateTimestamp"], kinesis["DeliveryStartTimestamp"], created)
 		}
 
 		destinations, ok := before["Destinations"].([]any)
@@ -183,20 +198,100 @@ func TestDescribeDeliveryStream_Timestamps(t *testing.T) {
 	})
 }
 
-// The source is read from the wire: the AWS SDK for Go cannot decode the
-// description of a stream with a source, whose start time is a string.
-func TestDescribeDeliveryStream_KinesisSource(t *testing.T) {
+// The AWS SDK cannot send a member that it does not know, or one of the wrong
+// type, so these are sent as they are.
+func TestCreateDeliveryStream_Members(t *testing.T) {
 	t.Parallel()
 
-	svc := New(NewMemoryStorage())
-	call(t, svc, createStream, `{"DeliveryStreamName":"sourced",`+kinesisSource+`}`)
+	const arns = `"BucketARN":"arn:aws:s3:::bucket","RoleARN":"arn:aws:iam::000000000000:role/firehose"`
 
-	source, _ := describe(t, svc, "sourced")["Source"].(map[string]any)
-	kinesis, _ := source["KinesisStreamSourceDescription"].(map[string]any)
+	tests := map[string]struct {
+		destination string
+		code        string
+	}{
+		"an unknown member":          {arns + `,"Colour":"red"`, errInvalidArgument},
+		"a member in the wrong case": {arns + `,"prefix":"in/"`, errInvalidArgument},
+		"a member of another type":   {arns + `,"Prefix":1`, errSerialization},
+		"a member that is null":      {arns + `,"Prefix":null`, ""},
+	}
 
-	got := fmt.Sprint(kinesis["KinesisStreamARN"], " ", kinesis["RoleARN"])
-	if want := "arn:aws:kinesis:us-east-1:000000000000:stream/in arn:aws:iam::000000000000:role/source"; got != want {
-		t.Fatalf("source = %s, want %s", got, want)
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			w := send(t, New(NewMemoryStorage()), createStream,
+				`{"DeliveryStreamName":"s","ExtendedS3DestinationConfiguration":{`+tt.destination+`}}`)
+
+			var body map[string]any
+			if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+				t.Fatal(err)
+			}
+
+			if code, _ := body["__type"].(string); code != tt.code {
+				t.Fatalf("got %d %s, want the code %q", w.Code, w.Body.String(), tt.code)
+			}
+		})
+	}
+}
+
+// earlierSnapshot was written by an earlier version: an S3 destination under
+// its own member, which an update of the other member left partly empty, a
+// start time that is a string, and no defaults.
+const earlierSnapshot = `{"streams":{` +
+	`"s3":{"stream":{"DeliveryStreamName":"s3",` +
+	`"DeliveryStreamARN":"arn:aws:firehose:us-east-1:000000000000:deliverystream/s3",` +
+	`"DeliveryStreamStatus":"ACTIVE","DeliveryStreamType":"DirectPut",` +
+	`"CreateTimestamp":"2027-01-03T00:09:23.159994+09:00",` +
+	`"LastUpdateTimestamp":"2027-01-03T00:09:23.159994+09:00","VersionID":"1",` +
+	`"Destinations":[{"DestinationId":"d17fb30f","S3DestinationDescription":` +
+	`{"BucketARN":"arn:aws:s3:::bucket","Prefix":"old/","RoleARN":"arn:aws:iam::000000000000:role/firehose",` +
+	`"BufferingHints":{"SizeInMBs":7}},` +
+	`"ExtendedS3DestinationDescription":{"BucketARN":"","RoleARN":"","CompressionFormat":"GZIP"}}],` +
+	`"HasMoreDestinations":false,"Source":null},` +
+	`"records":[{"recordId":"383fd363","data":"YQ==","received":"2027-01-03T00:09:23.160986+09:00"}]},` +
+	`"sourced":{"stream":{"DeliveryStreamName":"sourced",` +
+	`"DeliveryStreamARN":"arn:aws:firehose:us-east-1:000000000000:deliverystream/sourced",` +
+	`"DeliveryStreamStatus":"ACTIVE","DeliveryStreamType":"KinesisStreamAsSource",` +
+	`"CreateTimestamp":"2027-01-03T00:09:23.16086+09:00",` +
+	`"LastUpdateTimestamp":"2027-01-03T00:09:23.16086+09:00","VersionID":"1",` +
+	`"Destinations":[{"DestinationId":"b779ff55"}],"HasMoreDestinations":false,` +
+	`"Source":{"KinesisStreamSourceDescription":{"KinesisStreamARN":"arn:aws:kinesis:us-east-1:000000000000:stream/in",` +
+	`"RoleARN":"arn:aws:iam::000000000000:role/source",` +
+	`"DeliveryStartTimestamp":"2027-01-03T00:09:23.16086+09:00"}}},"records":[]}}}`
+
+func TestMemoryStorage_EarlierSnapshot(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "firehose.json"), []byte(earlierSnapshot), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	svc := New(NewMemoryStorage(WithDataDir(dir)))
+
+	got := map[string]any{
+		"destinations": describe(t, svc, "s3")["Destinations"],
+		"source":       describe(t, svc, "sourced")["Source"],
+	}
+
+	const s3Settings = `"BucketARN":"arn:aws:s3:::bucket","Prefix":"old/",` +
+		`"RoleARN":"arn:aws:iam::000000000000:role/firehose",` +
+		`"BufferingHints":{"SizeInMBs":7,"IntervalInSeconds":300},"CompressionFormat":"GZIP",` +
+		`"EncryptionConfiguration":{"NoEncryptionConfig":"NoEncryption"}`
+
+	var want map[string]any
+
+	if err := json.Unmarshal([]byte(`{"destinations":[{"DestinationId":"d17fb30f",`+
+		`"S3DestinationDescription":{`+s3Settings+`},`+
+		`"ExtendedS3DestinationDescription":{`+s3Settings+`,"S3BackupMode":"Disabled","CustomTimeZone":"UTC"}}],`+
+		`"source":{"KinesisStreamSourceDescription":{`+
+		`"KinesisStreamARN":"arn:aws:kinesis:us-east-1:000000000000:stream/in",`+
+		`"RoleARN":"arn:aws:iam::000000000000:role/source","DeliveryStartTimestamp":1798902563.16}}}`), &want); err != nil {
+		t.Fatal(err)
+	}
+
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %v\nwant %v", got, want)
 	}
 }
 
@@ -219,7 +314,32 @@ func TestMemoryStorage_ConcurrentCalls(t *testing.T) {
 	svc := New(NewMemoryStorage())
 	call(t, svc, createStream, `{"DeliveryStreamName":"shared",`+s3Destination+`}`)
 
+	destinations, ok := describe(t, svc, "shared")["Destinations"].([]any)
+	if !ok || len(destinations) != 1 {
+		t.Fatalf("destinations = %v, want one", destinations)
+	}
+
+	destination, _ := destinations[0].(map[string]any)
+
 	var wg sync.WaitGroup
+
+	// A description is written out while updates of the same stream go on.
+	wg.Go(func() {
+		for version := range 50 {
+			body := fmt.Sprintf(`{"DeliveryStreamName":"shared","CurrentDeliveryStreamVersionId":"%d",`+
+				`"DestinationId":%q,"ExtendedS3DestinationUpdate":{"Prefix":"out/"}}`, version+1, destination["DestinationId"])
+			if w := send(t, svc, "UpdateDestination", body); w.Code != http.StatusOK {
+				t.Errorf("UpdateDestination: got %d (body=%s)", w.Code, w.Body.String())
+			}
+		}
+	})
+	wg.Go(func() {
+		for range 50 {
+			if w := send(t, svc, "DescribeDeliveryStream", `{"DeliveryStreamName":"shared"}`); w.Code != http.StatusOK {
+				t.Errorf("DescribeDeliveryStream: got %d (body=%s)", w.Code, w.Body.String())
+			}
+		}
+	})
 
 	for i := range 8 {
 		wg.Go(func() {

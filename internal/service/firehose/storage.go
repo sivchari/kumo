@@ -4,12 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
-	"sort"
 	"strconv"
 	"sync"
 	"time"
 
+	"github.com/aws/aws-sdk-go-v2/service/firehose/types"
 	"github.com/google/uuid"
 
 	"github.com/sivchari/kumo/internal/service"
@@ -25,6 +26,8 @@ type Storage interface {
 	PutRecord(ctx context.Context, streamName string, record Record) (string, error)
 	PutRecordBatch(ctx context.Context, streamName string, records []Record) ([]PutRecordBatchResponseEntry, int32, error)
 	UpdateDestination(ctx context.Context, input *UpdateDestinationInput) error
+	StartDeliveryStreamEncryption(ctx context.Context, name string, input *EncryptionInput) error
+	StopDeliveryStreamEncryption(ctx context.Context, name string) error
 	ListTagsForDeliveryStream(ctx context.Context, name, exclusiveStartTagKey string, limit int32) ([]Tag, bool, error)
 	TagDeliveryStream(ctx context.Context, name string, tags []Tag) error
 	UntagDeliveryStream(ctx context.Context, name string, tagKeys []string) error
@@ -115,6 +118,14 @@ func (s *MemoryStorage) UnmarshalJSON(data []byte) error {
 		s.Streams = make(map[string]*StreamData)
 	}
 
+	for _, data := range s.Streams {
+		for i, destination := range data.Stream.Destinations {
+			data.Stream.Destinations[i] = restoreDestination(destination)
+		}
+
+		restoreSource(data.Stream.Source)
+	}
+
 	return nil
 }
 
@@ -140,7 +151,21 @@ func (s *MemoryStorage) Close() error {
 	return nil
 }
 
-// CreateDeliveryStream creates a new delivery stream.
+// lookupLocked returns the stream of the name while the caller holds the lock.
+func (s *MemoryStorage) lookupLocked(name string) (*StreamData, error) {
+	data, exists := s.Streams[name]
+	if !exists {
+		return nil, &Error{
+			Code:    errResourceNotFound,
+			Message: fmt.Sprintf("Delivery stream %s not found", name),
+		}
+	}
+
+	return data, nil
+}
+
+// CreateDeliveryStream creates a new delivery stream. A stream is created with
+// the destination that input carries, or with none.
 func (s *MemoryStorage) CreateDeliveryStream(_ context.Context, input *CreateDeliveryStreamInput) (*DeliveryStream, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -152,7 +177,11 @@ func (s *MemoryStorage) CreateDeliveryStream(_ context.Context, input *CreateDel
 		}
 	}
 
-	stream := s.buildDeliveryStream(input)
+	stream, err := newDeliveryStream(input)
+	if err != nil {
+		return nil, err
+	}
+
 	s.Streams[input.DeliveryStreamName] = &StreamData{
 		Stream:  stream,
 		Records: make([]StoredRecord, 0),
@@ -161,7 +190,7 @@ func (s *MemoryStorage) CreateDeliveryStream(_ context.Context, input *CreateDel
 
 	s.saveLocked()
 
-	return stream, nil
+	return copyStream(stream), nil
 }
 
 // tagsToMap converts a slice of tags to a key-value map.
@@ -178,89 +207,69 @@ func tagsToMap(tags []Tag) map[string]string {
 	return m
 }
 
-func (s *MemoryStorage) buildDeliveryStream(input *CreateDeliveryStreamInput) *DeliveryStream {
+func newDeliveryStream(input *CreateDeliveryStreamInput) (*DeliveryStream, error) {
 	now := time.Now()
 
-	streamType := DeliveryStreamTypeDirectPut
-	if input.DeliveryStreamType != "" {
-		streamType = DeliveryStreamType(input.DeliveryStreamType)
+	streamType, source, err := sourceOf(input, now)
+	if err != nil {
+		return nil, err
 	}
 
-	arn := fmt.Sprintf("arn:aws:firehose:us-east-1:%s:deliverystream/%s", service.AccountID(), input.DeliveryStreamName)
-
 	stream := &DeliveryStream{
-		DeliveryStreamName:   input.DeliveryStreamName,
-		DeliveryStreamARN:    arn,
-		DeliveryStreamStatus: DeliveryStreamStatusActive,
+		DeliveryStreamName: input.DeliveryStreamName,
+		DeliveryStreamARN: fmt.Sprintf("arn:aws:firehose:us-east-1:%s:deliverystream/%s",
+			service.AccountID(), input.DeliveryStreamName),
+		DeliveryStreamStatus: statusActive,
 		DeliveryStreamType:   streamType,
 		CreateTimestamp:      now,
 		LastUpdateTimestamp:  now,
 		VersionID:            "1",
-		HasMoreDestinations:  false,
+		Source:               source,
 	}
 
-	stream.Destinations = s.buildDestinations(input)
-
-	if input.KinesisStreamSourceConfiguration != nil {
-		stream.Source = &SourceDescription{
-			KinesisStreamSourceDescription: &KinesisStreamSourceDescription{
-				KinesisStreamARN:       input.KinesisStreamSourceConfiguration.KinesisStreamARN,
-				RoleARN:                input.KinesisStreamSourceConfiguration.RoleARN,
-				DeliveryStartTimestamp: now,
-			},
+	if input.Encryption != nil {
+		if stream.Encryption, err = encryptionOf(streamType, input.Encryption); err != nil {
+			return nil, err
 		}
 	}
 
-	return stream
+	destination := settings{destinationIDMember: uuid.New().String()}
+
+	// A caller within kumo may create a stream of a name alone.
+	if input.Members != nil {
+		kind, change, err := requestedDestination(input.Members, configurationSuffix)
+		if err != nil {
+			return nil, err
+		}
+
+		if destination, err = updatedDestination(destination, kind, change); err != nil {
+			return nil, err
+		}
+
+		warnUndelivered(input.DeliveryStreamName, kind)
+	}
+
+	stream.Destinations = []settings{destination}
+
+	return stream, nil
 }
 
-func (s *MemoryStorage) buildDestinations(input *CreateDeliveryStreamInput) []DestinationDescription {
-	destID := uuid.New().String()
-	destinations := make([]DestinationDescription, 0)
+// copyStream returns a copy of stream that shares nothing with it.
+func copyStream(stream *DeliveryStream) *DeliveryStream {
+	copied := *stream
+	copied.Source = cloneSettings(stream.Source)
+	copied.Destinations = make([]settings, len(stream.Destinations))
 
-	if input.S3DestinationConfiguration != nil {
-		dest := DestinationDescription{
-			DestinationID: destID,
-			S3DestinationDescription: &S3DestinationDescription{
-				BucketARN:         input.S3DestinationConfiguration.BucketARN,
-				Prefix:            input.S3DestinationConfiguration.Prefix,
-				ErrorOutputPrefix: input.S3DestinationConfiguration.ErrorOutputPrefix,
-				RoleARN:           input.S3DestinationConfiguration.RoleARN,
-				BufferingHints:    input.S3DestinationConfiguration.BufferingHints,
-				CompressionFormat: input.S3DestinationConfiguration.CompressionFormat,
-				CloudWatchLogging: input.S3DestinationConfiguration.CloudWatchLogging,
-			},
-		}
-
-		destinations = append(destinations, dest)
+	for i, destination := range stream.Destinations {
+		copied.Destinations[i] = cloneSettings(destination)
 	}
 
-	if input.ExtendedS3DestinationConfiguration != nil {
-		dest := DestinationDescription{
-			DestinationID: destID,
-			ExtendedS3DestinationDescription: &ExtendedS3DestinationDescription{
-				BucketARN:         input.ExtendedS3DestinationConfiguration.BucketARN,
-				Prefix:            input.ExtendedS3DestinationConfiguration.Prefix,
-				ErrorOutputPrefix: input.ExtendedS3DestinationConfiguration.ErrorOutputPrefix,
-				RoleARN:           input.ExtendedS3DestinationConfiguration.RoleARN,
-				BufferingHints:    input.ExtendedS3DestinationConfiguration.BufferingHints,
-				CompressionFormat: input.ExtendedS3DestinationConfiguration.CompressionFormat,
-				CloudWatchLogging: input.ExtendedS3DestinationConfiguration.CloudWatchLogging,
-				ProcessingConfig:  input.ExtendedS3DestinationConfiguration.ProcessingConfig,
-				S3BackupMode:      input.ExtendedS3DestinationConfiguration.S3BackupMode,
-			},
-		}
-
-		destinations = append(destinations, dest)
+	if stream.Encryption != nil {
+		encryption := *stream.Encryption
+		copied.Encryption = &encryption
 	}
 
-	if len(destinations) == 0 {
-		destinations = append(destinations, DestinationDescription{
-			DestinationID: destID,
-		})
-	}
-
-	return destinations
+	return &copied
 }
 
 // DeleteDeliveryStream deletes a delivery stream.
@@ -268,11 +277,8 @@ func (s *MemoryStorage) DeleteDeliveryStream(_ context.Context, name string, _ b
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if _, exists := s.Streams[name]; !exists {
-		return &Error{
-			Code:    errResourceNotFound,
-			Message: fmt.Sprintf("Delivery stream %s not found", name),
-		}
+	if _, err := s.lookupLocked(name); err != nil {
+		return err
 	}
 
 	delete(s.Streams, name)
@@ -282,23 +288,37 @@ func (s *MemoryStorage) DeleteDeliveryStream(_ context.Context, name string, _ b
 	return nil
 }
 
-// DescribeDeliveryStream describes a delivery stream.
+// DescribeDeliveryStream returns a copy of a delivery stream.
 func (s *MemoryStorage) DescribeDeliveryStream(_ context.Context, name string, _ int32, _ string) (*DeliveryStream, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	data, exists := s.Streams[name]
-	if !exists {
-		return nil, &Error{
-			Code:    errResourceNotFound,
-			Message: fmt.Sprintf("Delivery stream %s not found", name),
-		}
+	data, err := s.lookupLocked(name)
+	if err != nil {
+		return nil, err
 	}
 
-	return data.Stream, nil
+	return copyStream(data.Stream), nil
 }
 
-// ListDeliveryStreams lists delivery streams.
+// pageAfter returns the sorted names that come after start, at most limit of
+// them, and reports whether more follow. start need not be among them: it may
+// have been deleted since it was listed.
+func pageAfter(names []string, start string, limit int32) ([]string, bool) {
+	first, found := slices.BinarySearch(names, start)
+	if found {
+		first++
+	}
+
+	rest := names[first:]
+	if len(rest) > int(limit) {
+		return rest[:limit], true
+	}
+
+	return rest, false
+}
+
+// ListDeliveryStreams lists delivery streams by name.
 func (s *MemoryStorage) ListDeliveryStreams(_ context.Context, streamType, exclusiveStartName string, limit int32) ([]string, bool, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -307,80 +327,29 @@ func (s *MemoryStorage) ListDeliveryStreams(_ context.Context, streamType, exclu
 		limit = 10
 	}
 
-	if limit > maxListDeliveryStreams {
-		limit = maxListDeliveryStreams
-	}
-
-	names := s.collectStreamNames(streamType)
-
-	sort.Strings(names)
-
-	startIdx := s.findStartIndex(names, exclusiveStartName)
-	if startIdx >= len(names) {
-		return []string{}, false, nil
-	}
-
-	endIdx := startIdx + int(limit)
-	hasMore := false
-
-	if endIdx > len(names) {
-		endIdx = len(names)
-	} else {
-		hasMore = endIdx < len(names)
-	}
-
-	return names[startIdx:endIdx], hasMore, nil
-}
-
-func (s *MemoryStorage) collectStreamNames(streamType string) []string {
 	names := make([]string, 0, len(s.Streams))
 
 	for name, data := range s.Streams {
-		if streamType != "" && string(data.Stream.DeliveryStreamType) != streamType {
-			continue
+		if streamType == "" || string(data.Stream.DeliveryStreamType) == streamType {
+			names = append(names, name)
 		}
-
-		names = append(names, name)
 	}
 
-	return names
-}
+	slices.Sort(names)
 
-// findStartIndex returns the index of the first of the sorted names that comes after exclusiveStartName.
-// exclusiveStartName need not be among them: it may have been deleted since it was listed.
-func (s *MemoryStorage) findStartIndex(names []string, exclusiveStartName string) int {
-	i, found := slices.BinarySearch(names, exclusiveStartName)
-	if found {
-		i++
-	}
+	page, hasMore := pageAfter(names, exclusiveStartName, limit)
 
-	return i
+	return page, hasMore, nil
 }
 
 // PutRecord puts a record to a delivery stream.
-func (s *MemoryStorage) PutRecord(_ context.Context, streamName string, record Record) (string, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	data, exists := s.Streams[streamName]
-	if !exists {
-		return "", &Error{
-			Code:    errResourceNotFound,
-			Message: fmt.Sprintf("Delivery stream %s not found", streamName),
-		}
+func (s *MemoryStorage) PutRecord(ctx context.Context, streamName string, record Record) (string, error) {
+	responses, _, err := s.PutRecordBatch(ctx, streamName, []Record{record})
+	if err != nil {
+		return "", err
 	}
 
-	recordID := uuid.New().String()
-
-	data.Records = append(data.Records, StoredRecord{
-		RecordID: recordID,
-		Data:     record.Data,
-		Received: time.Now(),
-	})
-
-	s.saveLocked()
-
-	return recordID, nil
+	return responses[0].RecordID, nil
 }
 
 // PutRecordBatch puts multiple records to a delivery stream.
@@ -388,12 +357,9 @@ func (s *MemoryStorage) PutRecordBatch(_ context.Context, streamName string, rec
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	data, exists := s.Streams[streamName]
-	if !exists {
-		return nil, 0, &Error{
-			Code:    errResourceNotFound,
-			Message: fmt.Sprintf("Delivery stream %s not found", streamName),
-		}
+	data, err := s.lookupLocked(streamName)
+	if err != nil {
+		return nil, 0, err
 	}
 
 	responses := make([]PutRecordBatchResponseEntry, len(records))
@@ -418,194 +384,149 @@ func (s *MemoryStorage) PutRecordBatch(_ context.Context, streamName string, rec
 	return responses, 0, nil
 }
 
-// updateDestinationLocked finds and updates the matching destination in the stream.
-// Must be called under lock.
-func (s *MemoryStorage) updateDestinationLocked(data *StreamData, input *UpdateDestinationInput) error {
-	for i, dest := range data.Stream.Destinations {
-		if dest.DestinationID != input.DestinationID {
-			continue
-		}
-
-		if input.S3DestinationUpdate != nil {
-			if dest.S3DestinationDescription == nil {
-				dest.S3DestinationDescription = &S3DestinationDescription{}
-			}
-
-			s.applyS3Update(dest.S3DestinationDescription, input.S3DestinationUpdate)
-		}
-
-		if input.ExtendedS3DestinationUpdate != nil {
-			if dest.ExtendedS3DestinationDescription == nil {
-				dest.ExtendedS3DestinationDescription = &ExtendedS3DestinationDescription{}
-			}
-
-			s.applyExtendedS3Update(dest.ExtendedS3DestinationDescription, input.ExtendedS3DestinationUpdate)
-		}
-
-		data.Stream.Destinations[i] = dest
-
-		return nil
-	}
-
-	return &Error{
-		Code:    errInvalidArgument,
-		Message: fmt.Sprintf("Destination %s not found", input.DestinationID),
-	}
-}
-
-// UpdateDestination updates a destination.
+// UpdateDestination updates a destination at the current version of its stream.
 func (s *MemoryStorage) UpdateDestination(_ context.Context, input *UpdateDestinationInput) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	data, exists := s.Streams[input.DeliveryStreamName]
-	if !exists {
-		return &Error{
-			Code:    errResourceNotFound,
-			Message: fmt.Sprintf("Delivery stream %s not found", input.DeliveryStreamName),
-		}
-	}
-
-	if data.Stream.VersionID != input.CurrentDeliveryStreamVersionID {
-		return &Error{
-			Code:    errInvalidArgument,
-			Message: "Invalid version ID",
-		}
-	}
-
-	if err := s.updateDestinationLocked(data, input); err != nil {
+	data, err := s.lookupLocked(input.DeliveryStreamName)
+	if err != nil {
 		return err
 	}
 
-	versionNum, _ := strconv.Atoi(data.Stream.VersionID)
-	data.Stream.VersionID = strconv.Itoa(versionNum + 1)
-	data.Stream.LastUpdateTimestamp = time.Now()
+	stream := data.Stream
+	if stream.VersionID != input.CurrentDeliveryStreamVersionID {
+		return &Error{
+			Code: errConcurrentModification,
+			Message: "Another modification has already happened. " +
+				"Fetch `VersionId` again and use it to update the destination.",
+		}
+	}
+
+	i := slices.IndexFunc(stream.Destinations, func(destination settings) bool {
+		return destination[destinationIDMember] == input.DestinationID
+	})
+	if i < 0 {
+		return &Error{
+			Code:    errInvalidArgument,
+			Message: fmt.Sprintf("Destination %s not found", input.DestinationID),
+		}
+	}
+
+	kind, change, err := requestedDestination(input.Members, updateSuffix)
+	if err != nil {
+		return err
+	}
+
+	destination, err := updatedDestination(stream.Destinations[i], kind, change)
+	if err != nil {
+		return err
+	}
+
+	version, err := strconv.Atoi(stream.VersionID)
+	if err != nil {
+		return fmt.Errorf("version of delivery stream %s: %w", input.DeliveryStreamName, err)
+	}
+
+	stream.Destinations[i] = destination
+	stream.VersionID = strconv.Itoa(version + 1)
+	stream.LastUpdateTimestamp = time.Now()
+
+	warnUndelivered(input.DeliveryStreamName, kind)
+	s.saveLocked()
+
+	return nil
+}
+
+// encryptionOf returns the encryption that input asks for, which only a stream
+// without a source takes. Without input the key is owned by AWS.
+func encryptionOf(streamType DeliveryStreamType, input *EncryptionInput) (*Encryption, error) {
+	const (
+		awsOwned = string(types.KeyTypeAwsOwnedCmk)
+		customer = string(types.KeyTypeCustomerManagedCmk)
+	)
+
+	encryption := &Encryption{Status: string(types.DeliveryStreamEncryptionStatusEnabled), KeyType: awsOwned}
+	if input != nil {
+		encryption.KeyType, encryption.KeyARN = input.KeyType, input.KeyARN
+	}
+
+	var refusal string
+
+	switch {
+	case streamType != DeliveryStreamTypeDirectPut:
+		refusal = "Server-side encryption can be enabled only for a DirectPut delivery stream"
+	case encryption.KeyType == customer && encryption.KeyARN == "":
+		refusal = "KeyARN has to be specified when KeyType is " + customer
+	case encryption.KeyType == awsOwned && encryption.KeyARN != "":
+		refusal = "KeyARN cannot be specified when KeyType is " + awsOwned
+	default:
+		return encryption, nil
+	}
+
+	return nil, &Error{Code: errInvalidArgument, Message: refusal}
+}
+
+// StartDeliveryStreamEncryption encrypts a delivery stream, or changes its key.
+func (s *MemoryStorage) StartDeliveryStreamEncryption(_ context.Context, name string, input *EncryptionInput) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	data, err := s.lookupLocked(name)
+	if err != nil {
+		return err
+	}
+
+	encryption, err := encryptionOf(data.Stream.DeliveryStreamType, input)
+	if err != nil {
+		return err
+	}
+
+	data.Stream.Encryption = encryption
 
 	s.saveLocked()
 
 	return nil
 }
 
-func (s *MemoryStorage) applyS3Update(desc *S3DestinationDescription, update *S3DestinationUpdate) {
-	if update.BucketARN != "" {
-		desc.BucketARN = update.BucketARN
+// StopDeliveryStreamEncryption ends the encryption of a delivery stream.
+func (s *MemoryStorage) StopDeliveryStreamEncryption(_ context.Context, name string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	data, err := s.lookupLocked(name)
+	if err != nil {
+		return err
 	}
 
-	if update.Prefix != "" {
-		desc.Prefix = update.Prefix
-	}
+	data.Stream.Encryption = nil
 
-	if update.ErrorOutputPrefix != "" {
-		desc.ErrorOutputPrefix = update.ErrorOutputPrefix
-	}
+	s.saveLocked()
 
-	if update.RoleARN != "" {
-		desc.RoleARN = update.RoleARN
-	}
-
-	if update.BufferingHints != nil {
-		desc.BufferingHints = update.BufferingHints
-	}
-
-	if update.CompressionFormat != "" {
-		desc.CompressionFormat = update.CompressionFormat
-	}
-
-	if update.CloudWatchLogging != nil {
-		desc.CloudWatchLogging = update.CloudWatchLogging
-	}
+	return nil
 }
-
-func (s *MemoryStorage) applyExtendedS3Update(desc *ExtendedS3DestinationDescription, update *ExtendedS3DestinationUpdate) {
-	if update.BucketARN != "" {
-		desc.BucketARN = update.BucketARN
-	}
-
-	if update.Prefix != "" {
-		desc.Prefix = update.Prefix
-	}
-
-	if update.ErrorOutputPrefix != "" {
-		desc.ErrorOutputPrefix = update.ErrorOutputPrefix
-	}
-
-	if update.RoleARN != "" {
-		desc.RoleARN = update.RoleARN
-	}
-
-	if update.BufferingHints != nil {
-		desc.BufferingHints = update.BufferingHints
-	}
-
-	if update.CompressionFormat != "" {
-		desc.CompressionFormat = update.CompressionFormat
-	}
-
-	if update.CloudWatchLogging != nil {
-		desc.CloudWatchLogging = update.CloudWatchLogging
-	}
-
-	if update.ProcessingConfig != nil {
-		desc.ProcessingConfig = update.ProcessingConfig
-	}
-
-	if update.S3BackupMode != "" {
-		desc.S3BackupMode = update.S3BackupMode
-	}
-}
-
-// maxDeliveryStreamTags bounds both the Limit parameter and the Tags array of
-// ListTagsForDeliveryStream, and is also the per-stream tag ceiling.
-const maxDeliveryStreamTags = 50
 
 // ListTagsForDeliveryStream returns one page of a delivery stream's tags, sorted
-// by key, and reports whether further tags remain beyond the page.
-//
-// The page starts at the first key strictly after exclusiveStartTagKey and holds
-// at most limit entries; a limit outside 1..maxDeliveryStreamTags is clamped to
-// maxDeliveryStreamTags. AWS documents no ordering, so keys are sorted to keep
+// by key, and reports whether further tags remain beyond the page. A limit of 0
+// selects the largest. AWS documents no ordering, so keys are sorted to keep
 // paging deterministic across calls.
 func (s *MemoryStorage) ListTagsForDeliveryStream(_ context.Context, name, exclusiveStartTagKey string, limit int32) ([]Tag, bool, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	data, exists := s.Streams[name]
-	if !exists {
-		return nil, false, &Error{
-			Code:    errResourceNotFound,
-			Message: fmt.Sprintf("Delivery stream %s not found", name),
-		}
+	data, err := s.lookupLocked(name)
+	if err != nil {
+		return nil, false, err
 	}
 
-	if limit <= 0 || limit > maxDeliveryStreamTags {
-		limit = maxDeliveryStreamTags
+	if limit == 0 {
+		limit = maxTags
 	}
 
-	keys := make([]string, 0, len(data.Tags))
-	for k := range data.Tags {
-		keys = append(keys, k)
-	}
+	keys, hasMore := pageAfter(slices.Sorted(maps.Keys(data.Tags)), exclusiveStartTagKey, limit)
 
-	sort.Strings(keys)
-
-	startIdx := s.findStartIndex(keys, exclusiveStartTagKey)
-	if startIdx >= len(keys) {
-		return []Tag{}, false, nil
-	}
-
-	endIdx := startIdx + int(limit)
-	hasMore := false
-
-	if endIdx > len(keys) {
-		endIdx = len(keys)
-	} else {
-		hasMore = endIdx < len(keys)
-	}
-
-	page := keys[startIdx:endIdx]
-
-	tags := make([]Tag, 0, len(page))
-	for _, k := range page {
+	tags := make([]Tag, 0, len(keys))
+	for _, k := range keys {
 		tags = append(tags, Tag{Key: k, Value: data.Tags[k]})
 	}
 
@@ -617,21 +538,23 @@ func (s *MemoryStorage) TagDeliveryStream(_ context.Context, name string, tags [
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	data, exists := s.Streams[name]
-	if !exists {
+	data, err := s.lookupLocked(name)
+	if err != nil {
+		return err
+	}
+
+	tagged := make(map[string]string, len(data.Tags)+len(tags))
+	maps.Copy(tagged, data.Tags)
+	maps.Copy(tagged, tagsToMap(tags))
+
+	if len(tagged) > maxTags {
 		return &Error{
-			Code:    errResourceNotFound,
-			Message: fmt.Sprintf("Delivery stream %s not found", name),
+			Code:    errLimitExceeded,
+			Message: fmt.Sprintf("A delivery stream can have at most %d tags", maxTags),
 		}
 	}
 
-	if data.Tags == nil {
-		data.Tags = make(map[string]string, len(tags))
-	}
-
-	for _, t := range tags {
-		data.Tags[t.Key] = t.Value
-	}
+	data.Tags = tagged
 
 	s.saveLocked()
 
@@ -643,12 +566,9 @@ func (s *MemoryStorage) UntagDeliveryStream(_ context.Context, name string, tagK
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	data, exists := s.Streams[name]
-	if !exists {
-		return &Error{
-			Code:    errResourceNotFound,
-			Message: fmt.Sprintf("Delivery stream %s not found", name),
-		}
+	data, err := s.lookupLocked(name)
+	if err != nil {
+		return err
 	}
 
 	for _, k := range tagKeys {

@@ -29,6 +29,8 @@ func newFirehoseCmd() *cobra.Command {
 		newFirehoseListTagsForDeliveryStreamCmd(),
 		newFirehosePutRecordCmd(),
 		newFirehosePutRecordBatchCmd(),
+		newFirehoseStartDeliveryStreamEncryptionCmd(),
+		newFirehoseStopDeliveryStreamEncryptionCmd(),
 		newFirehoseTagDeliveryStreamCmd(),
 		newFirehoseUntagDeliveryStreamCmd(),
 		newFirehoseUpdateDestinationCmd(),
@@ -552,6 +554,89 @@ func newFirehosePutRecordBatchCmd() *cobra.Command {
 	cmd.Flags().StringVar(&deliveryStreamName, "delivery-stream-name", "", "Delivery stream name")
 
 	cmd.Flags().StringArrayVar(&records, "records", nil, "Records (key=value,key2=value2, repeatable)")
+
+	return cmd
+}
+
+func newFirehoseStartDeliveryStreamEncryptionCmd() *cobra.Command {
+	var deliveryStreamName string
+	var deliveryStreamEncryptionConfigurationInput string
+
+	cmd := &cobra.Command{
+		Use:   "start-delivery-stream-encryption",
+		Short: "StartDeliveryStreamEncryption",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := firehose.NewFromConfig(cfg, func(o *firehose.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &firehose.StartDeliveryStreamEncryptionInput{}
+
+			if cmd.Flags().Changed("delivery-stream-name") {
+				input.DeliveryStreamName = aws.String(deliveryStreamName)
+			}
+
+			if deliveryStreamEncryptionConfigurationInput != "" {
+				var val types.DeliveryStreamEncryptionConfigurationInput
+				if err := cligen.SetFieldsFromKV(reflect.ValueOf(&val).Elem(), deliveryStreamEncryptionConfigurationInput); err != nil {
+					return fmt.Errorf("start-delivery-stream-encryption: parse --delivery-stream-encryption-configuration-input: %w", err)
+				}
+				input.DeliveryStreamEncryptionConfigurationInput = &val
+			}
+
+			_, err = client.StartDeliveryStreamEncryption(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("start-delivery-stream-encryption failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&deliveryStreamName, "delivery-stream-name", "", "Delivery stream name")
+
+	cmd.Flags().StringVar(&deliveryStreamEncryptionConfigurationInput, "delivery-stream-encryption-configuration-input", "", "Delivery stream encryption configuration input (key=value,key2=value2)")
+
+	return cmd
+}
+
+func newFirehoseStopDeliveryStreamEncryptionCmd() *cobra.Command {
+	var deliveryStreamName string
+
+	cmd := &cobra.Command{
+		Use:   "stop-delivery-stream-encryption",
+		Short: "StopDeliveryStreamEncryption",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := firehose.NewFromConfig(cfg, func(o *firehose.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &firehose.StopDeliveryStreamEncryptionInput{}
+
+			if cmd.Flags().Changed("delivery-stream-name") {
+				input.DeliveryStreamName = aws.String(deliveryStreamName)
+			}
+
+			_, err = client.StopDeliveryStreamEncryption(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("stop-delivery-stream-encryption failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&deliveryStreamName, "delivery-stream-name", "", "Delivery stream name")
 
 	return cmd
 }
