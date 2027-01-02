@@ -1,6 +1,7 @@
 package elbv2
 
 import (
+	"cmp"
 	"errors"
 	"net/url"
 )
@@ -94,14 +95,117 @@ func actionList(form url.Values, name string) ([]Action, error) {
 			Order:          order,
 		}
 
-		if forward := structMembers(member, "ForwardConfig"); forward != nil {
-			action.ForwardConfig = forwardConfig(forward)
+		if err := actionConfigs(member, &action); err != nil {
+			return nil, err
 		}
 
 		actions = append(actions, action)
 	}
 
 	return actions, nil
+}
+
+// actionConfigs sets on action the configurations that the request gives, with
+// the defaults of what they leave out.
+func actionConfigs(form url.Values, action *Action) error {
+	if forward := structMembers(form, "ForwardConfig"); forward != nil {
+		action.ForwardConfig = forwardConfig(forward)
+	}
+
+	if redirect := structMembers(form, "RedirectConfig"); redirect != nil {
+		action.RedirectConfig = &RedirectActionConfig{
+			Protocol:   cmp.Or(redirect.Get("Protocol"), "#{protocol}"),
+			Port:       cmp.Or(redirect.Get("Port"), "#{port}"),
+			Host:       cmp.Or(redirect.Get("Host"), "#{host}"),
+			Path:       cmp.Or(redirect.Get("Path"), "/#{path}"),
+			Query:      cmp.Or(redirect.Get("Query"), "#{query}"),
+			StatusCode: redirect.Get("StatusCode"),
+		}
+	}
+
+	if fixed := structMembers(form, "FixedResponseConfig"); fixed != nil {
+		action.FixedResponseConfig = &FixedResponseActionConfig{
+			StatusCode:  fixed.Get("StatusCode"),
+			ContentType: fixed.Get("ContentType"),
+			MessageBody: fixed.Get("MessageBody"),
+		}
+	}
+
+	if jwt := structMembers(form, "JwtValidationConfig"); jwt != nil {
+		action.JwtValidationConfig = jwtValidationConfig(jwt)
+	}
+
+	return authenticateConfigs(form, action)
+}
+
+func authenticateConfigs(form url.Values, action *Action) error {
+	if oidc := structMembers(form, "AuthenticateOidcConfig"); oidc != nil {
+		timeout, err := sessionTimeout(oidc)
+		if err != nil {
+			return err
+		}
+
+		action.AuthenticateOidcConfig = &AuthenticateOidcActionConfig{
+			Issuer:                           oidc.Get("Issuer"),
+			AuthorizationEndpoint:            oidc.Get("AuthorizationEndpoint"),
+			TokenEndpoint:                    oidc.Get("TokenEndpoint"),
+			UserInfoEndpoint:                 oidc.Get("UserInfoEndpoint"),
+			ClientID:                         oidc.Get("ClientId"),
+			AuthenticationRequestExtraParams: stringMap(oidc, "AuthenticationRequestExtraParams"),
+			OnUnauthenticatedRequest:         cmp.Or(oidc.Get("OnUnauthenticatedRequest"), defaultOnUnauthenticated),
+			Scope:                            cmp.Or(oidc.Get("Scope"), defaultScope),
+			SessionCookieName:                cmp.Or(oidc.Get("SessionCookieName"), defaultSessionCookie),
+			SessionTimeout:                   timeout,
+		}
+	}
+
+	if cognito := structMembers(form, "AuthenticateCognitoConfig"); cognito != nil {
+		timeout, err := sessionTimeout(cognito)
+		if err != nil {
+			return err
+		}
+
+		action.AuthenticateCognitoConfig = &AuthenticateCognitoActionConfig{
+			UserPoolArn:                      cognito.Get("UserPoolArn"),
+			UserPoolClientID:                 cognito.Get("UserPoolClientId"),
+			UserPoolDomain:                   cognito.Get("UserPoolDomain"),
+			AuthenticationRequestExtraParams: stringMap(cognito, "AuthenticationRequestExtraParams"),
+			OnUnauthenticatedRequest:         cmp.Or(cognito.Get("OnUnauthenticatedRequest"), defaultOnUnauthenticated),
+			Scope:                            cmp.Or(cognito.Get("Scope"), defaultScope),
+			SessionCookieName:                cmp.Or(cognito.Get("SessionCookieName"), defaultSessionCookie),
+			SessionTimeout:                   timeout,
+		}
+	}
+
+	return nil
+}
+
+// Defaults of the authentication actions.
+const (
+	defaultOnUnauthenticated = "authenticate"
+	defaultScope             = "openid"
+	defaultSessionCookie     = "AWSELBAuthSessionCookie"
+	defaultSessionTimeout    = 604800
+)
+
+func sessionTimeout(form url.Values) (int, error) {
+	timeout, err := intMember(form, "SessionTimeout")
+
+	return cmp.Or(timeout, defaultSessionTimeout), err
+}
+
+func jwtValidationConfig(form url.Values) *JwtValidationActionConfig {
+	cfg := &JwtValidationActionConfig{Issuer: form.Get("Issuer"), JwksEndpoint: form.Get("JwksEndpoint")}
+
+	for _, member := range memberList(form, "AdditionalClaims") {
+		cfg.AdditionalClaims = append(cfg.AdditionalClaims, JwtClaim{
+			Format: member.Get("Format"),
+			Name:   member.Get("Name"),
+			Values: stringList(member, "Values"),
+		})
+	}
+
+	return cfg
 }
 
 func forwardConfig(form url.Values) *ForwardActionConfig {
@@ -146,18 +250,34 @@ func conditionList(form url.Values) []RuleCondition {
 	conditions := make([]RuleCondition, 0, len(members))
 
 	for _, member := range members {
-		condition := RuleCondition{Field: member.Get("Field"), Values: stringList(member, "Values")}
-
-		for _, config := range conditionConfigs {
-			if values := stringList(member, config+".Values"); len(values) > 0 {
-				condition.Values = values
-			}
-		}
-
-		conditions = append(conditions, condition)
+		conditions = append(conditions, ruleCondition(member))
 	}
 
 	return conditions
+}
+
+func ruleCondition(form url.Values) RuleCondition {
+	condition := RuleCondition{Field: form.Get("Field"), Values: stringList(form, "Values")}
+
+	for _, name := range conditionConfigs {
+		config := structMembers(form, name)
+		if values := stringList(config, "Values"); len(values) > 0 {
+			condition.Values = values
+		}
+
+		if regex := stringList(config, "RegexValues"); len(regex) > 0 {
+			condition.RegexValues = regex
+		}
+	}
+
+	condition.HTTPHeaderName = form.Get("HttpHeaderConfig.HttpHeaderName")
+
+	for _, pair := range memberList(structMembers(form, "QueryStringConfig"), "Values") {
+		condition.QueryStrings = append(condition.QueryStrings,
+			QueryStringPair{Key: pair.Get("Key"), Value: pair.Get("Value")})
+	}
+
+	return condition
 }
 
 // conditionConfigs names the typed configurations that hold a list of values.
