@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -465,6 +466,83 @@ func TestCloudWatch_ListMetrics(t *testing.T) {
 	})
 }
 
+func TestCloudWatch_ListMetrics_Pages(t *testing.T) {
+	client := newCloudWatchClient(t)
+	namespace := "Kumo/ListPages"
+
+	data := make([]types.MetricDatum, 501)
+	for i := range data {
+		data[i] = metricDatum(fmt.Sprintf("Metric%03d", i), 1)
+	}
+
+	putMetricData(t, client, namespace, data...)
+
+	input := &cloudwatch.ListMetricsInput{Namespace: aws.String(namespace), IncludeLinkedAccounts: aws.Bool(true)}
+	seen := map[string]bool{}
+
+	var sizes, accounts []int
+
+	for paginator := cloudwatch.NewListMetricsPaginator(client, input); paginator.HasMorePages() && len(sizes) < 3; {
+		page, err := paginator.NextPage(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		for _, m := range page.Metrics {
+			seen[aws.ToString(m.MetricName)] = true
+		}
+
+		sizes = append(sizes, len(page.Metrics))
+		accounts = append(accounts, len(page.OwningAccounts))
+	}
+
+	if !slices.Equal(sizes, []int{500, 1}) || len(seen) != len(data) {
+		t.Errorf("pages of %v metrics, %d of them distinct, want [500 1] and %d", sizes, len(seen), len(data))
+	}
+
+	if !slices.Equal(accounts, sizes) {
+		t.Errorf("pages of %v owning accounts, want one for each metric %v", accounts, sizes)
+	}
+}
+
+func TestCloudWatch_ListMetrics_Filters(t *testing.T) {
+	client := newCloudWatchClient(t)
+	namespace := "Kumo/ListFilters"
+
+	old := metricDatum("Old", 1)
+	old.Timestamp = aws.Time(time.Now().Add(-4 * time.Hour))
+
+	putMetricData(t, client, namespace, old, metricDatum("Recent", 1))
+
+	list := func(input cloudwatch.ListMetricsInput) []string {
+		input.Namespace = aws.String(namespace)
+
+		out, err := client.ListMetrics(t.Context(), &input)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		names := []string{}
+		for _, m := range out.Metrics {
+			names = append(names, aws.ToString(m.MetricName))
+		}
+
+		if len(out.OwningAccounts) != 0 && !aws.ToBool(input.IncludeLinkedAccounts) {
+			t.Errorf("OwningAccounts = %v without IncludeLinkedAccounts", out.OwningAccounts)
+		}
+
+		return names
+	}
+
+	golden.New(t).Assert(t.Name(), map[string][]string{
+		"all":            list(cloudwatch.ListMetricsInput{}),
+		"recentlyActive": list(cloudwatch.ListMetricsInput{RecentlyActive: types.RecentlyActivePt3h}),
+		"otherAccount": list(cloudwatch.ListMetricsInput{
+			IncludeLinkedAccounts: aws.Bool(true), OwningAccount: aws.String("123456789012"),
+		}),
+	})
+}
+
 // putAlarm creates or updates the alarm and deletes it when the test ends.
 func putAlarm(t *testing.T, client *cloudwatch.Client, input *cloudwatch.PutMetricAlarmInput) {
 	t.Helper()
@@ -775,6 +853,12 @@ func TestCloudWatch_RefusedRequests(t *testing.T) {
 		return refusalFrom(t, err)
 	}
 
+	list := func(input cloudwatch.ListMetricsInput) refusal {
+		_, err := client.ListMetrics(t.Context(), &input)
+
+		return refusalFrom(t, err)
+	}
+
 	expression := func(id, text string) types.MetricDataQuery {
 		return types.MetricDataQuery{Id: aws.String(id), Expression: aws.String(text)}
 	}
@@ -784,6 +868,8 @@ func TestCloudWatch_RefusedRequests(t *testing.T) {
 		"idUsedTwice":            data(expression("e1", "TIME_SERIES(1)"), expression("e1", "TIME_SERIES(2)")),
 		"search":                 data(expression("e1", `SEARCH('{Kumo} x', 'Sum', 60)`)),
 		"scalarResult":           data(expression("e1", "1 + 1")),
+		"listRecentlyActive":     list(cloudwatch.ListMetricsInput{RecentlyActive: "PT1H"}),
+		"listNextToken":          list(cloudwatch.ListMetricsInput{NextToken: aws.String("not-a-token")}),
 		"setStateOfMissingAlarm": refusalFrom(t, missingErr),
 		"historyMaxRecords":      history(cloudwatch.DescribeAlarmHistoryInput{MaxRecords: aws.Int32(101)}),
 		"historyNextToken":       history(cloudwatch.DescribeAlarmHistoryInput{NextToken: aws.String("not-a-token")}),

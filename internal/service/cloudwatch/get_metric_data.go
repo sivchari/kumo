@@ -214,7 +214,7 @@ func parseMetricDataToken(token string) (metricDataToken, error) {
 	seconds, atErr := strconv.ParseInt(at, 10, 64)
 
 	if !ok || indexErr != nil || atErr != nil || i < 0 {
-		return metricDataToken{}, &Error{Code: errInvalidNextToken, Message: "The service couldn't process the NextToken"}
+		return metricDataToken{}, errUnusableNextToken
 	}
 
 	return metricDataToken{index: i, at: seconds}, nil

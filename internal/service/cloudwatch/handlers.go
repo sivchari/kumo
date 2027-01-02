@@ -30,6 +30,9 @@ const (
 	errValidation           = "ValidationError"
 )
 
+// errUnusableNextToken answers a NextToken that no page of the operation held.
+var errUnusableNextToken = &Error{Code: errInvalidNextToken, Message: "The service couldn't process the NextToken"}
+
 // Action names, shared with service.go's action registration and the CBOR
 // dispatcher's switch.
 const (

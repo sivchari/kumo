@@ -211,7 +211,7 @@ type ListMetricsRequest struct {
 	NextToken          string            `json:"NextToken,omitempty"`
 	RecentlyActive     string            `json:"RecentlyActive,omitempty"`
 	IncludeLinkedAccts *bool             `json:"IncludeLinkedAccounts,omitempty"`
-	OwnAcctOnly        *bool             `json:"OwningAccount,omitempty"`
+	OwningAccount      queryString       `json:"OwningAccount,omitempty"`
 }
 
 // DimensionFilter is used for filtering metrics by dimension.

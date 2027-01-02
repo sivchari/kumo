@@ -16,9 +16,6 @@
       {
         "MetricName": "Latency"
       }
-    ],
-    "OwningAccounts": [
-      "000000000000"
     ]
   },
   "statistics": {

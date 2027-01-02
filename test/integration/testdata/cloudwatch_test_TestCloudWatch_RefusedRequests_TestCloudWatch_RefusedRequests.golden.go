@@ -49,6 +49,16 @@
     "Code": "InvalidParameterValue",
     "Message": "The Id \"e1\" is used by more than one query"
   },
+  "listNextToken": {
+    "Status": 400,
+    "Code": "InvalidNextToken",
+    "Message": "The service couldn't process the NextToken"
+  },
+  "listRecentlyActive": {
+    "Status": 400,
+    "Code": "InvalidParameterValue",
+    "Message": "The parameter RecentlyActive must be PT3H"
+  },
   "noStatistics": {
     "Status": 400,
     "Code": "MissingParameter",
