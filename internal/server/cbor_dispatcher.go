@@ -156,9 +156,12 @@ func WriteCBORError(w http.ResponseWriter, code, message string, status int) {
 	w.Header().Set("x-amzn-RequestId", uuid.New().String())
 	w.WriteHeader(status)
 
+	// The SDKs read the message of some error shapes from Message and of others
+	// from message, and ignore the key a shape does not have.
 	errorResponse := map[string]string{
 		errFieldType:    code,
 		errFieldMessage: message,
+		"Message":       message,
 	}
 
 	encoded, err := cbor.Marshal(errorResponse)

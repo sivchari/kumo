@@ -133,6 +133,7 @@ func TestQueryProtocol_TaggingRepliesHaveResultElement(t *testing.T) {
 	const arn = "arn:aws:cloudwatch:us-east-1:000000000000:alarm:tagged"
 
 	svc := New(NewMemoryStorage(""))
+	putTestAlarm(t, svc, "tagged")
 
 	for action, form := range map[string]url.Values{
 		actionTagResource:   {"Tags.member.1.Key": {"env"}, "Tags.member.1.Value": {"test"}},
