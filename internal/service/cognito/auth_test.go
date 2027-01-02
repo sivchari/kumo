@@ -73,7 +73,7 @@ func TestAuthenticate_SavedResetRequired(t *testing.T) {
 	store := restored(t, `{
 		"userPools": {"us-east-1_pool": {"ID": "us-east-1_pool"}},
 		"userPoolClients": {"client": {"ClientID": "client", "UserPoolID": "us-east-1_pool"}},
-		"users": {"us-east-1_pool": {"bob": {"Username": "bob", "UserPoolID": "us-east-1_pool",
+		"users": {"us-east-1_pool": {"bob": {"Username": "bob", "UserPoolID": "us-east-1_pool", "Enabled": true,
 			"Password": "Passw0rd!", "UserStatus": "RESET_REQUIRED"}}}
 	}`)
 

@@ -83,6 +83,10 @@ func (s *MemoryStorage) ForgotPassword(_ context.Context, clientID, username str
 		return nil, err
 	}
 
+	if !user.Enabled {
+		return nil, &ServiceError{Code: errNotAuthorized, Message: msgUserDisabled}
+	}
+
 	// Their temporary password is replaced by signing in with it.
 	if user.UserStatus == UserStatusForceChangePassword {
 		return nil, &ServiceError{Code: errNotAuthorized, Message: "User password cannot be reset in the current state."}

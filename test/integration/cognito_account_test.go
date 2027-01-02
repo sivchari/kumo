@@ -290,6 +290,78 @@ func TestCognito_RevokeToken(t *testing.T) {
 	}
 }
 
+// TestCognito_AdminConfirmSignUp checks that an administrator confirms a user
+// who signed up, who can then sign in.
+func TestCognito_AdminConfirmSignUp(t *testing.T) {
+	t.Parallel()
+
+	client := newCognitoClient(t)
+	ctx := t.Context()
+	poolID := createCognitoPool(t, client, &cognitoidentityprovider.CreateUserPoolInput{})
+	clientID := createCognitoClientID(t, client, poolID)
+
+	if _, err := signUpCognitoUser(ctx, client, clientID, "signedup"); err != nil {
+		t.Fatal(err)
+	}
+
+	confirm := func() error {
+		_, err := client.AdminConfirmSignUp(ctx, &cognitoidentityprovider.AdminConfirmSignUpInput{
+			UserPoolId: aws.String(poolID), Username: aws.String("signedup"),
+		})
+
+		return err
+	}
+
+	if err := confirm(); err != nil {
+		t.Fatal(err)
+	}
+
+	cognitoTokens(t, client, clientID, "signedup", cognitoPassword)
+	assertAPIErrorCode(t, confirm(), "NotAuthorizedException")
+}
+
+// TestCognito_DisableUser checks that a disabled user cannot sign in, keeps no
+// session, and signs in again once enabled.
+func TestCognito_DisableUser(t *testing.T) {
+	t.Parallel()
+
+	client := newCognitoClient(t)
+	ctx := t.Context()
+	poolID := createCognitoPool(t, client, &cognitoidentityprovider.CreateUserPoolInput{})
+	clientID := createCognitoClientID(t, client, poolID)
+
+	createCognitoUser(t, client, poolID, "self")
+	confirmCognitoUser(t, client, poolID, "self")
+	tokens := cognitoTokens(t, client, clientID, "self", cognitoPassword)
+
+	if _, err := client.AdminDisableUser(ctx, &cognitoidentityprovider.AdminDisableUserInput{
+		UserPoolId: aws.String(poolID), Username: aws.String("self"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := signInCognitoUser(ctx, client, clientID, "self", cognitoPassword)
+	assertAPIErrorCode(t, err, "NotAuthorizedException")
+
+	_, err = client.GetUser(ctx, &cognitoidentityprovider.GetUserInput{AccessToken: tokens.AccessToken})
+	assertAPIErrorCode(t, err, "NotAuthorizedException")
+
+	out, err := client.AdminGetUser(ctx, &cognitoidentityprovider.AdminGetUserInput{
+		UserPoolId: aws.String(poolID), Username: aws.String("self"),
+	})
+	if err != nil || out.Enabled {
+		t.Fatalf("AdminGetUser = %+v, %v, want a disabled user", out, err)
+	}
+
+	if _, err := client.AdminEnableUser(ctx, &cognitoidentityprovider.AdminEnableUserInput{
+		UserPoolId: aws.String(poolID), Username: aws.String("self"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	cognitoTokens(t, client, clientID, "self", cognitoPassword)
+}
+
 // TestCognito_UpdateUserPoolClient checks that an update keeps the ID, secret
 // and name of a client and resets the settings that it leaves out.
 func TestCognito_UpdateUserPoolClient(t *testing.T) {
