@@ -220,12 +220,42 @@ type UntagDeliveryStreamInput struct {
 // UntagDeliveryStreamOutput is the output for UntagDeliveryStream.
 type UntagDeliveryStreamOutput struct{}
 
+// transformationEvent is what a Lambda function that transforms records is
+// invoked with.
+type transformationEvent struct {
+	InvocationID      string                 `json:"invocationId"`
+	DeliveryStreamARN string                 `json:"deliveryStreamArn"`
+	Region            string                 `json:"region"`
+	Records           []transformationRecord `json:"records"`
+}
+
+// transformationRecord is a record of a transformationEvent. The time is in
+// milliseconds since the epoch.
+type transformationRecord struct {
+	RecordID                    string `json:"recordId"`
+	ApproximateArrivalTimestamp int64  `json:"approximateArrivalTimestamp"`
+	Data                        []byte `json:"data"`
+}
+
+// transformationResponse is what such a function returns.
+type transformationResponse struct {
+	Records []transformedRecord `json:"records"`
+}
+
+// transformedRecord is a record of a transformationResponse.
+type transformedRecord struct {
+	RecordID string `json:"recordId"`
+	Result   string `json:"result"`
+	Data     string `json:"data"`
+}
+
 // failedRecord is a record that goes to the error output, and why.
 type failedRecord struct {
-	record   StoredRecord
-	code     string
-	message  string
-	attempts int
+	record    StoredRecord
+	code      string
+	message   string
+	attempts  int
+	lambdaARN string
 }
 
 // errorDocument is the line Firehose writes for a record that failed.
@@ -236,6 +266,7 @@ type errorDocument struct {
 	ErrorMessage           string `json:"errorMessage"`
 	AttemptEndingTimestamp int64  `json:"attemptEndingTimestamp"`
 	RawData                []byte `json:"rawData"`
+	LambdaARN              string `json:"lambdaARN,omitempty"`
 }
 
 // Error represents a service error.

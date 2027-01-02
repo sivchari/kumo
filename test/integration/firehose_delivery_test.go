@@ -6,7 +6,9 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"encoding/json"
 	"io"
+	"net/http"
 	"regexp"
 	"slices"
 	"strings"
@@ -30,6 +32,7 @@ var (
 	objectNameStamp = regexp.MustCompile(`\d{4}(-\d{2}){5}-[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}`)
 	hourPrefix      = regexp.MustCompile(`\d{4}/\d{2}/\d{2}/\d{2}/`)
 	yearPrefix      = regexp.MustCompile(`year=\d{4}`)
+	errorTimestamps = regexp.MustCompile(`("\w+Timestamp"):\d+`)
 )
 
 // deliveredObject is what a delivery stream wrote, without what differs from
@@ -245,6 +248,133 @@ func TestFirehose_DeliverFromCloudWatchLogs(t *testing.T) {
 	golden.New(t).Assert(t.Name(), waitForObjects(t, buckets, bucket, 1))
 }
 
+// transformRecords is a function that drops, fails or forgets the records that
+// ask for it, and puts the Region of the event after the others.
+func transformRecords(w http.ResponseWriter, r *http.Request) {
+	var event struct {
+		Region  string `json:"region"`
+		Records []struct {
+			RecordID string `json:"recordId"`
+			Data     []byte `json:"data"`
+		} `json:"records"`
+	}
+
+	if err := json.NewDecoder(r.Body).Decode(&event); err != nil {
+		w.Header().Set("X-Amz-Function-Error", "Unhandled")
+
+		return
+	}
+
+	type answer struct {
+		RecordID string `json:"recordId"`
+		Result   string `json:"result"`
+		Data     []byte `json:"data,omitempty"`
+	}
+
+	answers := []answer{}
+
+	for _, record := range event.Records {
+		switch string(record.Data) {
+		case "forget":
+		case "drop":
+			answers = append(answers, answer{RecordID: record.RecordID, Result: "Dropped"})
+		case "fail":
+			answers = append(answers, answer{RecordID: record.RecordID, Result: "ProcessingFailed"})
+		default:
+			data := strings.ToUpper(string(record.Data)) + " " + event.Region + "\n"
+			answers = append(answers, answer{RecordID: record.RecordID, Result: "Ok", Data: []byte(data)})
+		}
+	}
+
+	_ = json.NewEncoder(w).Encode(map[string]any{"records": answers})
+}
+
+// The records of a stream with a Lambda processor are delivered as the function
+// returns them, and those it did not process go to the error output.
+func TestFirehose_LambdaTransformation(t *testing.T) {
+	t.Parallel()
+
+	client, buckets := createFirehoseClient(t), newS3Client(t)
+	function := lambdaBackend(t, "test-firehose-transform", transformRecords)
+	name, bucket := "test-deliver-lambda", "test-firehose-deliver-lambda"
+	newDeliveryBucket(t, buckets, bucket)
+	createDeliveryStream(t, client, &firehose.CreateDeliveryStreamInput{
+		DeliveryStreamName: aws.String(name),
+		ExtendedS3DestinationConfiguration: &types.ExtendedS3DestinationConfiguration{
+			BucketARN:               aws.String("arn:aws:s3:::" + bucket),
+			RoleARN:                 aws.String(firehoseRoleARN),
+			Prefix:                  aws.String("ok/"),
+			BufferingHints:          buffering(1, 0),
+			ProcessingConfiguration: lambdaProcessing(function),
+		},
+	})
+
+	putRecords(t, client, name, "keep", "drop", "fail", "forget", "also")
+
+	objects := waitForObjects(t, buckets, bucket, 2)
+	for i := range objects {
+		// The times of the error documents and the name of the function differ
+		// from run to run.
+		objects[i].Body = errorTimestamps.ReplaceAllString(objects[i].Body, "$1:0")
+		objects[i].Body = strings.ReplaceAll(objects[i].Body, function, "function")
+	}
+
+	golden.New(t).Assert(t.Name(), objects)
+}
+
+// A function that serves the Runtime API transforms records as one behind an
+// InvokeEndpoint does.
+func TestFirehose_LambdaTransformationByRuntimeHandler(t *testing.T) {
+	t.Parallel()
+
+	client, buckets := createFirehoseClient(t), newS3Client(t)
+	functions := newLambdaClient(t)
+	function := uniqueName("test-firehose-runtime")
+	startRuntimeFunction(t, functions, function, 0)
+	invokeUntilServed(t, functions, function)
+
+	name, bucket := "test-deliver-runtime", "test-firehose-deliver-runtime"
+	newDeliveryBucket(t, buckets, bucket)
+	createDeliveryStream(t, client, &firehose.CreateDeliveryStreamInput{
+		DeliveryStreamName: aws.String(name),
+		ExtendedS3DestinationConfiguration: &types.ExtendedS3DestinationConfiguration{
+			BucketARN:               aws.String("arn:aws:s3:::" + bucket),
+			RoleARN:                 aws.String(firehoseRoleARN),
+			BufferingHints:          buffering(1, 0),
+			ProcessingConfiguration: lambdaProcessing(function),
+		},
+	})
+
+	putRecords(t, client, name, "kept")
+	golden.New(t).Assert(t.Name(), waitForObjects(t, buckets, bucket, 1))
+}
+
+// The records of a processor whose function does not exist go to the error
+// output, which says so.
+func TestFirehose_LambdaTransformationWithoutFunction(t *testing.T) {
+	t.Parallel()
+
+	client, buckets := createFirehoseClient(t), newS3Client(t)
+	name, bucket := "test-deliver-no-function", "test-firehose-deliver-no-function"
+	newDeliveryBucket(t, buckets, bucket)
+	createDeliveryStream(t, client, &firehose.CreateDeliveryStreamInput{
+		DeliveryStreamName: aws.String(name),
+		ExtendedS3DestinationConfiguration: &types.ExtendedS3DestinationConfiguration{
+			BucketARN:               aws.String("arn:aws:s3:::" + bucket),
+			RoleARN:                 aws.String(firehoseRoleARN),
+			BufferingHints:          buffering(1, 0),
+			ProcessingConfiguration: lambdaProcessing("test-firehose-no-such-function"),
+		},
+	})
+
+	putRecords(t, client, name, "lost")
+
+	objects := waitForObjects(t, buckets, bucket, 1)
+	// The times of the error document differ from run to run.
+	objects[0].Body = errorTimestamps.ReplaceAllString(objects[0].Body, "$1:0")
+	golden.New(t).Assert(t.Name(), objects)
+}
+
 // A record that cannot be processed is written to the error output.
 func TestFirehose_DeliveryErrorOutput(t *testing.T) {
 	t.Parallel()
@@ -269,6 +399,6 @@ func TestFirehose_DeliveryErrorOutput(t *testing.T) {
 
 	objects := waitForObjects(t, buckets, bucket, 1)
 	// The times of the error document differ from run to run.
-	objects[0].Body = regexp.MustCompile(`("\w+Timestamp"):\d+`).ReplaceAllString(objects[0].Body, "$1:0")
+	objects[0].Body = errorTimestamps.ReplaceAllString(objects[0].Body, "$1:0")
 	golden.New(t).Assert(t.Name(), objects)
 }

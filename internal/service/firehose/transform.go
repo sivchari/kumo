@@ -3,6 +3,7 @@ package firehose
 import (
 	"bytes"
 	"compress/gzip"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -25,15 +26,20 @@ type processed struct {
 }
 
 // process runs the processors of the destination over batch and returns the
-// writes that deliver the result.
-func process(plan *deliveryPlan, batch []StoredRecord) []*pendingWrite {
+// writes that deliver the result. It fails only when ctx ends.
+func process(ctx context.Context, to Targets, plan *deliveryPlan, batch []StoredRecord) ([]*pendingWrite, error) {
 	result := processed{records: batch}
 
 	result.decompress(plan)
 	result.extractMessages(plan)
+
+	if err := result.transform(ctx, to, plan); err != nil {
+		return nil, err
+	}
+
 	result.delimit(plan)
 
-	return result.writes(plan, batch[0])
+	return result.writes(plan, batch[0]), nil
 }
 
 // writes returns the writes of the processed batch, whose oldest record is
