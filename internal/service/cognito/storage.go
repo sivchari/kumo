@@ -199,6 +199,8 @@ func (s *MemoryStorage) UnmarshalJSON(data []byte) error {
 		}
 	}
 
+	s.adoptEarlierMfaLocked()
+
 	for _, client := range s.UserPoolClients {
 		client.adoptEarlierTokenValidity()
 	}
@@ -282,6 +284,7 @@ func (s *MemoryStorage) UpdateUserPool(_ context.Context, req *UpdateUserPoolReq
 	pool.Name = cmp.Or(req.PoolName, pool.Name)
 	pool.LastModifiedDate = time.Now()
 	s.UserPools[pool.ID] = pool
+	s.repeatMfaLocked(pool)
 
 	s.saveLocked()
 
@@ -952,16 +955,19 @@ func (s *MemoryStorage) GetUserPoolMfaConfig(_ context.Context, userPoolID strin
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	if _, ok := s.UserPools[userPoolID]; !ok {
+	pool, ok := s.UserPools[userPoolID]
+	if !ok {
 		return nil, &ServiceError{Code: errUserPoolNotFound, Message: msgUserPoolNotFound}
 	}
 
-	cfg, ok := s.MfaConfigs[userPoolID]
-	if !ok {
-		return &MfaConfig{MfaConfiguration: defaultMfaConfiguration}, nil
+	var config MfaConfig
+	if factors := s.MfaConfigs[userPoolID]; factors != nil {
+		config = *factors
 	}
 
-	return cfg, nil
+	config.MfaConfiguration = cmp.Or(pool.MFAConfiguration, defaultMfaConfiguration)
+
+	return &config, nil
 }
 
 // SetUserPoolMfaConfig sets the MFA configuration for a user pool.
@@ -969,10 +975,17 @@ func (s *MemoryStorage) SetUserPoolMfaConfig(_ context.Context, userPoolID strin
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if _, ok := s.UserPools[userPoolID]; !ok {
+	stored, ok := s.UserPools[userPoolID]
+	if !ok {
 		return &ServiceError{Code: errUserPoolNotFound, Message: msgUserPoolNotFound}
 	}
 
+	// Whether MFA is on is a setting of the pool, which the configuration
+	// repeats.
+	pool := *stored
+	pool.MFAConfiguration = config.MfaConfiguration
+	pool.LastModifiedDate = time.Now()
+	s.UserPools[userPoolID] = &pool
 	s.MfaConfigs[userPoolID] = config
 
 	s.saveLocked()

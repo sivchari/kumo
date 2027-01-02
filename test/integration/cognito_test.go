@@ -579,6 +579,26 @@ func TestCognito_MfaConfig(t *testing.T) {
 	configGolden.Assert(t.Name()+"_set", out)
 	configGolden.Assert(t.Name()+"_after_set", get())
 
+	// The pool and its MFA configuration say the same, whichever was changed.
+	described, err := client.DescribeUserPool(ctx, &cognitoidentityprovider.DescribeUserPoolInput{UserPoolId: aws.String(poolID)})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := described.UserPool.MfaConfiguration; got != types.UserPoolMfaTypeOptional {
+		t.Errorf("DescribeUserPool has MFA %s after SetUserPoolMfaConfig, want OPTIONAL", got)
+	}
+
+	if _, err := client.UpdateUserPool(ctx, &cognitoidentityprovider.UpdateUserPoolInput{
+		UserPoolId: aws.String(poolID), MfaConfiguration: types.UserPoolMfaTypeOn,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := get().MfaConfiguration; got != types.UserPoolMfaTypeOn {
+		t.Errorf("GetUserPoolMfaConfig has MFA %s after UpdateUserPool, want ON", got)
+	}
+
 	set.UserPoolId = aws.String(testRegion() + "_missing")
 	_, err = client.SetUserPoolMfaConfig(ctx, set)
 	assertAPIErrorCode(t, err, "ResourceNotFoundException")
