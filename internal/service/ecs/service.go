@@ -25,6 +25,7 @@ func init() {
 type Service struct {
 	storage Storage
 	network Network
+	targets LoadBalancing
 	// scheduling serializes the changes of services and of their tasks.
 	scheduling sync.Mutex
 }

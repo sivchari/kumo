@@ -57,6 +57,7 @@ type Storage interface {
 	ListTasks(ctx context.Context, req *ListTasksRequest) ([]string, error)
 	ServiceOfTask(ctx context.Context, taskArn string) (*ServiceResource, bool)
 	ReconcileService(ctx context.Context, serviceArn string, blocks map[string]string) error
+	SwapServiceTargets(ctx context.Context, serviceArn string) (current, gone []TaskTarget)
 }
 
 // Option is a configuration option for MemoryStorage.
@@ -85,8 +86,10 @@ type MemoryStorage struct {
 	Services        map[string]*ServiceResource `json:"services"`
 	// ServiceTasks are the running tasks of each service, oldest first.
 	ServiceTasks map[string][]string `json:"serviceTasks,omitempty"`
-	region       string
-	dataDir      string
+	// ServiceTargets are what each service has registered with target groups.
+	ServiceTargets map[string][]TaskTarget `json:"serviceTargets,omitempty"`
+	region         string
+	dataDir        string
 }
 
 // NewMemoryStorage creates a new in-memory storage.
@@ -103,6 +106,7 @@ func NewMemoryStorage(opts ...Option) *MemoryStorage {
 		Tasks:           make(map[string]*Task),
 		Services:        make(map[string]*ServiceResource),
 		ServiceTasks:    make(map[string][]string),
+		ServiceTargets:  make(map[string][]TaskTarget),
 		region:          region,
 	}
 	for _, o := range opts {
@@ -166,6 +170,10 @@ func (m *MemoryStorage) UnmarshalJSON(data []byte) error {
 
 	if m.ServiceTasks == nil {
 		m.ServiceTasks = make(map[string][]string)
+	}
+
+	if m.ServiceTargets == nil {
+		m.ServiceTargets = make(map[string][]TaskTarget)
 	}
 
 	return nil

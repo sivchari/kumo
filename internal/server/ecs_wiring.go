@@ -9,7 +9,8 @@ import (
 )
 
 // wireECS lets the tasks of ECS services take their addresses from the subnets
-// that EC2 holds.
+// that EC2 holds, and registers them with the target groups of Elastic Load
+// Balancing.
 func wireECS(registry *service.Registry) {
 	tasks, ok := lookupService[*ecs.Service](registry, "ecs")
 	if !ok {
@@ -18,6 +19,13 @@ func wireECS(registry *service.Registry) {
 
 	if ec2Svc, ok := lookupService[*ec2.Service](registry, "ec2"); ok {
 		tasks.SetNetwork(&ecsNetwork{storage: ec2Svc.Storage()})
+	}
+
+	// Matched by its methods rather than its type, as for Auto Scaling.
+	if elbSvc, ok := registry.Get("elasticloadbalancingv2"); ok {
+		if targets, ok := elbSvc.(ecs.LoadBalancing); ok {
+			tasks.SetLoadBalancing(targets)
+		}
 	}
 }
 

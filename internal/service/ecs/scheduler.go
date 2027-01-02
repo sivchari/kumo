@@ -54,7 +54,38 @@ func (s *Service) schedule(ctx context.Context, svc *ServiceResource) error {
 		return fmt.Errorf("reconcile service %s: %w", svc.ServiceName, err)
 	}
 
+	s.syncTargets(ctx, svc.ServiceArn)
+
 	return nil
+}
+
+// createAndSchedule creates a service that can run and starts its tasks.
+func (s *Service) createAndSchedule(ctx context.Context, req *CreateServiceRequest) (*ServiceResource, error) {
+	if err := s.checkCreate(ctx, req); err != nil {
+		return nil, err
+	}
+
+	svc, err := s.storage.CreateService(ctx, req)
+	if err != nil {
+		return nil, fmt.Errorf("create service: %w", err)
+	}
+
+	return svc, s.schedule(ctx, svc)
+}
+
+// updateAndSchedule updates a service to one that can run and brings its tasks
+// in line.
+func (s *Service) updateAndSchedule(ctx context.Context, req *UpdateServiceRequest) (*ServiceResource, error) {
+	if err := s.checkUpdate(ctx, req); err != nil {
+		return nil, err
+	}
+
+	svc, err := s.storage.UpdateService(ctx, req)
+	if err != nil {
+		return nil, fmt.Errorf("update service: %w", err)
+	}
+
+	return svc, s.schedule(ctx, svc)
 }
 
 // rescheduleOwner replaces a task of a service that stopped.
