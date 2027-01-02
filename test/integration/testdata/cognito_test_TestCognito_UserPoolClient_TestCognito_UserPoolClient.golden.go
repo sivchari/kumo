@@ -14,10 +14,10 @@
     "CallbackURLs": [
       "https://example.com/callback"
     ],
-    "ClientId": "83230ff3-7e70-46eb-80c6-c3",
+    "ClientId": "edbabf8e-3782-4f57-980e-bc",
     "ClientName": "test-configured-client",
-    "ClientSecret": "j+XE6iZhEtJtODkowOuQR9nVmMFzcmx0+lWaYKOh4sw=",
-    "CreationDate": "2027-01-02T06:51:25Z",
+    "ClientSecret": "DC0Qp8Bbsq2hBn6Q7m2J6o8akcgtAbckIllj+S1DQbs=",
+    "CreationDate": "2027-01-02T07:54:13Z",
     "DefaultRedirectURI": null,
     "EnablePropagateAdditionalUserContextData": null,
     "EnableTokenRevocation": null,
@@ -26,7 +26,7 @@
       "ALLOW_REFRESH_TOKEN_AUTH"
     ],
     "IdTokenValidity": 45,
-    "LastModifiedDate": "2027-01-02T06:51:25Z",
+    "LastModifiedDate": "2027-01-02T07:54:13Z",
     "LogoutURLs": [
       "https://example.com/logout"
     ],
@@ -37,8 +37,12 @@
     "SupportedIdentityProviders": [
       "COGNITO"
     ],
-    "TokenValidityUnits": null,
-    "UserPoolId": "us-east-1_1a1aa1d65",
+    "TokenValidityUnits": {
+      "AccessToken": "minutes",
+      "IdToken": "minutes",
+      "RefreshToken": "days"
+    },
+    "UserPoolId": "us-east-1_9c82a7c5e",
     "WriteAttributes": null
   },
   "ResultMetadata": {}

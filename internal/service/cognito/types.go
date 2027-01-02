@@ -144,8 +144,9 @@ type UserPoolClient struct {
 	CreationDate                    time.Time
 	LastModifiedDate                time.Time
 	RefreshTokenValidity            int32
-	AccessTokenValidity             int32
-	IDTokenValidity                 int32
+	AccessTokenValidity             int32 // 0 when the client says nothing
+	IDTokenValidity                 int32 // 0 when the client says nothing
+	TokenValidityUnits              *TokenValidityUnits
 	ExplicitAuthFlows               []string
 	SupportedIdentityProviders      []string
 	CallbackURLs                    []string
@@ -153,6 +154,13 @@ type UserPoolClient struct {
 	AllowedOAuthFlows               []string
 	AllowedOAuthScopes              []string
 	AllowedOAuthFlowsUserPoolClient bool
+}
+
+// TokenValidityUnits are the units of the token validity of a client.
+type TokenValidityUnits struct {
+	AccessToken  string `json:"AccessToken,omitempty"`
+	IDToken      string `json:"IdToken,omitempty"`
+	RefreshToken string `json:"RefreshToken,omitempty"`
 }
 
 // User represents a user in a user pool.
@@ -457,19 +465,20 @@ type DeleteUserPoolResponse struct{}
 
 // CreateUserPoolClientRequest is the request for CreateUserPoolClient.
 type CreateUserPoolClientRequest struct {
-	UserPoolID                      string   `json:"UserPoolId"`
-	ClientName                      string   `json:"ClientName"`
-	GenerateSecret                  bool     `json:"GenerateSecret,omitempty"`
-	RefreshTokenValidity            int32    `json:"RefreshTokenValidity,omitempty"`
-	AccessTokenValidity             int32    `json:"AccessTokenValidity,omitempty"`
-	IDTokenValidity                 int32    `json:"IdTokenValidity,omitempty"`
-	ExplicitAuthFlows               []string `json:"ExplicitAuthFlows,omitempty"`
-	SupportedIdentityProviders      []string `json:"SupportedIdentityProviders,omitempty"`
-	CallbackURLs                    []string `json:"CallbackURLs,omitempty"`
-	LogoutURLs                      []string `json:"LogoutURLs,omitempty"`
-	AllowedOAuthFlows               []string `json:"AllowedOAuthFlows,omitempty"`
-	AllowedOAuthScopes              []string `json:"AllowedOAuthScopes,omitempty"`
-	AllowedOAuthFlowsUserPoolClient bool     `json:"AllowedOAuthFlowsUserPoolClient,omitempty"`
+	UserPoolID                      string              `json:"UserPoolId"`
+	ClientName                      string              `json:"ClientName"`
+	GenerateSecret                  bool                `json:"GenerateSecret,omitempty"`
+	RefreshTokenValidity            int32               `json:"RefreshTokenValidity,omitempty"`
+	AccessTokenValidity             int32               `json:"AccessTokenValidity,omitempty"`
+	IDTokenValidity                 int32               `json:"IdTokenValidity,omitempty"`
+	TokenValidityUnits              *TokenValidityUnits `json:"TokenValidityUnits,omitempty"`
+	ExplicitAuthFlows               []string            `json:"ExplicitAuthFlows,omitempty"`
+	SupportedIdentityProviders      []string            `json:"SupportedIdentityProviders,omitempty"`
+	CallbackURLs                    []string            `json:"CallbackURLs,omitempty"`
+	LogoutURLs                      []string            `json:"LogoutURLs,omitempty"`
+	AllowedOAuthFlows               []string            `json:"AllowedOAuthFlows,omitempty"`
+	AllowedOAuthScopes              []string            `json:"AllowedOAuthScopes,omitempty"`
+	AllowedOAuthFlowsUserPoolClient bool                `json:"AllowedOAuthFlowsUserPoolClient,omitempty"`
 }
 
 // CreateUserPoolClientResponse is the response for CreateUserPoolClient.
@@ -479,22 +488,23 @@ type CreateUserPoolClientResponse struct {
 
 // UserPoolClientOutput represents a user pool client in API responses.
 type UserPoolClientOutput struct {
-	ClientID                        string   `json:"ClientId"`
-	ClientName                      string   `json:"ClientName"`
-	UserPoolID                      string   `json:"UserPoolId"`
-	ClientSecret                    string   `json:"ClientSecret,omitempty"`
-	CreationDate                    float64  `json:"CreationDate"`
-	LastModifiedDate                float64  `json:"LastModifiedDate"`
-	RefreshTokenValidity            int32    `json:"RefreshTokenValidity"`
-	AccessTokenValidity             int32    `json:"AccessTokenValidity"`
-	IDTokenValidity                 int32    `json:"IdTokenValidity"`
-	ExplicitAuthFlows               []string `json:"ExplicitAuthFlows,omitempty"`
-	SupportedIdentityProviders      []string `json:"SupportedIdentityProviders,omitempty"`
-	CallbackURLs                    []string `json:"CallbackURLs,omitempty"`
-	LogoutURLs                      []string `json:"LogoutURLs,omitempty"`
-	AllowedOAuthFlows               []string `json:"AllowedOAuthFlows,omitempty"`
-	AllowedOAuthScopes              []string `json:"AllowedOAuthScopes,omitempty"`
-	AllowedOAuthFlowsUserPoolClient bool     `json:"AllowedOAuthFlowsUserPoolClient"`
+	ClientID                        string              `json:"ClientId"`
+	ClientName                      string              `json:"ClientName"`
+	UserPoolID                      string              `json:"UserPoolId"`
+	ClientSecret                    string              `json:"ClientSecret,omitempty"`
+	CreationDate                    float64             `json:"CreationDate"`
+	LastModifiedDate                float64             `json:"LastModifiedDate"`
+	RefreshTokenValidity            int32               `json:"RefreshTokenValidity"`
+	AccessTokenValidity             int32               `json:"AccessTokenValidity,omitempty"`
+	IDTokenValidity                 int32               `json:"IdTokenValidity,omitempty"`
+	TokenValidityUnits              *TokenValidityUnits `json:"TokenValidityUnits"`
+	ExplicitAuthFlows               []string            `json:"ExplicitAuthFlows,omitempty"`
+	SupportedIdentityProviders      []string            `json:"SupportedIdentityProviders,omitempty"`
+	CallbackURLs                    []string            `json:"CallbackURLs,omitempty"`
+	LogoutURLs                      []string            `json:"LogoutURLs,omitempty"`
+	AllowedOAuthFlows               []string            `json:"AllowedOAuthFlows,omitempty"`
+	AllowedOAuthScopes              []string            `json:"AllowedOAuthScopes,omitempty"`
+	AllowedOAuthFlowsUserPoolClient bool                `json:"AllowedOAuthFlowsUserPoolClient"`
 }
 
 // DescribeUserPoolClientRequest is the request for DescribeUserPoolClient.

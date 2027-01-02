@@ -19,7 +19,10 @@ func TestVerifyAccessToken(t *testing.T) {
 	}
 
 	pool := &UserPool{ID: testRegionName + "_pool", SigningKey: key}
-	client := &UserPoolClient{ClientID: "client", IDTokenValidity: 60, AccessTokenValidity: 30}
+	client := &UserPoolClient{
+		ClientID: "client", IDTokenValidity: 60, AccessTokenValidity: 30,
+		TokenValidityUnits: &TokenValidityUnits{AccessToken: unitMinutes, IDToken: unitMinutes},
+	}
 	issued := time.Unix(testNow, 0)
 	issue := func(username string) (idToken, accessToken string) {
 		t.Helper()

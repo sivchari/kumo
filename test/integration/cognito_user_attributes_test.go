@@ -3,37 +3,12 @@
 package integration
 
 import (
-	"encoding/base64"
-	"encoding/json"
-	"strings"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/cognitoidentityprovider"
 	"github.com/sivchari/golden"
 )
-
-// phoneNumberClaim returns the phone_number claim of an ID token.
-func phoneNumberClaim(t *testing.T, idToken *string) any {
-	t.Helper()
-
-	parts := strings.Split(aws.ToString(idToken), ".")
-	if len(parts) != 3 {
-		t.Fatalf("ID token has %d parts", len(parts))
-	}
-
-	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	claims := map[string]any{}
-	if err := json.Unmarshal(payload, &claims); err != nil {
-		t.Fatal(err)
-	}
-
-	return claims["phone_number"]
-}
 
 func TestCognito_UserAttributes(t *testing.T) {
 	client := newCognitoClient(t)
@@ -78,7 +53,7 @@ func TestCognito_UserAttributes(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		return phoneNumberClaim(t, out.AuthenticationResult.IdToken), out.AuthenticationResult.AccessToken
+		return tokenClaims(t, out.AuthenticationResult.IdToken)["phone_number"], out.AuthenticationResult.AccessToken
 	}
 
 	for _, change := range []struct {
