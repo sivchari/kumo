@@ -257,7 +257,7 @@ func (s *MemoryStorage) CreateRestAPI(_ context.Context, req *CreateRestAPIReque
 
 	s.saveLocked()
 
-	return api, nil
+	return api.clone(), nil
 }
 
 // GetRestAPI returns a REST API by ID.
@@ -270,7 +270,7 @@ func (s *MemoryStorage) GetRestAPI(_ context.Context, restAPIID string) (*RestAP
 		return nil, &ServiceError{Code: errRestAPINotFound, Message: msgInvalidRestAPIID}
 	}
 
-	return data.API, nil
+	return data.API.clone(), nil
 }
 
 // GetRestAPIs returns all REST APIs.
@@ -285,7 +285,7 @@ func (s *MemoryStorage) GetRestAPIs(_ context.Context, limit int32, _ string) ([
 	var apis []*RestAPI
 
 	for _, data := range s.RestAPIs {
-		apis = append(apis, data.API)
+		apis = append(apis, data.API.clone())
 
 		if int32(len(apis)) >= limit { //nolint:gosec // slice length bounded by limit parameter
 			break
@@ -341,7 +341,7 @@ func (s *MemoryStorage) CreateResource(_ context.Context, restAPIID, parentID, p
 
 	s.saveLocked()
 
-	return resource, nil
+	return resource.clone(), nil
 }
 
 // GetResource returns a resource by ID.
@@ -359,7 +359,7 @@ func (s *MemoryStorage) GetResource(_ context.Context, restAPIID, resourceID str
 		return nil, &ServiceError{Code: errResourceNotFound, Message: msgInvalidResourceID}
 	}
 
-	return resource, nil
+	return resource.clone(), nil
 }
 
 // GetResources returns all resources for a REST API.
@@ -379,7 +379,7 @@ func (s *MemoryStorage) GetResources(_ context.Context, restAPIID string, limit 
 	var resources []*Resource
 
 	for _, r := range data.Resources {
-		resources = append(resources, r)
+		resources = append(resources, r.clone())
 
 		if int32(len(resources)) >= limit { //nolint:gosec // slice length bounded by limit parameter
 			break
@@ -465,6 +465,8 @@ func (s *MemoryStorage) GetMethod(_ context.Context, restAPIID, resourceID, http
 		return nil, &ServiceError{Code: errMethodNotFound, Message: msgInvalidMethodID}
 	}
 
+	method = method.clone()
+
 	return &method, nil
 }
 
@@ -534,7 +536,7 @@ func (s *MemoryStorage) PutIntegration(_ context.Context, restAPIID, resourceID,
 
 	s.saveLocked()
 
-	return integration, nil
+	return integration.clone(), nil
 }
 
 // GetIntegration returns an integration.
@@ -561,7 +563,7 @@ func (s *MemoryStorage) GetIntegration(_ context.Context, restAPIID, resourceID,
 		return nil, &ServiceError{Code: errMethodNotFound, Message: "Integration not found"}
 	}
 
-	return method.MethodIntegration, nil
+	return method.MethodIntegration.clone(), nil
 }
 
 // CreateDeployment creates a new deployment.
@@ -597,7 +599,7 @@ func (s *MemoryStorage) CreateDeployment(_ context.Context, restAPIID string, re
 
 	s.saveLocked()
 
-	return deployment, nil
+	return deployment.clone(), nil
 }
 
 // GetDeployment returns a deployment.
@@ -615,7 +617,7 @@ func (s *MemoryStorage) GetDeployment(_ context.Context, restAPIID, deploymentID
 		return nil, &ServiceError{Code: errDeploymentNotFound, Message: msgInvalidDeploymentID}
 	}
 
-	return deployment, nil
+	return deployment.clone(), nil
 }
 
 // GetDeployments returns all deployments.
@@ -635,7 +637,7 @@ func (s *MemoryStorage) GetDeployments(_ context.Context, restAPIID string, limi
 	var deployments []*Deployment
 
 	for _, d := range data.Deployments {
-		deployments = append(deployments, d)
+		deployments = append(deployments, d.clone())
 
 		if int32(len(deployments)) >= limit { //nolint:gosec // slice length bounded by limit parameter
 			break
@@ -698,7 +700,7 @@ func (s *MemoryStorage) CreateStage(_ context.Context, restAPIID string, req *Cr
 
 	s.saveLocked()
 
-	return stage, nil
+	return stage.clone(), nil
 }
 
 // GetStage returns a stage.
@@ -716,7 +718,7 @@ func (s *MemoryStorage) GetStage(_ context.Context, restAPIID, stageName string)
 		return nil, &ServiceError{Code: errStageNotFound, Message: "Invalid stage identifier specified"}
 	}
 
-	return stage, nil
+	return stage.clone(), nil
 }
 
 // GetStages returns all stages.
@@ -732,7 +734,7 @@ func (s *MemoryStorage) GetStages(_ context.Context, restAPIID string) ([]*Stage
 	var stages []*Stage
 
 	for _, stage := range data.Stages {
-		stages = append(stages, stage)
+		stages = append(stages, stage.clone())
 	}
 
 	return stages, nil
@@ -787,7 +789,7 @@ func (s *MemoryStorage) CreateAuthorizer(_ context.Context, restAPIID string, re
 
 	s.saveLocked()
 
-	return authorizer, nil
+	return authorizer.clone(), nil
 }
 
 // GetAuthorizer returns an authorizer by ID.
@@ -805,7 +807,7 @@ func (s *MemoryStorage) GetAuthorizer(_ context.Context, restAPIID, authorizerID
 		return nil, &ServiceError{Code: errAuthorizerNotFound, Message: msgInvalidAuthorizerID}
 	}
 
-	return authorizer, nil
+	return authorizer.clone(), nil
 }
 
 // GetAuthorizers returns all authorizers for a REST API.
@@ -820,7 +822,7 @@ func (s *MemoryStorage) GetAuthorizers(_ context.Context, restAPIID string) ([]*
 
 	authorizers := make([]*Authorizer, 0, len(data.Authorizers))
 	for _, a := range data.Authorizers {
-		authorizers = append(authorizers, a)
+		authorizers = append(authorizers, a.clone())
 	}
 
 	return authorizers, nil
