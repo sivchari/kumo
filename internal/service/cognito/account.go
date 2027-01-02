@@ -34,6 +34,33 @@ func (s *Service) ChangePassword(w http.ResponseWriter, r *http.Request) {
 	writeEmpty(w, err)
 }
 
+// DeleteUser handles the DeleteUser API, with which users delete themselves.
+func (s *Service) DeleteUser(w http.ResponseWriter, r *http.Request) {
+	var req DeleteUserRequest
+	if !decodeCognitoRequest(w, r, &req) {
+		return
+	}
+
+	writeEmpty(w, s.storage.DeleteTokenUser(r.Context(), req.AccessToken))
+}
+
+// DeleteTokenUser deletes the user whom accessToken stands for.
+func (s *MemoryStorage) DeleteTokenUser(_ context.Context, accessToken string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	user, err := s.tokenUserLocked(accessToken)
+	if err != nil {
+		return err
+	}
+
+	delete(s.Users[user.UserPoolID], user.Username)
+
+	s.saveLocked()
+
+	return nil
+}
+
 // ChangePassword gives the user of accessToken the proposed password, for which
 // they must also know the one they have.
 func (s *MemoryStorage) ChangePassword(_ context.Context, accessToken, previous, proposed string) error {

@@ -51,6 +51,12 @@ func (s *MemoryStorage) signInUserLocked(userPoolID, username string) *User {
 	pool := s.UserPools[userPoolID]
 	stored := s.Users[userPoolID][pool.foldName(username)]
 
+	// No username has the form of an alias, so a name that none is stored under
+	// can only be one.
+	if stored == nil && pool != nil && len(pool.AliasAttributes) > 0 {
+		return s.holderLocked(userPoolID, username)
+	}
+
 	if pool == nil || len(pool.UsernameAttributes) == 0 || (stored != nil && stored.signsInWith(pool, username)) {
 		return stored
 	}
@@ -71,12 +77,17 @@ func (s *MemoryStorage) signInUserLocked(userPoolID, username string) *User {
 
 // holderLocked returns the user of a pool that signs users in by attributes who
 // has value as one of them, or else as sub, or nil. Of several holding it, as
-// data saved by earlier versions can, the oldest is returned. The caller must
+// data saved by earlier versions can, the oldest is returned. In a pool with
+// alias attributes it is the user who has value as an alias. The caller must
 // hold s.mu.
 func (s *MemoryStorage) holderLocked(userPoolID, value string) *User {
 	pool := s.UserPools[userPoolID]
-	if pool == nil || len(pool.UsernameAttributes) == 0 || value == "" {
+	if pool == nil || value == "" {
 		return nil
+	}
+
+	if len(pool.UsernameAttributes) == 0 {
+		return s.aliasHolderLocked(pool, value)
 	}
 
 	var byAttribute, bySub *User
@@ -120,14 +131,23 @@ func (s *MemoryStorage) takenLocked(userPoolID, value string, self *User) bool {
 
 // addUserLocked stores a new user, whose Username is the one the request gave.
 // In a pool that signs users in by attributes that is the value of one, and
-// Cognito names the user by their sub. The caller must hold s.mu.
-func (s *MemoryStorage) addUserLocked(pool *UserPool, user *User) error {
+// Cognito names the user by their sub. takeAliases lets a verified address or
+// number of the user be had from another. The caller must hold s.mu.
+func (s *MemoryStorage) addUserLocked(pool *UserPool, user *User, takeAliases bool) error {
 	if err := user.storeUsernameAttribute(pool); err != nil {
+		return err
+	}
+
+	if err := pool.checkAliasForm(user.Username); err != nil {
 		return err
 	}
 
 	if s.usernameTakenLocked(user) {
 		return usernameExists()
+	}
+
+	if err := s.claimAliasesLocked(pool, user, nil, user.Attributes, takeAliases); err != nil {
+		return err
 	}
 
 	user.Username = pool.foldName(user.Username)

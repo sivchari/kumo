@@ -7,6 +7,7 @@ import (
 	"crypto/rsa"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -36,12 +37,16 @@ type handlerFunc func(http.ResponseWriter, *http.Request)
 
 // getActionHandlers returns a map of action names to handler functions.
 func (s *Service) getActionHandlers() map[string]handlerFunc {
-	return map[string]handlerFunc{
+	handlers := map[string]handlerFunc{
 		"CreateUserPool":         s.CreateUserPool,
 		"UpdateUserPool":         s.UpdateUserPool,
 		"DescribeUserPool":       s.DescribeUserPool,
 		"ListUserPools":          s.ListUserPools,
 		"DeleteUserPool":         s.DeleteUserPool,
+		"TagResource":            s.TagResource,
+		"UntagResource":          s.UntagResource,
+		"ListTagsForResource":    s.ListTagsForResource,
+		"AddCustomAttributes":    s.AddCustomAttributes,
 		"CreateUserPoolClient":   s.CreateUserPoolClient,
 		"DescribeUserPoolClient": s.DescribeUserPoolClient,
 		"UpdateUserPoolClient":   s.UpdateUserPoolClient,
@@ -51,20 +56,12 @@ func (s *Service) getActionHandlers() map[string]handlerFunc {
 		"AdminGetUser":           s.AdminGetUser,
 		"AdminDeleteUser":        s.AdminDeleteUser,
 		"AdminSetUserPassword":   s.AdminSetUserPassword,
-		// Operations of a signed-in user on their own account.
-		"GetUser":               s.GetUser,
-		"ChangePassword":        s.ChangePassword,
-		"ForgotPassword":        s.ForgotPassword,
-		"ConfirmForgotPassword": s.ConfirmForgotPassword,
-		"GlobalSignOut":         s.GlobalSignOut,
-		"RevokeToken":           s.RevokeToken,
-		// Codes of a user who has yet to sign in.
-		"ResendConfirmationCode": s.ResendConfirmationCode,
 		// Operations of an administrator on a user.
 		"AdminUserGlobalSignOut": s.AdminUserGlobalSignOut,
 		"AdminConfirmSignUp":     s.AdminConfirmSignUp,
 		"AdminEnableUser":        s.AdminEnableUser,
 		"AdminDisableUser":       s.AdminDisableUser,
+		"AdminResetUserPassword": s.AdminResetUserPassword,
 		// Domain operations.
 		"CreateUserPoolDomain":   s.CreateUserPoolDomain,
 		"DescribeUserPoolDomain": s.DescribeUserPoolDomain,
@@ -95,6 +92,26 @@ func (s *Service) getActionHandlers() map[string]handlerFunc {
 		"AdminRespondToAuthChallenge": s.AdminRespondToAuthChallenge,
 		"GetUserPoolMfaConfig":        s.GetUserPoolMfaConfig,
 		"SetUserPoolMfaConfig":        s.SetUserPoolMfaConfig,
+	}
+	maps.Copy(handlers, s.ownAccountHandlers())
+
+	return handlers
+}
+
+// ownAccountHandlers returns the handlers of the operations with which users
+// look after their own account.
+func (s *Service) ownAccountHandlers() map[string]handlerFunc {
+	return map[string]handlerFunc{
+		"GetUser":                          s.GetUser,
+		"DeleteUser":                       s.DeleteUser,
+		"ChangePassword":                   s.ChangePassword,
+		"ForgotPassword":                   s.ForgotPassword,
+		"ConfirmForgotPassword":            s.ConfirmForgotPassword,
+		"ResendConfirmationCode":           s.ResendConfirmationCode,
+		"GetUserAttributeVerificationCode": s.GetUserAttributeVerificationCode,
+		"VerifyUserAttribute":              s.VerifyUserAttribute,
+		"GlobalSignOut":                    s.GlobalSignOut,
+		"RevokeToken":                      s.RevokeToken,
 	}
 }
 
@@ -474,9 +491,21 @@ func (s *Service) SignUp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	pool, err := s.storage.GetUserPool(r.Context(), user.UserPoolID)
+	if err != nil {
+		handleError(w, err)
+
+		return
+	}
+
 	resp := &SignUpResponse{
 		UserConfirmed: user.UserStatus == UserStatusConfirmed,
 		UserSub:       user.Sub,
+	}
+
+	// Only a pool that verifies an address or number by itself sends a code.
+	if name := pool.codeAttribute(user.Attributes); name != "" {
+		resp.CodeDeliveryDetails = deliveryDetails(name, userAttributeValue(user.Attributes, name))
 	}
 
 	writeResponse(w, resp)
@@ -495,7 +524,8 @@ func (s *Service) ConfirmSignUp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := s.storage.ConfirmSignUp(r.Context(), req.ClientID, req.Username, req.ConfirmationCode); err != nil {
+	err := s.storage.ConfirmSignUp(r.Context(), req.ClientID, req.Username, req.ConfirmationCode, req.ForceAliasCreation)
+	if err != nil {
 		handleError(w, err)
 
 		return

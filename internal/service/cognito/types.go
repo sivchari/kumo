@@ -218,6 +218,12 @@ type User struct {
 	// ResetExpires is when the code of a password reset that the user asked for
 	// stops being good, and zero when they have none.
 	ResetExpires time.Time
+	// ResetDemanded is set when an administrator reset the password, which
+	// tells the status RESET_REQUIRED from what earlier versions saved as it.
+	ResetDemanded bool
+	// VerificationExpires is when the codes that verify an email address or
+	// phone number stop being good, by the name of the attribute.
+	VerificationExpires map[string]time.Time
 	// Groups are the names of the groups of the user, in order.
 	Groups []string
 }
@@ -756,6 +762,66 @@ type GlobalSignOutRequest struct {
 	AccessToken string `json:"AccessToken"`
 }
 
+// AdminResetUserPasswordRequest is the request for AdminResetUserPassword.
+type AdminResetUserPasswordRequest struct {
+	UserPoolID    string `json:"UserPoolId"`
+	Username      string `json:"Username"`
+	MessageAction string `json:"MessageAction,omitempty"`
+}
+
+// GetUserAttributeVerificationCodeRequest is the request for
+// GetUserAttributeVerificationCode.
+type GetUserAttributeVerificationCodeRequest struct {
+	AccessToken   string `json:"AccessToken"`
+	AttributeName string `json:"AttributeName"`
+}
+
+// VerifyUserAttributeRequest is the request for VerifyUserAttribute.
+type VerifyUserAttributeRequest struct {
+	AccessToken   string `json:"AccessToken"`
+	AttributeName string `json:"AttributeName"`
+	Code          string `json:"Code"`
+}
+
+// UpdateUserAttributesResponse is the response for UpdateUserAttributes.
+type UpdateUserAttributesResponse struct {
+	CodeDeliveryDetailsList []CodeDeliveryDetails `json:"CodeDeliveryDetailsList,omitempty"`
+}
+
+// DeleteUserRequest is the request for DeleteUser.
+type DeleteUserRequest struct {
+	AccessToken string `json:"AccessToken"`
+}
+
+// AddCustomAttributesRequest is the request for AddCustomAttributes. Its
+// attributes are given as those of CreateUserPool are.
+type AddCustomAttributesRequest struct {
+	UserPoolID       string                  `json:"UserPoolId"`
+	CustomAttributes []SchemaAttributeOutput `json:"CustomAttributes"`
+}
+
+// TagResourceRequest is the request for TagResource.
+type TagResourceRequest struct {
+	ResourceArn string            `json:"ResourceArn"`
+	Tags        map[string]string `json:"Tags"`
+}
+
+// UntagResourceRequest is the request for UntagResource.
+type UntagResourceRequest struct {
+	ResourceArn string   `json:"ResourceArn"`
+	TagKeys     []string `json:"TagKeys"`
+}
+
+// ListTagsForResourceRequest is the request for ListTagsForResource.
+type ListTagsForResourceRequest struct {
+	ResourceArn string `json:"ResourceArn"`
+}
+
+// ListTagsForResourceResponse is the response for ListTagsForResource.
+type ListTagsForResourceResponse struct {
+	Tags map[string]string `json:"Tags"`
+}
+
 // RevokeTokenRequest is the request for RevokeToken.
 type RevokeTokenRequest struct {
 	ClientID     string `json:"ClientId"`
@@ -934,6 +1000,9 @@ type SignUpRequest struct {
 type SignUpResponse struct {
 	UserConfirmed bool   `json:"UserConfirmed"`
 	UserSub       string `json:"UserSub"`
+	// CodeDeliveryDetails says where the code to confirm with went, and is
+	// left out when none was sent.
+	CodeDeliveryDetails *CodeDeliveryDetails `json:"CodeDeliveryDetails,omitempty"`
 }
 
 // ConfirmSignUpRequest is the request for ConfirmSignUp.
@@ -942,6 +1011,8 @@ type ConfirmSignUpRequest struct {
 	Username         string `json:"Username"`
 	ConfirmationCode string `json:"ConfirmationCode"`
 	SecretHash       string `json:"SecretHash,omitempty"`
+	// ForceAliasCreation takes an alias that another user has.
+	ForceAliasCreation bool `json:"ForceAliasCreation,omitempty"`
 }
 
 // ConfirmSignUpResponse is the response for ConfirmSignUp.

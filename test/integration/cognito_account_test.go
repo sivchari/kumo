@@ -94,6 +94,40 @@ func TestCognito_GetUser(t *testing.T) {
 	assertAPIErrorCode(t, err, "NotAuthorizedException")
 }
 
+// TestCognito_DeleteUser checks that users delete themselves, and nobody else,
+// with their access token.
+func TestCognito_DeleteUser(t *testing.T) {
+	t.Parallel()
+
+	client := newCognitoClient(t)
+	ctx := t.Context()
+	poolID := createCognitoPool(t, client, &cognitoidentityprovider.CreateUserPoolInput{})
+	clientID := createCognitoClientID(t, client, poolID)
+
+	for _, username := range []string{"self", "other"} {
+		createCognitoUser(t, client, poolID, username)
+		confirmCognitoUser(t, client, poolID, username)
+	}
+
+	tokens := cognitoTokens(t, client, clientID, "self", cognitoPassword)
+
+	if _, err := client.DeleteUser(ctx, &cognitoidentityprovider.DeleteUserInput{AccessToken: tokens.AccessToken}); err != nil {
+		t.Fatal(err)
+	}
+
+	left, err := client.ListUsers(ctx, &cognitoidentityprovider.ListUsersInput{UserPoolId: aws.String(poolID)})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var usernames []string
+	for _, user := range left.Users {
+		usernames = append(usernames, aws.ToString(user.Username))
+	}
+
+	golden.New(t).Assert(t.Name(), usernames)
+}
+
 // TestCognito_ChangePassword checks that users change their password by knowing
 // the one they have, and sign in with the new one only.
 func TestCognito_ChangePassword(t *testing.T) {
@@ -190,6 +224,59 @@ func TestCognito_ForgotPassword(t *testing.T) {
 
 	_, err = forgot("invited")
 	assertAPIErrorCode(t, err, "NotAuthorizedException")
+}
+
+// TestCognito_AdminResetUserPassword checks that a user whose password an
+// administrator reset signs in only after choosing one with the code, and that
+// a user to whom no code can go keeps theirs.
+func TestCognito_AdminResetUserPassword(t *testing.T) {
+	t.Parallel()
+
+	client := newCognitoClient(t)
+	ctx := t.Context()
+	poolID := createCognitoPool(t, client, &cognitoidentityprovider.CreateUserPoolInput{})
+	clientID := createCognitoClientID(t, client, poolID)
+
+	createCognitoUser(t, client, poolID, "reset", "email", "reset@example.com", "email_verified", "true")
+	confirmCognitoUser(t, client, poolID, "reset")
+	createCognitoUser(t, client, poolID, "unreachable", "email", "unreachable@example.com")
+	confirmCognitoUser(t, client, poolID, "unreachable")
+
+	reset := func(username string) error {
+		_, err := client.AdminResetUserPassword(ctx, &cognitoidentityprovider.AdminResetUserPasswordInput{
+			UserPoolId: aws.String(poolID), Username: aws.String(username),
+		})
+
+		return err
+	}
+
+	assertAPIErrorCode(t, reset("unreachable"), "InvalidParameterException")
+	cognitoTokens(t, client, clientID, "unreachable", cognitoPassword)
+
+	if err := reset("reset"); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := signInCognitoUser(ctx, client, clientID, "reset", cognitoPassword)
+	assertAPIErrorCode(t, err, "PasswordResetRequiredException")
+
+	user, err := client.AdminGetUser(ctx, &cognitoidentityprovider.AdminGetUserInput{
+		UserPoolId: aws.String(poolID), Username: aws.String("reset"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	golden.New(t).Assert(t.Name(), user.UserStatus)
+
+	if _, err := client.ConfirmForgotPassword(ctx, &cognitoidentityprovider.ConfirmForgotPasswordInput{
+		ClientId: aws.String(clientID), Username: aws.String("reset"),
+		ConfirmationCode: aws.String(cognitoCode), Password: aws.String("Chosen123!"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	cognitoTokens(t, client, clientID, "reset", "Chosen123!")
 }
 
 // TestCognito_GlobalSignOut checks that signing out everywhere, by the user or

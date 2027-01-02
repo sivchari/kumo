@@ -59,8 +59,17 @@ func NewRootCmd() *cobra.Command {
 		newSESv2Cmd(),
 	)
 
-	// Services covered by cli-gen (see internal/cligen and `make cli-gen`).
-	cmd.AddCommand(
+	cmd.AddCommand(generatedCmds()...)
+
+	rejectUnexpectedArgs(cmd)
+
+	return cmd
+}
+
+// generatedCmds returns the commands of the services covered by cli-gen (see
+// internal/cligen and `make cli-gen`).
+func generatedCmds() []*cobra.Command {
+	return []*cobra.Command{
 		newACMCmd(),
 		newACMPCACmd(),
 		newAthenaCmd(),
@@ -68,6 +77,7 @@ func NewRootCmd() *cobra.Command {
 		newBudgetsCmd(),
 		newCloudFormationCmd(),
 		newCloudWatchCmd(),
+		newCognitoIDPCmd(),
 		newDynamoDBCmd(),
 		newDynamoDBStreamsCmd(),
 		newEC2Cmd(),
@@ -88,11 +98,7 @@ func NewRootCmd() *cobra.Command {
 		newSQSCmd(),
 		newSSMCmd(),
 		newSTSCmd(),
-	)
-
-	rejectUnexpectedArgs(cmd)
-
-	return cmd
+	}
 }
 
 // addGlobalFlags defines the flags that every command accepts.

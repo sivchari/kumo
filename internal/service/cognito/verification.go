@@ -45,6 +45,79 @@ func (s *Service) ForgotPassword(w http.ResponseWriter, r *http.Request) {
 	writeCodeDelivery(w, details, err)
 }
 
+// AdminResetUserPassword handles the AdminResetUserPassword API, with which an
+// administrator makes a user choose a new password.
+func (s *Service) AdminResetUserPassword(w http.ResponseWriter, r *http.Request) {
+	var req AdminResetUserPasswordRequest
+	if !decodeCognitoRequest(w, r, &req) {
+		return
+	}
+
+	send := req.MessageAction != messageActionSuppress
+	writeEmpty(w, s.storage.AdminResetUserPassword(r.Context(), req.UserPoolID, req.Username, send))
+}
+
+// AdminResetUserPassword takes away the password of a user, who cannot sign in
+// before they have chosen one with ConfirmForgotPassword. Unless send is false
+// they are sent the code for it, and otherwise get one with ForgotPassword.
+func (s *MemoryStorage) AdminResetUserPassword(_ context.Context, userPoolID, username string, send bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	user := s.userLocked(userPoolID, username)
+	if user == nil {
+		return &ServiceError{Code: errUserNotFound, Message: msgUserNotFound}
+	}
+
+	if err := user.checkResettable(); err != nil {
+		return err
+	}
+
+	user = s.editUserLocked(user)
+	user.UserStatus = UserStatusResetRequired
+	user.ResetDemanded = true
+	user.Password = ""
+	user.UserLastModified = time.Now()
+	user.ResetExpires = time.Time{}
+
+	if send {
+		user.ResetExpires = user.UserLastModified.Add(resetCodeLifetime)
+	}
+
+	s.saveLocked()
+
+	return nil
+}
+
+// checkResettable refuses a reset of the password of a user who could not
+// choose a new one.
+func (u *User) checkResettable() error {
+	if err := u.checkEnabled(); err != nil {
+		return err
+	}
+
+	// Their temporary password is replaced by signing in with it.
+	if u.UserStatus == UserStatusForceChangePassword {
+		return &ServiceError{Code: errNotAuthorized, Message: "User password cannot be reset in the current state."}
+	}
+
+	if verifiedContact(u.Attributes) == "" {
+		return invalidParameter("Cannot reset password for the user as there is no registered/verified email or phone_number")
+	}
+
+	return nil
+}
+
+// checkPasswordSet refuses the sign-in of a user whose password an
+// administrator has reset.
+func (u *User) checkPasswordSet() error {
+	if u.UserStatus == UserStatusResetRequired {
+		return &ServiceError{Code: errPasswordResetRequired, Message: "Password reset required for the user"}
+	}
+
+	return nil
+}
+
 // ConfirmForgotPassword handles the ConfirmForgotPassword API.
 func (s *Service) ConfirmForgotPassword(w http.ResponseWriter, r *http.Request) {
 	var req ConfirmForgotPasswordRequest
@@ -125,20 +198,11 @@ func (s *MemoryStorage) ForgotPassword(_ context.Context, clientID, username str
 		return nil, err
 	}
 
-	if err := user.checkEnabled(); err != nil {
+	if err := user.checkResettable(); err != nil {
 		return nil, err
 	}
 
-	// Their temporary password is replaced by signing in with it.
-	if user.UserStatus == UserStatusForceChangePassword {
-		return nil, &ServiceError{Code: errNotAuthorized, Message: "User password cannot be reset in the current state."}
-	}
-
 	name := verifiedContact(user.Attributes)
-	if name == "" {
-		return nil, invalidParameter("Cannot reset password for the user as there is no registered/verified email or phone_number")
-	}
-
 	user = s.editUserLocked(user)
 	user.ResetExpires = time.Now().Add(resetCodeLifetime)
 
@@ -177,6 +241,10 @@ func (s *MemoryStorage) ConfirmForgotPassword(_ context.Context, clientID, usern
 	}
 
 	user = s.editUserLocked(user)
+	if user.UserStatus == UserStatusResetRequired {
+		user.UserStatus = UserStatusConfirmed
+	}
+
 	user.Password = password
 	user.ResetExpires = time.Time{}
 	user.UserLastModified = time.Now()
@@ -241,10 +309,4 @@ func (p *UserPool) codeAttribute(attributes []UserAttribute) string {
 	}
 
 	return ""
-}
-
-// verify marks the attribute called name as verified. It replaces the
-// attributes of the user rather than writing to them, which others may read.
-func (u *User) verify(name string) {
-	u.Attributes = setAttribute(slices.Clone(u.Attributes), name+verifiedSuffix, verified)
 }

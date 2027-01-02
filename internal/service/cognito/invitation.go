@@ -8,7 +8,9 @@ import (
 const (
 	// messageActionResend is the MessageAction of AdminCreateUser that invites
 	// an existing user again.
-	messageActionResend     = "RESEND"
+	messageActionResend = "RESEND"
+	// messageActionSuppress is the MessageAction that sends the user nothing.
+	messageActionSuppress   = "SUPPRESS"
 	errUnsupportedUserState = "UnsupportedUserStateException"
 )
 

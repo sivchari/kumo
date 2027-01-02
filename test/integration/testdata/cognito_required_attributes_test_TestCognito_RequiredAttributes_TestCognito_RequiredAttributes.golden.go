@@ -1,0 +1,3 @@
+[
+  "userAttributes.name"
+]

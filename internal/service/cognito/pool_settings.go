@@ -13,6 +13,8 @@ var standardAttributes = []string{
 	attrNameEmail, attrNamePhoneNumber,
 }
 
+const msgRequiredCustomAttribute = "Required custom attributes are not supported currently."
+
 // declaredAttributes returns the attributes that a request declares, named as
 // Cognito names them.
 func declaredAttributes(schema []SchemaAttributeOutput) []SchemaAttributeOutput {
@@ -26,9 +28,9 @@ func declaredAttributes(schema []SchemaAttributeOutput) []SchemaAttributeOutput 
 			continue
 		}
 
-		attribute.Name = "custom:" + attribute.Name
+		attribute.Name = customPrefix + attribute.Name
 		if attribute.DeveloperOnlyAttribute {
-			attribute.Name = "dev:" + attribute.Name
+			attribute.Name = developerPrefix + attribute.Name
 		}
 	}
 

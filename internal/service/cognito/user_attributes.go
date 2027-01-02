@@ -48,7 +48,28 @@ func (s *Service) UpdateUserAttributes(w http.ResponseWriter, r *http.Request) {
 	changes := slices.DeleteFunc(req.UserAttributes, func(a UserAttributeInput) bool {
 		return a.Name == attrNameEmail+verifiedSuffix || a.Name == attrNamePhoneNumber+verifiedSuffix
 	})
-	writeEmpty(w, s.storage.ChangeOwnAttributes(r.Context(), req.AccessToken, changes))
+
+	before, err := s.storage.TokenUser(r.Context(), req.AccessToken)
+	if err != nil {
+		handleError(w, err)
+
+		return
+	}
+
+	if err := s.storage.ChangeOwnAttributes(r.Context(), req.AccessToken, changes); err != nil {
+		handleError(w, err)
+
+		return
+	}
+
+	after, err := s.storage.TokenUser(r.Context(), req.AccessToken)
+	if err != nil {
+		handleError(w, err)
+
+		return
+	}
+
+	writeResponse(w, &UpdateUserAttributesResponse{CodeDeliveryDetailsList: sentCodes(before, after)})
 }
 
 // DeleteUserAttributes handles the DeleteUserAttributes API.
@@ -140,6 +161,13 @@ func (s *MemoryStorage) changeAttributesLocked(user *User, changes []UserAttribu
 	updated.Attributes = changedAttributes(user.Attributes, changes)
 	updated.UserLastModified = time.Now()
 
+	pool := s.UserPools[user.UserPoolID]
+	if err := s.claimAliasesLocked(pool, user, user.Attributes, updated.Attributes, false); err != nil {
+		return err
+	}
+
+	updated.VerificationExpires = pool.codesAfterChange(user.VerificationExpires, user.Attributes, updated.Attributes)
+
 	own := usernameAttributeName(user.Username)
 	if value := userAttributeValue(updated.Attributes, own); value != userAttributeValue(user.Attributes, own) {
 		updated.UsernameReplaced = value != user.Username
@@ -164,6 +192,10 @@ func (s *MemoryStorage) checkAttributeChangeLocked(user *User, change UserAttrib
 	}
 
 	pool := s.UserPools[user.UserPoolID]
+	if change.Value == "" && pool.requires(change.Name) && userAttributeValue(user.Attributes, change.Name) != "" {
+		return nonConforming(change.Name)
+	}
+
 	if pool == nil || !slices.Contains(pool.UsernameAttributes, change.Name) ||
 		userAttributeValue(user.Attributes, change.Name) == change.Value {
 		return nil

@@ -2,6 +2,7 @@ package cognito
 
 import (
 	"encoding/json"
+	"errors"
 	"slices"
 	"testing"
 	"time"
@@ -84,6 +85,25 @@ func TestAuthenticate_SavedResetRequired(t *testing.T) {
 
 	if authCtx.Challenge == nil || authCtx.Challenge.Name != ChallengeNewPasswordRequired {
 		t.Errorf("challenge = %+v, want NEW_PASSWORD_REQUIRED", authCtx.Challenge)
+	}
+}
+
+// A reset by an administrator is saved as RESET_REQUIRED too, and stays one.
+func TestAuthenticate_SavedAdminReset(t *testing.T) {
+	t.Parallel()
+
+	store := restored(t, `{
+		"userPools": {"us-east-1_pool": {"ID": "us-east-1_pool"}},
+		"userPoolClients": {"client": {"ClientID": "client", "UserPoolID": "us-east-1_pool"}},
+		"users": {"us-east-1_pool": {"bob": {"Username": "bob", "UserPoolID": "us-east-1_pool", "Enabled": true,
+			"UserStatus": "RESET_REQUIRED", "ResetDemanded": true}}}
+	}`)
+
+	_, err := store.Authenticate(t.Context(), testClientName, secondUsername, testPassword)
+
+	var refused *ServiceError
+	if !errors.As(err, &refused) || refused.Code != errPasswordResetRequired {
+		t.Errorf("error = %v, want %s", err, errPasswordResetRequired)
 	}
 }
 

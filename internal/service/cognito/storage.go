@@ -29,6 +29,7 @@ const (
 	errInvalidParameter       = "InvalidParameterException"
 	errCodeMismatch           = "CodeMismatchException"
 	errUserNotConfirmed       = "UserNotConfirmedException"
+	errPasswordResetRequired  = "PasswordResetRequiredException"
 
 	msgUserPoolNotFound = "User pool not found"
 	msgUserNotFound     = "User not found"
@@ -50,6 +51,10 @@ type Storage interface {
 	GetUserPool(ctx context.Context, userPoolID string) (*UserPool, error)
 	ListUserPools(ctx context.Context, maxResults int32, nextToken string) ([]*UserPool, string, error)
 	DeleteUserPool(ctx context.Context, userPoolID string) error
+	TagUserPool(ctx context.Context, arn string, tags map[string]string) error
+	UntagUserPool(ctx context.Context, arn string, keys []string) error
+	UserPoolTags(ctx context.Context, arn string) (map[string]string, error)
+	AddCustomAttributes(ctx context.Context, userPoolID string, attributes []SchemaAttributeOutput) error
 
 	// User Pool Client operations.
 	CreateUserPoolClient(ctx context.Context, req *CreateUserPoolClientRequest) (*UserPoolClient, error)
@@ -66,9 +71,13 @@ type Storage interface {
 	ChangeUserAttributes(ctx context.Context, userPoolID, username string, changes []UserAttributeInput) error
 	ChangeOwnAttributes(ctx context.Context, accessToken string, changes []UserAttributeInput) error
 	TokenUser(ctx context.Context, accessToken string) (*User, error)
+	DeleteTokenUser(ctx context.Context, accessToken string) error
+	SendAttributeCode(ctx context.Context, accessToken, name string) (*CodeDeliveryDetails, error)
+	VerifyAttribute(ctx context.Context, accessToken, name, code string) error
 	ChangePassword(ctx context.Context, accessToken, previous, proposed string) error
 	GlobalSignOut(ctx context.Context, accessToken string) error
 	AdminUserGlobalSignOut(ctx context.Context, userPoolID, username string) error
+	AdminResetUserPassword(ctx context.Context, userPoolID, username string, send bool) error
 	AdminConfirmSignUp(ctx context.Context, userPoolID, username string) error
 	AdminSetUserEnabled(ctx context.Context, userPoolID, username string, enabled bool) error
 	RevokeToken(ctx context.Context, clientID, clientSecret, token string) error
@@ -92,7 +101,7 @@ type Storage interface {
 
 	// Authentication operations.
 	SignUp(ctx context.Context, req *SignUpRequest) (*User, error)
-	ConfirmSignUp(ctx context.Context, clientID, username, code string) error
+	ConfirmSignUp(ctx context.Context, clientID, username, code string, takeAlias ...bool) error
 	ResendConfirmationCode(ctx context.Context, clientID, username string) (*CodeDeliveryDetails, error)
 	ForgotPassword(ctx context.Context, clientID, username string) (*CodeDeliveryDetails, error)
 	ConfirmForgotPassword(ctx context.Context, clientID, username, code, password string) error
@@ -273,6 +282,10 @@ func (s *MemoryStorage) Close() error {
 
 // CreateUserPool creates a new user pool.
 func (s *MemoryStorage) CreateUserPool(_ context.Context, req *CreateUserPoolRequest) (*UserPool, error) {
+	if err := checkSchema(req.Schema); err != nil {
+		return nil, err
+	}
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -520,7 +533,7 @@ func (s *MemoryStorage) AdminCreateUser(_ context.Context, req *AdminCreateUserR
 		return nil, usernameExists()
 	}
 
-	if err := s.addUserLocked(pool, user); err != nil {
+	if err := s.addUserLocked(pool, user, req.ForceAliasCreation); err != nil {
 		return nil, err
 	}
 
@@ -686,15 +699,25 @@ func (s *MemoryStorage) SignUp(_ context.Context, req *SignUpRequest) (*User, er
 		Password:         req.Password,
 	}
 
-	if err := s.addUserLocked(s.UserPools[userPoolID], user); err != nil {
+	// A username that is an address or number fills that attribute.
+	if err := user.storeUsernameAttribute(s.UserPools[userPoolID]); err != nil {
+		return nil, err
+	}
+
+	if err := s.UserPools[userPoolID].checkRequired(user.Attributes); err != nil {
+		return nil, err
+	}
+
+	if err := s.addUserLocked(s.UserPools[userPoolID], user, false); err != nil {
 		return nil, err
 	}
 
 	return user, nil
 }
 
-// ConfirmSignUp confirms a user registration.
-func (s *MemoryStorage) ConfirmSignUp(_ context.Context, clientID, username, code string) error {
+// ConfirmSignUp confirms a user registration. An alias that it verifies and
+// another user has is refused, unless takeAlias is set.
+func (s *MemoryStorage) ConfirmSignUp(_ context.Context, clientID, username, code string, takeAlias ...bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -728,15 +751,28 @@ func (s *MemoryStorage) ConfirmSignUp(_ context.Context, clientID, username, cod
 		return &ServiceError{Code: errCodeMismatch, Message: msgCodeMismatch}
 	}
 
+	return s.confirmLocked(user, slices.Contains(takeAlias, true))
+}
+
+// confirmLocked confirms a user who gave the code of their sign-up, which shows
+// that the address or number it went to is theirs. The caller must hold s.mu.
+func (s *MemoryStorage) confirmLocked(user *User, takeAlias bool) error {
+	attributes := user.Attributes
+
+	if pool := s.UserPools[user.UserPoolID]; pool != nil {
+		if name := pool.codeAttribute(attributes); name != "" {
+			attributes = setAttribute(slices.Clone(attributes), name+verifiedSuffix, verified)
+		}
+
+		if err := s.claimAliasesLocked(pool, user, user.Attributes, attributes, takeAlias); err != nil {
+			return err
+		}
+	}
+
 	user = s.editUserLocked(user)
 	user.UserStatus = UserStatusConfirmed
 	user.UserLastModified = time.Now()
-
-	if pool := s.UserPools[userPoolID]; pool != nil {
-		if name := pool.codeAttribute(user.Attributes); name != "" {
-			user.verify(name)
-		}
-	}
+	user.Attributes = attributes
 
 	s.saveLocked()
 
@@ -769,6 +805,10 @@ func (s *MemoryStorage) Authenticate(_ context.Context, clientID, username, pass
 
 	client, pool, user, err := s.signingInLocked(clientID, username)
 	if err != nil {
+		return nil, err
+	}
+
+	if err := user.checkPasswordSet(); err != nil {
 		return nil, err
 	}
 
@@ -816,6 +856,11 @@ func (s *MemoryStorage) signInLocked(client *UserPoolClient, pool *UserPool, use
 
 	if user.UserStatus == UserStatusUnconfirmed {
 		return nil, &ServiceError{Code: errUserNotConfirmed, Message: "User is not confirmed."}
+	}
+
+	// The password may have been reset between the two steps of SRP.
+	if err := user.checkPasswordSet(); err != nil {
+		return nil, err
 	}
 
 	// A temporary password signs a user in only to choose their own.
@@ -999,7 +1044,7 @@ func newUserAttributes(inputs []UserAttributeInput) ([]UserAttribute, error) {
 // marked a temporary password RESET_REQUIRED, and kept among the attributes a
 // sub that a request chose, which was not always the one of the user.
 func (u *User) adoptEarlierRecord() {
-	if u.UserStatus == UserStatusResetRequired {
+	if u.UserStatus == UserStatusResetRequired && !u.ResetDemanded {
 		u.UserStatus = UserStatusForceChangePassword
 	}
 
