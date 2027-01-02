@@ -102,6 +102,78 @@ func TestCognito_TokenValidity(t *testing.T) {
 	}
 }
 
+func TestCognito_RefreshToken(t *testing.T) {
+	client := newCognitoClient(t)
+	ctx := t.Context()
+	poolID := createCognitoPool(t, client, &cognitoidentityprovider.CreateUserPoolInput{})
+	clientID := createCognitoClientID(t, client, poolID)
+	otherClientID := createCognitoClientID(t, client, poolID)
+	createCognitoUser(t, client, poolID, "alice")
+	confirmCognitoUser(t, client, poolID, "alice")
+
+	signIn, err := signInCognitoUser(ctx, client, clientID, "alice", cognitoPassword)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	first := signIn.AuthenticationResult
+	token := aws.ToString(first.RefreshToken)
+	refresh := func(clientID, token string) (*cognitoidentityprovider.InitiateAuthOutput, error) {
+		return client.InitiateAuth(ctx, &cognitoidentityprovider.InitiateAuthInput{
+			ClientId: aws.String(clientID), AuthFlow: types.AuthFlowTypeRefreshTokenAuth,
+			AuthParameters: map[string]string{"REFRESH_TOKEN": token},
+		})
+	}
+
+	// Amplify refreshes with InitiateAuth or GetTokensFromRefreshToken. Neither
+	// gives a new refresh token, and the user signed in when they did.
+	checkRefreshed := func(result *types.AuthenticationResultType) {
+		t.Helper()
+
+		claims, before := tokenClaims(t, result.AccessToken), tokenClaims(t, first.AccessToken)
+		if result.IdToken == nil || result.RefreshToken != nil ||
+			claims["sub"] != before["sub"] || claims["auth_time"] != before["auth_time"] {
+			t.Errorf("refreshed tokens = %+v with claims %v, want those of %v and no refresh token", result, claims, before)
+		}
+	}
+
+	again, err := refresh(clientID, token)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	checkRefreshed(again.AuthenticationResult)
+
+	got, err := client.GetTokensFromRefreshToken(ctx, &cognitoidentityprovider.GetTokensFromRefreshTokenInput{
+		ClientId: aws.String(clientID), RefreshToken: aws.String(token),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	checkRefreshed(got.AuthenticationResult)
+
+	for _, refused := range []struct{ clientID, token string }{
+		{clientID, "unknown-token"},
+		{otherClientID, token},
+	} {
+		_, err := refresh(refused.clientID, refused.token)
+		assertAPIErrorCode(t, err, "NotAuthorizedException")
+	}
+
+	if _, err := client.AdminDeleteUser(ctx, &cognitoidentityprovider.AdminDeleteUserInput{
+		UserPoolId: aws.String(poolID), Username: aws.String("alice"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	createCognitoUser(t, client, poolID, "alice")
+
+	// The user of the same name is someone else.
+	_, err = refresh(clientID, token)
+	assertAPIErrorCode(t, err, "NotAuthorizedException")
+}
+
 func TestCognito_Passwords(t *testing.T) {
 	client := newCognitoClient(t)
 	ctx := t.Context()

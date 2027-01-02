@@ -69,6 +69,9 @@ type Storage interface {
 	// key and the user has a stable sub. Token signing is done by the caller
 	// (the handler), which knows the request host needed for the issuer.
 	Authenticate(ctx context.Context, clientID, username, password string) (*AuthContext, error)
+	// RefreshAuth is Authenticate with a refresh token in place of the
+	// username and password.
+	RefreshAuth(ctx context.Context, clientID, token string) (*AuthContext, error)
 
 	// SigningPublicKey returns the pool's RSA public key and key id for JWKS
 	// publication, lazily generating the signing key on first use.
@@ -107,6 +110,7 @@ type MemoryStorage struct {
 	Users             map[string]map[string]*User `json:"users"`             // userPoolID -> username -> User
 	ConfirmationCodes map[string]string           `json:"confirmationCodes"` // username -> code
 	MfaConfigs        map[string]*MfaConfig       `json:"mfaConfigs"`        // userPoolID -> MfaConfig
+	RefreshTokens     map[string]refreshGrant     `json:"refreshTokens"`     // token -> refreshGrant
 	dataDir           string
 }
 
@@ -118,6 +122,7 @@ func NewMemoryStorage(opts ...Option) *MemoryStorage {
 		Users:             make(map[string]map[string]*User),
 		ConfirmationCodes: make(map[string]string),
 		MfaConfigs:        make(map[string]*MfaConfig),
+		RefreshTokens:     make(map[string]refreshGrant),
 	}
 	for _, o := range opts {
 		o(s)
@@ -176,6 +181,10 @@ func (s *MemoryStorage) UnmarshalJSON(data []byte) error {
 
 	if s.MfaConfigs == nil {
 		s.MfaConfigs = make(map[string]*MfaConfig)
+	}
+
+	if s.RefreshTokens == nil {
+		s.RefreshTokens = make(map[string]refreshGrant)
 	}
 
 	for poolID := range s.UserPools {
@@ -746,12 +755,16 @@ func (s *MemoryStorage) ConfirmSignUp(_ context.Context, clientID, username, cod
 	return nil
 }
 
-// AuthContext carries the entities resolved by a successful password
-// authentication. The handler uses these to sign the JWTs.
+// AuthContext carries the entities resolved by a successful authentication.
+// The handler uses these to sign the JWTs.
 type AuthContext struct {
 	User   *User
 	Pool   *UserPool
 	Client *UserPoolClient
+	// AuthTime is when the user gave their password.
+	AuthTime time.Time
+	// RefreshToken is the one to give out, or "" when the request had one.
+	RefreshToken string
 }
 
 // Authenticate verifies the username/password for the client and returns the
@@ -795,9 +808,12 @@ func (s *MemoryStorage) Authenticate(_ context.Context, clientID, username, pass
 		user.Sub = uuid.New().String()
 	}
 
+	now := time.Now()
+	refreshToken := s.grantRefreshLocked(client, user, now)
+
 	s.saveLocked()
 
-	return &AuthContext{User: user, Pool: pool, Client: client}, nil
+	return &AuthContext{User: user, Pool: pool, Client: client, AuthTime: now, RefreshToken: refreshToken}, nil
 }
 
 // editUserLocked stores a copy of user in its place and returns it for the

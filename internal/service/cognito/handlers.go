@@ -6,7 +6,6 @@ import (
 	"errors"
 	"net/http"
 	"strings"
-	"time"
 
 	"github.com/google/uuid"
 
@@ -57,6 +56,7 @@ func (s *Service) getActionHandlers() map[string]handlerFunc {
 		"ConfirmSignUp":             s.ConfirmSignUp,
 		"InitiateAuth":              s.InitiateAuth,
 		"AdminInitiateAuth":         s.AdminInitiateAuth,
+		"GetTokensFromRefreshToken": s.GetTokensFromRefreshToken,
 		"GetUserPoolMfaConfig":      s.GetUserPoolMfaConfig,
 		"SetUserPoolMfaConfig":      s.SetUserPoolMfaConfig,
 	}
@@ -446,78 +446,6 @@ func (s *Service) ConfirmSignUp(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeResponse(w, &ConfirmSignUpResponse{})
-}
-
-// InitiateAuth handles the InitiateAuth API. It returns RS256-signed JWTs for
-// the ID and access tokens; the refresh token stays an opaque value.
-func (s *Service) InitiateAuth(w http.ResponseWriter, r *http.Request) {
-	var req InitiateAuthRequest
-	if !decodeCognitoRequest(w, r, &req) {
-		return
-	}
-
-	authCtx, err := s.storage.Authenticate(r.Context(), req.ClientID, req.AuthParameters["USERNAME"], req.AuthParameters["PASSWORD"])
-	if err != nil {
-		handleError(w, err)
-
-		return
-	}
-
-	result, err := signTokens(r, authCtx)
-	if err != nil {
-		handleError(w, err)
-
-		return
-	}
-
-	writeResponse(w, &InitiateAuthResponse{AuthenticationResult: result})
-}
-
-// AdminInitiateAuth handles the AdminInitiateAuth API. It shares the token
-// issuance path with InitiateAuth; only the auth flow is administrator-driven.
-func (s *Service) AdminInitiateAuth(w http.ResponseWriter, r *http.Request) {
-	var req AdminInitiateAuthRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, "ValidationException", "Invalid request body", http.StatusBadRequest)
-
-		return
-	}
-
-	authCtx, err := s.storage.Authenticate(r.Context(), req.ClientID, req.AuthParameters["USERNAME"], req.AuthParameters["PASSWORD"])
-	if err != nil {
-		handleError(w, err)
-
-		return
-	}
-
-	result, err := signTokens(r, authCtx)
-	if err != nil {
-		handleError(w, err)
-
-		return
-	}
-
-	writeResponse(w, &AdminInitiateAuthResponse{AuthenticationResult: result})
-}
-
-// signTokens issues the signed ID/access tokens for an authenticated user. The
-// issuer is derived from the request host so it matches the host the Authorizer
-// uses to fetch JWKS. The refresh token stays an opaque value.
-func signTokens(r *http.Request, authCtx *AuthContext) (*AuthenticationResult, error) {
-	issuer := buildIssuer(r, authCtx.Pool.ID)
-
-	idToken, accessToken, expiresIn, err := issueTokens(authCtx.Pool, authCtx.Client, authCtx.User, issuer, time.Now())
-	if err != nil {
-		return nil, err
-	}
-
-	return &AuthenticationResult{
-		AccessToken:  accessToken,
-		ExpiresIn:    expiresIn,
-		TokenType:    "Bearer",
-		RefreshToken: generateToken(),
-		IDToken:      idToken,
-	}, nil
 }
 
 // GetJWKS serves the User Pool's JWK Set at
