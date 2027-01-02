@@ -43,6 +43,7 @@ func TestECR_CreateRepositoryMutabilityValidation(t *testing.T) {
 		"filter of 128 characters":      {excluded, exclusionFilters(wildcard, strings.Repeat("a", 128))},
 		"filter of 129 characters":      {excluded, exclusionFilters(wildcard, strings.Repeat("a", 129))},
 		"filter with a bad character":   {excluded, exclusionFilters(wildcard, "dev-?")},
+		"filter of a version":           {excluded, exclusionFilters(wildcard, "v1.2_RC-*")},
 		"filter of an unknown type":     {excluded, exclusionFilters("REGEX", "dev-*")},
 		"one bad filter among the good": {excluded, exclusionFilters(wildcard, "dev-*", "a/b")},
 	}

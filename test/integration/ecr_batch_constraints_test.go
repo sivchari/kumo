@@ -53,14 +53,6 @@ func TestECR_BatchImageConstraints(t *testing.T) {
 		return ecrRequestOutcome(t, err)
 	}
 
-	malformed, err := repo.client.BatchGetImage(t.Context(), &ecr.BatchGetImageInput{
-		RepositoryName: aws.String(repo.repository),
-		ImageIds:       []types.ImageIdentifier{{ImageDigest: aws.String("sha256:xyz")}},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
 	mediaTypes := slices.Repeat([]string{"application/vnd.oci.image.manifest.v1+json"}, 101)
 
 	golden.New(t).Assert(t.Name(), map[string]any{
@@ -71,6 +63,5 @@ func TestECR_BatchImageConstraints(t *testing.T) {
 		"delete 0 imageIds":          remove(0),
 		"delete 100 imageIds":        remove(100),
 		"delete 101 imageIds":        remove(101),
-		"malformed digest":           malformed.Failures[0].FailureCode,
 	})
 }

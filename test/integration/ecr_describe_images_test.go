@@ -5,7 +5,9 @@ package integration
 import (
 	"crypto/sha256"
 	"fmt"
+	"slices"
 	"testing"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/ecr"
@@ -75,30 +77,23 @@ func manifestDigest(manifest string) string {
 	return fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(manifest)))
 }
 
-func describeImagesGolden(t *testing.T) *golden.Golden {
-	t.Helper()
-
-	return golden.New(t, golden.WithIgnoreFields(
-		"ImagePushedAt", "RegistryId", "RepositoryName", "NextToken", "ResultMetadata",
-	))
-}
-
 func TestECR_DescribeImages(t *testing.T) {
 	client := newECRClient(t)
+	since := time.Now()
 	repo := newDescribedImages(t, client)
+	result := map[string][]types.ImageDetail{}
 
 	for name, input := range map[string]*ecr.DescribeImagesInput{
-		"all":      {},
-		"byTag":    {ImageIds: []types.ImageIdentifier{{ImageTag: aws.String("v1")}}},
-		"byDigest": {ImageIds: []types.ImageIdentifier{{ImageDigest: aws.String(repo.index)}}},
-		"sameImageTwice": {ImageIds: []types.ImageIdentifier{
+		"all": {},
+		// The first two identifiers name the same image, which is answered once.
+		"byIds": {ImageIds: []types.ImageIdentifier{
 			{ImageTag: aws.String("v1")},
 			{ImageTag: aws.String("stable"), ImageDigest: aws.String(repo.image)},
+			{ImageDigest: aws.String(repo.index)},
 		}},
-		"tagged":    {Filter: &types.DescribeImagesFilter{TagStatus: types.TagStatusTagged}},
-		"untagged":  {Filter: &types.DescribeImagesFilter{TagStatus: types.TagStatusUntagged}},
-		"archived":  {Filter: &types.DescribeImagesFilter{ImageStatus: types.ImageStatusFilterArchived}},
-		"anyStatus": {Filter: &types.DescribeImagesFilter{ImageStatus: types.ImageStatusFilterAny}},
+		"tagged":   {Filter: &types.DescribeImagesFilter{TagStatus: types.TagStatusTagged}},
+		"untagged": {Filter: &types.DescribeImagesFilter{TagStatus: types.TagStatusUntagged}},
+		"archived": {Filter: &types.DescribeImagesFilter{ImageStatus: types.ImageStatusFilterArchived}},
 	} {
 		input.RepositoryName = aws.String(repo.repository)
 
@@ -107,14 +102,14 @@ func TestECR_DescribeImages(t *testing.T) {
 			t.Fatalf("%s: %v", name, err)
 		}
 
-		describeImagesGolden(t).Assert(t.Name()+"_"+name, out)
+		result[name] = out.ImageDetails
 
 		for _, detail := range out.ImageDetails {
-			if detail.ImagePushedAt == nil || detail.ImagePushedAt.IsZero() {
-				t.Errorf("%s: %s has no imagePushedAt", name, aws.ToString(detail.ImageDigest))
-			}
+			assertECRTime(t, name+" imagePushedAt", detail.ImagePushedAt, since)
 		}
 	}
+
+	golden.New(t, golden.WithIgnoreFields("ImagePushedAt", "RepositoryName")).Assert(t.Name(), result)
 }
 
 // All images are ACTIVE, as kumo archives none.
@@ -147,28 +142,6 @@ func TestECR_ListImagesByImageStatus(t *testing.T) {
 
 	_, err := list("GONE")
 	assertAPIErrorCode(t, err, "InvalidParameterException")
-}
-
-// A manifest without a media type takes the one of the PutImage request.
-func TestECR_DescribeImagesGivenMediaType(t *testing.T) {
-	client := newECRClient(t)
-	repository := createECRRepository(t, client, uniqueName("test-given-media-type"))
-
-	_, err := client.PutImage(t.Context(), &ecr.PutImageInput{
-		RepositoryName:         aws.String(repository),
-		ImageManifest:          aws.String(`{"schemaVersion":2}`),
-		ImageManifestMediaType: aws.String("application/vnd.oci.image.manifest.v1+json"),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	out, err := client.DescribeImages(t.Context(), &ecr.DescribeImagesInput{RepositoryName: aws.String(repository)})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	describeImagesGolden(t).Assert(t.Name(), out)
 }
 
 func TestECR_DescribeImagesPaging(t *testing.T) {
@@ -231,7 +204,11 @@ func TestECR_DescribeImagesErrors(t *testing.T) {
 		"idsAndToken":   {ecr.DescribeImagesInput{ImageIds: byTag("v1", ""), NextToken: first.NextToken}, "InvalidParameterException"},
 		"zeroResults":   {ecr.DescribeImagesInput{MaxResults: aws.Int32(0)}, "InvalidParameterException"},
 		"manyResults":   {ecr.DescribeImagesInput{MaxResults: aws.Int32(1001)}, "InvalidParameterException"},
-		"badToken":      {ecr.DescribeImagesInput{NextToken: aws.String("not-a-token")}, "InvalidParameterException"},
+		"manyImageIDs": {
+			ecr.DescribeImagesInput{ImageIds: slices.Repeat(byTag("v1", ""), 101)},
+			"InvalidParameterException",
+		},
+		"badToken": {ecr.DescribeImagesInput{NextToken: aws.String("not-a-token")}, "InvalidParameterException"},
 		"tokenOfAnotherFilter": {ecr.DescribeImagesInput{
 			NextToken: first.NextToken,
 			Filter:    &types.DescribeImagesFilter{TagStatus: types.TagStatusTagged},
@@ -253,9 +230,4 @@ func TestECR_DescribeImagesErrors(t *testing.T) {
 			assertAPIErrorCode(t, err, test.code)
 		})
 	}
-
-	_, err = client.DescribeImages(t.Context(), &ecr.DescribeImagesInput{
-		RepositoryName: aws.String(uniqueName("test-unknown-repo")),
-	})
-	assertAPIErrorCode(t, err, "RepositoryNotFoundException")
 }

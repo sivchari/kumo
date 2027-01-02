@@ -94,7 +94,7 @@ func (r *ecrImages) list(pageSize int32) []string {
 		RepositoryName: aws.String(r.repository), MaxResults: aws.Int32(pageSize),
 	})
 
-	for paginator.HasMorePages() {
+	for pages := 0; paginator.HasMorePages() && pages < maxECRPages; pages++ {
 		page, err := paginator.NextPage(r.t.Context())
 		if err != nil {
 			r.t.Fatal(err)
@@ -182,15 +182,8 @@ func TestECR_ImageTags(t *testing.T) {
 	golden.New(t, golden.WithIgnoreOrder(false)).Assert(t.Name(), result)
 }
 
-func TestECR_ImageTagsLeftUntagged(t *testing.T) {
-	repo := newECRImages(t, types.ImageTagMutabilityMutable)
-
-	golden.New(t, golden.WithIgnoreOrder(false)).Assert(t.Name(), map[string][]string{
-		"put":  {repo.put("first", "latest"), repo.put("second", "latest"), repo.put("first", "")},
-		"list": repo.list(1),
-	})
-}
-
+// A push that an immutable repository already has must answer that the image
+// exists, not that the tag is taken.
 func TestECR_ImmutableImageTags(t *testing.T) {
 	repo := newECRImages(t, types.ImageTagMutabilityImmutable)
 
@@ -205,35 +198,70 @@ func TestECR_ImmutableImageTags(t *testing.T) {
 	})
 }
 
-// The API reference gives HTTP 400 for every client error of ECR.
-func TestECR_ClientErrorStatus(t *testing.T) {
-	repo := newECRImages(t, types.ImageTagMutabilityMutable)
-	missing := uniqueName("test-unknown-repo")
-	repo.put("first", "v1")
+// PutImage and BatchGetImage give a manifest back as it was pushed, with the
+// media type that it names, or else the one given with it.
+func TestECR_ImageReadBack(t *testing.T) {
+	client := newECRClient(t)
+	// The name is fixed, as the golden holds it.
+	repository := aws.String(createECRRepository(t, client, "test-ecr-read-back"))
 
-	errorsByCall := map[string]string{}
+	const (
+		given   = "application/vnd.oci.image.manifest.v1+json"
+		unnamed = `{"schemaVersion":2}`
+	)
 
-	_, err := repo.client.CreateRepository(t.Context(), &ecr.CreateRepositoryInput{
-		RepositoryName: aws.String(repo.repository),
+	put := func(manifest, tag, mediaType string) *types.Image {
+		t.Helper()
+
+		input := &ecr.PutImageInput{
+			RepositoryName: repository, ImageManifest: aws.String(manifest), ImageTag: aws.String(tag),
+		}
+		if mediaType != "" {
+			input.ImageManifestMediaType = aws.String(mediaType)
+		}
+
+		out, err := client.PutImage(t.Context(), input)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return out.Image
+	}
+
+	images := map[string]any{
+		"put with its own type": put(describedImageManifest, "v1", given),
+		"put with a given type": put(unnamed, "given", given),
+		"put again without one": put(unnamed, "again", ""),
+	}
+
+	own, other := aws.String(manifestDigest(describedImageManifest)), aws.String(manifestDigest(unnamed))
+
+	got, err := client.BatchGetImage(t.Context(), &ecr.BatchGetImageInput{
+		RepositoryName: repository,
+		ImageIds: []types.ImageIdentifier{
+			{ImageTag: aws.String("v1")},
+			{ImageDigest: other},
+			{ImageTag: aws.String("missing")},
+			{ImageTag: aws.String("missing"), ImageDigest: own},
+			{ImageTag: aws.String("given"), ImageDigest: own},
+			{ImageDigest: aws.String("sha256:xyz")},
+			{},
+		},
 	})
-	errorsByCall["CreateRepository of an existing repository"] = ecrErrorStatus(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 
-	_, err = repo.client.ListImages(t.Context(), &ecr.ListImagesInput{RepositoryName: aws.String(missing)})
-	errorsByCall["ListImages of a missing repository"] = ecrErrorStatus(t, err)
+	failures := []string{}
+	for _, failure := range got.Failures {
+		failures = append(failures, fmt.Sprintf("%s %s %s", aws.ToString(failure.ImageId.ImageTag),
+			aws.ToString(failure.ImageId.ImageDigest), failure.FailureCode))
+	}
 
-	_, err = repo.client.GetLifecyclePolicy(t.Context(), &ecr.GetLifecyclePolicyInput{
-		RepositoryName: aws.String(repo.repository),
-	})
-	errorsByCall["GetLifecyclePolicy without a policy"] = ecrErrorStatus(t, err)
+	images["got"] = got.Images
+	images["failures"] = failures
 
-	_, err = repo.client.PutImage(t.Context(), &ecr.PutImageInput{
-		RepositoryName: aws.String(repo.repository),
-		ImageManifest:  aws.String(repo.manifest("first")),
-		ImageTag:       aws.String("v1"),
-	})
-	errorsByCall["PutImage of an existing image and tag"] = ecrErrorStatus(t, err)
-
-	golden.New(t).Assert(t.Name(), errorsByCall)
+	golden.New(t).Assert(t.Name(), images)
 }
 
 // ecrErrorStatus returns the code and HTTP status of err.

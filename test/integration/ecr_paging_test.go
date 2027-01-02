@@ -160,6 +160,51 @@ func TestECR_ListImagesPaging(t *testing.T) {
 	assertAPIErrorCode(t, err, "InvalidParameterException")
 }
 
+// Without maxResults a list answers 100 items and the token of the rest.
+func TestECR_DefaultPageSize(t *testing.T) {
+	const count = 101
+
+	client := newECRClient(t)
+	prefix := uniqueName("test-default-page")
+
+	for i := range count {
+		createECRRepository(t, client, fmt.Sprintf("%s/%d", prefix, i))
+	}
+
+	repository := aws.String(prefix + "/0")
+	for i := range count {
+		putPagingImage(t, client, *repository, fmt.Sprintf("v%d", i))
+	}
+
+	repositories, err := client.DescribeRepositories(t.Context(), &ecr.DescribeRepositoriesInput{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	listed, err := client.ListImages(t.Context(), &ecr.ListImagesInput{RepositoryName: repository})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	described, err := client.DescribeImages(t.Context(), &ecr.DescribeImagesInput{RepositoryName: repository})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for operation, page := range map[string]struct {
+		items int
+		token *string
+	}{
+		"DescribeRepositories": {len(repositories.Repositories), repositories.NextToken},
+		"ListImages":           {len(listed.ImageIds), listed.NextToken},
+		"DescribeImages":       {len(described.ImageDetails), described.NextToken},
+	} {
+		if page.items != count-1 || page.token == nil {
+			t.Errorf("%s = %d items, token %v, want %d and a token", operation, page.items, page.token != nil, count-1)
+		}
+	}
+}
+
 // assertECRListErrors checks what every list refuses.
 func assertECRListErrors(t *testing.T, list ecrListFunc) {
 	t.Helper()

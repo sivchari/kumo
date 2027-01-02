@@ -5,6 +5,5 @@
   "get 0 imageIds": "InvalidParameterException",
   "get 100 imageIds": "ok",
   "get 101 acceptedMediaTypes": "InvalidParameterException",
-  "get 101 imageIds": "InvalidParameterException",
-  "malformed digest": "InvalidImageDigest"
+  "get 101 imageIds": "InvalidParameterException"
 }
