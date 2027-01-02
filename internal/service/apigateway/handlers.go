@@ -608,6 +608,7 @@ func toAuthorizerResponse(a *Authorizer) *AuthorizerResponse {
 		Type:                         a.Type,
 		AuthorizerURI:                a.AuthorizerURI,
 		IdentitySource:               a.IdentitySource,
+		IdentityValidationExpression: a.IdentityValidationExpression,
 		AuthorizerResultTTLInSeconds: a.AuthorizerResultTTLInSeconds,
 	}
 }

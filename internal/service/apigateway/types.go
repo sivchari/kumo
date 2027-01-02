@@ -48,14 +48,15 @@ type Method struct {
 }
 
 // Authorizer represents an API Gateway authorizer. Only the fields kumo needs
-// to run a REQUEST-type Lambda authorizer are modeled.
+// to authorize a request are modeled.
 type Authorizer struct {
 	ID                           string `json:"id"`
 	RestAPIID                    string `json:"-"` // internal: owning REST API
 	Name                         string `json:"name"`
-	Type                         string `json:"type"` // "REQUEST" | "TOKEN"
+	Type                         string `json:"type"` // "REQUEST" | "TOKEN" | "COGNITO_USER_POOLS"
 	AuthorizerURI                string `json:"authorizerUri,omitempty"`
 	IdentitySource               string `json:"identitySource,omitempty"`
+	IdentityValidationExpression string `json:"identityValidationExpression,omitempty"`
 	AuthorizerResultTTLInSeconds int32  `json:"authorizerResultTtlInSeconds,omitempty"`
 }
 
@@ -189,6 +190,7 @@ type CreateAuthorizerRequest struct {
 	Type                         string `json:"type"`
 	AuthorizerURI                string `json:"authorizerUri,omitempty"`
 	IdentitySource               string `json:"identitySource,omitempty"`
+	IdentityValidationExpression string `json:"identityValidationExpression,omitempty"`
 	AuthorizerResultTTLInSeconds *int32 `json:"authorizerResultTtlInSeconds,omitempty"`
 }
 
@@ -210,6 +212,7 @@ type AuthorizerResponse struct {
 	Type                         string `json:"type"`
 	AuthorizerURI                string `json:"authorizerUri,omitempty"`
 	IdentitySource               string `json:"identitySource,omitempty"`
+	IdentityValidationExpression string `json:"identityValidationExpression,omitempty"`
 	AuthorizerResultTTLInSeconds int32  `json:"authorizerResultTtlInSeconds"`
 }
 
@@ -257,7 +260,14 @@ type AuthorizerRequestIdentity struct {
 	SourceIP string `json:"sourceIp"`
 }
 
-// AuthorizerOutput is the REQUEST-type authorizer response for a REST API: a
+// TokenAuthorizerEvent is the TOKEN-type Lambda authorizer input event.
+type TokenAuthorizerEvent struct {
+	Type               string `json:"type"`
+	AuthorizationToken string `json:"authorizationToken"`
+	MethodArn          string `json:"methodArn"`
+}
+
+// AuthorizerOutput is the Lambda authorizer response for a REST API: a
 // principal plus an IAM policy document, both required. The policy fields use
 // AWS IAM PascalCase keys.
 //

@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"regexp"
 	"strings"
 
 	"github.com/google/uuid"
@@ -44,9 +45,9 @@ const (
 	unauthorizedErrorMessage = "Unauthorized"
 )
 
-// authorize runs the CUSTOM (REQUEST-type Lambda) authorizer for a resolved
-// method. It returns 0 to let the request proceed to the integration, or the
-// HTTP status to return instead.
+// authorize runs the CUSTOM (TOKEN or REQUEST Lambda) authorizer for a resolved
+// method. It returns 0 to let the request proceed to the integration, having
+// set resolved.authorizer, or the HTTP status to return instead.
 //
 // The statuses follow the gateway response types AWS maps these outcomes to:
 // 401 (UNAUTHORIZED) when an identity source is missing or the function raises
@@ -62,8 +63,8 @@ func (s *Service) authorize(r *http.Request, apiID, stage string, resolved *reso
 		return http.StatusInternalServerError
 	}
 
-	if authorizer.Type != authorizerTypeRequest {
-		slog.Error("execute-api: only REQUEST authorizers are evaluated",
+	if authorizer.Type != authorizerTypeRequest && authorizer.Type != authorizerTypeToken {
+		slog.Error("execute-api: a CUSTOM method needs a TOKEN or REQUEST authorizer",
 			"apiId", apiID, "authorizerId", authorizer.ID, "type", authorizer.Type)
 
 		return http.StatusInternalServerError
@@ -77,9 +78,8 @@ func (s *Service) authorize(r *http.Request, apiID, stage string, resolved *reso
 	}
 
 	methodArn := buildMethodArn(apiID, stage, r.Method, resolved.resource.Path)
-	event := buildAuthorizerEvent(r, apiID, stage, resolved, methodArn)
 
-	identity, status := resolveIdentitySources(authorizer.IdentitySource, r, resolved, &event.RequestContext)
+	event, identity, status := authorizerInput(r, authorizer, apiID, stage, resolved, methodArn)
 	if status != 0 {
 		return status
 	}
@@ -137,10 +137,77 @@ func authorizerContext(payload []byte) (map[string]any, bool) {
 	return values, true
 }
 
+// authorizerInput returns the event the authorizer function receives and the
+// identity source values, or the status that refuses the request without
+// invoking it.
+func authorizerInput(
+	r *http.Request, authorizer *Authorizer, apiID, stage string, resolved *resolvedTarget, methodArn string,
+) (event any, identity []string, status int) {
+	if authorizer.Type == authorizerTypeToken {
+		token, status := identityToken(r, authorizer)
+		if status != 0 {
+			return nil, nil, status
+		}
+
+		return &TokenAuthorizerEvent{
+			Type: authorizerTypeToken, AuthorizationToken: token, MethodArn: methodArn,
+		}, []string{token}, 0
+	}
+
+	request := buildAuthorizerEvent(r, apiID, stage, resolved, methodArn)
+	identity, status = resolveIdentitySources(authorizer.IdentitySource, r, resolved, &request.RequestContext)
+
+	return request, identity, status
+}
+
+// identityToken returns the token a TOKEN or COGNITO_USER_POOLS authorizer takes
+// from the header its identity source names: 401 when the header is missing or
+// does not match the validation expression, 500 when the source is not a header.
+func identityToken(r *http.Request, authorizer *Authorizer) (string, int) {
+	header := "Authorization"
+
+	if authorizer.IdentitySource != "" {
+		name, ok := strings.CutPrefix(authorizer.IdentitySource, identityPrefixHeader)
+		if !ok {
+			slog.Error("execute-api: the identity source of a token is not a header",
+				"source", authorizer.IdentitySource)
+
+			return "", http.StatusInternalServerError
+		}
+
+		header = name
+	}
+
+	token := r.Header.Get(header)
+	if token == "" || !validIdentity(authorizer.IdentityValidationExpression, token) {
+		return "", http.StatusUnauthorized
+	}
+
+	return token, 0
+}
+
+// validIdentity reports whether the whole of value matches the authorizer's
+// validation expression, if it has one. AWS takes Java's syntax, which is wider
+// than Go's: an expression Go cannot compile is not applied.
+func validIdentity(expression, value string) bool {
+	if expression == "" {
+		return true
+	}
+
+	pattern, err := regexp.Compile("^(?:" + expression + ")$")
+	if err != nil {
+		slog.Warn("execute-api: identity validation expression is not applied", "expression", expression, "error", err)
+
+		return true
+	}
+
+	return pattern.MatchString(value)
+}
+
 // authorizerPayload returns the authorizer function's response, served from the
 // result cache when caching is enabled and the entry is still live.
 func (s *Service) authorizerPayload(
-	r *http.Request, authorizer *Authorizer, fn string, identity []string, event *AuthorizerEvent,
+	r *http.Request, authorizer *Authorizer, fn string, identity []string, event any,
 ) ([]byte, int) {
 	ttl := authorizer.cacheTTL()
 
