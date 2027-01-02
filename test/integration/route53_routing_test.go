@@ -102,7 +102,8 @@ func TestRoute53_ListResourceRecordSetsAcrossSetIdentifiers(t *testing.T) {
 	zoneID := createZone(t, client, zoneName, nil)
 
 	changes := []types.Change{recordChange(types.ChangeActionCreate, www, types.RRTypeTxt, `"text"`)}
-	for i, setIdentifier := range []string{"one", "three", "two"} {
+	// Written out of order, so that the listing has to sort them.
+	for i, setIdentifier := range []string{"two", "one", "three"} {
 		changes = append(changes, routedChange(types.ChangeActionCreate, www, types.RRTypeA, setIdentifier, "192.0.2."+strconv.Itoa(i+1), weighted(1)))
 	}
 

@@ -6,8 +6,8 @@
       ""
     ],
     "records": [
-      "www.r53-identifier-pages.example. A three 192.0.2.2",
-      "www.r53-identifier-pages.example. A two 192.0.2.3"
+      "www.r53-identifier-pages.example. A three 192.0.2.3",
+      "www.r53-identifier-pages.example. A two 192.0.2.1"
     ],
     "truncated": true
   },
@@ -31,8 +31,8 @@
         "two"
       ],
       "records": [
-        "www.r53-identifier-pages.example. A one 192.0.2.1",
-        "www.r53-identifier-pages.example. A three 192.0.2.2"
+        "www.r53-identifier-pages.example. A one 192.0.2.2",
+        "www.r53-identifier-pages.example. A three 192.0.2.3"
       ],
       "truncated": true
     },
@@ -43,7 +43,7 @@
         ""
       ],
       "records": [
-        "www.r53-identifier-pages.example. A two 192.0.2.3",
+        "www.r53-identifier-pages.example. A two 192.0.2.1",
         "www.r53-identifier-pages.example. TXT  \"text\""
       ],
       "truncated": false
@@ -56,8 +56,8 @@
       "two"
     ],
     "records": [
-      "www.r53-identifier-pages.example. A one 192.0.2.1",
-      "www.r53-identifier-pages.example. A three 192.0.2.2"
+      "www.r53-identifier-pages.example. A one 192.0.2.2",
+      "www.r53-identifier-pages.example. A three 192.0.2.3"
     ],
     "truncated": true
   }
