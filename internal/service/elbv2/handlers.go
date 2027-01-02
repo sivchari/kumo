@@ -535,7 +535,7 @@ func (s *Service) getActionHandler(action string) func(http.ResponseWriter, *htt
 		"RemoveTags":                     s.RemoveTags,
 		"DescribeCapacityReservation":    s.DescribeCapacityReservation,
 		"DescribeListenerAttributes":     s.DescribeListenerAttributes,
-		"ModifyListenerAttributes":       s.DescribeListenerAttributes,
+		"ModifyListenerAttributes":       s.ModifyListenerAttributes,
 	}
 
 	return handlers[action]
@@ -569,20 +569,15 @@ func (s *Service) DescribeTags(w http.ResponseWriter, r *http.Request) {
 // The AWS provider reads this on every load balancer read; we don't model
 // reserved capacity, so we omit MinimumLoadBalancerCapacity entirely (a
 // CapacityUnits=0 child block triggers perpetual drift).
-func (s *Service) DescribeCapacityReservation(w http.ResponseWriter, _ *http.Request) {
+func (s *Service) DescribeCapacityReservation(w http.ResponseWriter, r *http.Request) {
+	if err := s.requireLoadBalancer(r.Context(), r.Form.Get("LoadBalancerArn")); err != nil {
+		handleELBError(w, err)
+
+		return
+	}
+
 	writeELBXMLResponse(w, XMLDescribeCapacityReservationResponse{
 		Xmlns:            elbXMLNS,
-		ResponseMetadata: XMLResponseMetadata{RequestID: uuid.New().String()},
-	})
-}
-
-// DescribeListenerAttributes returns an empty attribute set. Listener
-// attributes are not modeled but the AWS provider reads them on every
-// listener refresh.
-func (s *Service) DescribeListenerAttributes(w http.ResponseWriter, _ *http.Request) {
-	writeELBXMLResponse(w, XMLDescribeListenerAttributesResponse{
-		Xmlns:            elbXMLNS,
-		Result:           XMLListenerAttributesResult{Attributes: XMLAttributePairs{Members: []XMLAttributePair{}}},
 		ResponseMetadata: XMLResponseMetadata{RequestID: uuid.New().String()},
 	})
 }

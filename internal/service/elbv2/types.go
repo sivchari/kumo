@@ -83,6 +83,8 @@ type Listener struct {
 	Tags            map[string]string
 	// DefaultRuleTags are the tags of the default rule, which is not in Rules.
 	DefaultRuleTags map[string]string `json:",omitempty"`
+	// Attributes are those that were set; the others have their defaults.
+	Attributes map[string]string `json:",omitempty"`
 	ListenerSecurity
 }
 
@@ -954,6 +956,15 @@ type XMLDescribeListenerAttributesResponse struct {
 	XMLName          xml.Name                    `xml:"DescribeListenerAttributesResponse"`
 	Xmlns            string                      `xml:"xmlns,attr"`
 	Result           XMLListenerAttributesResult `xml:"DescribeListenerAttributesResult"`
+	ResponseMetadata XMLResponseMetadata         `xml:"ResponseMetadata"`
+}
+
+// XMLModifyListenerAttributesResponse is the XML response for
+// ModifyListenerAttributes.
+type XMLModifyListenerAttributesResponse struct {
+	XMLName          xml.Name                    `xml:"ModifyListenerAttributesResponse"`
+	Xmlns            string                      `xml:"xmlns,attr"`
+	Result           XMLListenerAttributesResult `xml:"ModifyListenerAttributesResult"`
 	ResponseMetadata XMLResponseMetadata         `xml:"ResponseMetadata"`
 }
 
