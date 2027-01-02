@@ -184,7 +184,8 @@ func TestKMS_GrantLifecycle(t *testing.T) {
 	}
 }
 
-// GenerateMac is the one operation only an HMAC key can grant.
+// GenerateMac is an operation only an HMAC key can grant, and DescribeKey one
+// that a key of any type can.
 func TestKMS_GrantOnHMACKey(t *testing.T) {
 	client := newKMSClient(t)
 
@@ -197,7 +198,7 @@ func TestKMS_GrantOnHMACKey(t *testing.T) {
 	createKMSTestGrant(t, client, &kms.CreateGrantInput{
 		KeyId:            aws.String(keyID),
 		GranteePrincipal: aws.String(kmsGranteeARN),
-		Operations:       []types.GrantOperation{types.GrantOperationGenerateMac},
+		Operations:       []types.GrantOperation{types.GrantOperationGenerateMac, types.GrantOperationDescribeKey},
 	})
 }
 

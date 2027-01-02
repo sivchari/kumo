@@ -479,6 +479,11 @@ func TestKMS_KeyUsageErrors(t *testing.T) {
 	_, err = client.Verify(ctx, &kms.VerifyInput{KeyId: aws.String(rsaEncrypt), Message: []byte("m"), Signature: []byte("s"), SigningAlgorithm: types.SigningAlgorithmSpecRsassaPkcs1V15Sha256})
 	outcomes["verify_with_encryption_key"] = kmsErrorOf(t, err)
 
+	// A refusal, not SignatureValid=false, tells a caller that the algorithm
+	// is the wrong one.
+	_, err = client.Verify(ctx, &kms.VerifyInput{KeyId: aws.String(rsaSign), Message: []byte("m"), Signature: []byte("s"), SigningAlgorithm: types.SigningAlgorithmSpecEcdsaSha256})
+	outcomes["verify_rsa_with_ecdsa"] = kmsErrorOf(t, err)
+
 	_, err = client.Encrypt(ctx, &kms.EncryptInput{KeyId: aws.String(rsaSign), Plaintext: []byte("data")})
 	outcomes["encrypt_with_signing_key"] = kmsErrorOf(t, err)
 
@@ -498,6 +503,9 @@ func TestKMS_KeyUsageErrors(t *testing.T) {
 	if _, err := client.GetPublicKey(ctx, &kms.GetPublicKeyInput{KeyId: aws.String(symmetric)}); err == nil {
 		t.Error("GetPublicKey of a symmetric key must fail")
 	}
+
+	// An algorithm KMS does not define signs nothing, whatever its code.
+	requireStatus400(t, sign(eccSign, "ECDSA_SHA_1"))
 }
 
 func TestKMS_KeyPolicy(t *testing.T) {
@@ -1479,6 +1487,21 @@ func TestKMS_MultiRegionKey(t *testing.T) {
 	}
 
 	golden.New(t, golden.WithIgnoreFields(kmsKeyDynamicFields...)).Assert(t.Name(), described)
+
+	// The mrk- ID has its own form, and a ciphertext has to carry it.
+	encrypted, err := client.Encrypt(t.Context(), &kms.EncryptInput{KeyId: aws.String(keyID), Plaintext: []byte("multi-Region")})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	decrypted, err := client.Decrypt(t.Context(), &kms.DecryptInput{CiphertextBlob: encrypted.CiphertextBlob})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if string(decrypted.Plaintext) != "multi-Region" {
+		t.Errorf("Decrypt = %q, want the plaintext that was encrypted", decrypted.Plaintext)
+	}
 }
 
 func TestKMS_EncryptionContext(t *testing.T) {
@@ -2041,4 +2064,18 @@ func TestKMS_ListMarkersOfAKey(t *testing.T) {
 		_, err = client.ListAliases(ctx, &kms.ListAliasesInput{KeyId: other, Marker: aliases.NextMarker})
 		assertAPIErrorCode(t, err, "InvalidMarkerException")
 	}
+
+	for range 2 {
+		if _, err := client.RotateKeyOnDemand(ctx, &kms.RotateKeyOnDemandInput{KeyId: aws.String(keyID)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	rotations, err := client.ListKeyRotations(ctx, &kms.ListKeyRotationsInput{KeyId: aws.String(keyID), Limit: aws.Int32(1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = client.ListKeyRotations(ctx, &kms.ListKeyRotationsInput{KeyId: aws.String(otherKeyID), Marker: rotations.NextMarker})
+	assertAPIErrorCode(t, err, "InvalidMarkerException")
 }

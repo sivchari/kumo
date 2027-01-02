@@ -95,6 +95,10 @@
     "Code": "IncorrectKeyMaterialException",
     "Message": "The key material does not meet the requirements of SYMMETRIC_DEFAULT: it must be 256 bits long."
   },
+  "import_tampered_key_wrap": {
+    "Code": "InvalidCiphertextException",
+    "Message": "The encrypted key material could not be decrypted with the wrapping key."
+  },
   "import_token_of_other_key": {
     "Code": "InvalidImportTokenException",
     "Message": "The provided import token is invalid or is associated with a different KMS key."
