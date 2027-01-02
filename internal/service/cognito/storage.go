@@ -54,6 +54,7 @@ type Storage interface {
 	TagUserPool(ctx context.Context, arn string, tags map[string]string) error
 	UntagUserPool(ctx context.Context, arn string, keys []string) error
 	UserPoolTags(ctx context.Context, arn string) (map[string]string, error)
+	AddCustomAttributes(ctx context.Context, userPoolID string, attributes []SchemaAttributeOutput) error
 
 	// User Pool Client operations.
 	CreateUserPoolClient(ctx context.Context, req *CreateUserPoolClientRequest) (*UserPoolClient, error)

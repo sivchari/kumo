@@ -793,6 +793,13 @@ type DeleteUserRequest struct {
 	AccessToken string `json:"AccessToken"`
 }
 
+// AddCustomAttributesRequest is the request for AddCustomAttributes. Its
+// attributes are given as those of CreateUserPool are.
+type AddCustomAttributesRequest struct {
+	UserPoolID       string                  `json:"UserPoolId"`
+	CustomAttributes []SchemaAttributeOutput `json:"CustomAttributes"`
+}
+
 // TagResourceRequest is the request for TagResource.
 type TagResourceRequest struct {
 	ResourceArn string            `json:"ResourceArn"`

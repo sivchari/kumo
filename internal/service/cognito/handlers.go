@@ -46,6 +46,7 @@ func (s *Service) getActionHandlers() map[string]handlerFunc {
 		"TagResource":            s.TagResource,
 		"UntagResource":          s.UntagResource,
 		"ListTagsForResource":    s.ListTagsForResource,
+		"AddCustomAttributes":    s.AddCustomAttributes,
 		"CreateUserPoolClient":   s.CreateUserPoolClient,
 		"DescribeUserPoolClient": s.DescribeUserPoolClient,
 		"UpdateUserPoolClient":   s.UpdateUserPoolClient,
