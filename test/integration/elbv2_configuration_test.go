@@ -440,6 +440,121 @@ func TestELBv2_RulePriorities(t *testing.T) {
 	golden.New(t, golden.WithIgnoreOrder(false)).Assert(t.Name(), got)
 }
 
+// Creating again with the same settings returns what exists; with others it is
+// refused.
+func TestELBv2_CreateAgain(t *testing.T) {
+	client := newELBv2Client(t)
+	ctx := t.Context()
+	lb, group := elbv2Listener(t, client, "again")
+	forward := []types.Action{{Type: types.ActionTypeEnumForward, TargetGroupArn: group}}
+	got := map[string]any{}
+
+	again := func(step string, arn *string, err error, want *string) {
+		outcome := elbv2Outcome(t, err)
+		if err == nil {
+			outcome = fmt.Sprintf("same resource=%t", aws.ToString(arn) == aws.ToString(want))
+		}
+
+		got[step] = outcome
+	}
+
+	balancer, err := client.CreateLoadBalancer(ctx, &elasticloadbalancingv2.CreateLoadBalancerInput{
+		Name: aws.String("again"), Subnets: []string{"subnet-two", "subnet-one"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	again("1 load balancer", balancer.LoadBalancers[0].LoadBalancerArn, nil, lb)
+
+	groups, err := client.CreateTargetGroup(ctx, elbv2HTTPGroup("again"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	again("2 target group", groups.TargetGroups[0].TargetGroupArn, nil, group)
+
+	listen := func(port int32, actions []types.Action) (*string, error) {
+		out, err := client.CreateListener(ctx, &elasticloadbalancingv2.CreateListenerInput{
+			LoadBalancerArn: lb, Port: aws.Int32(port), Protocol: types.ProtocolEnumHttp, DefaultActions: actions,
+		})
+		if err != nil {
+			return nil, err
+		}
+
+		return out.Listeners[0].ListenerArn, nil
+	}
+
+	first, err := listen(80, forward)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	same, err := listen(80, forward)
+	again("3 listener", same, err, first)
+
+	other, err := listen(80, []types.Action{{
+		Type:                types.ActionTypeEnumFixedResponse,
+		FixedResponseConfig: &types.FixedResponseActionConfig{StatusCode: aws.String("404")},
+	}})
+	again("4 listener with another action", other, err, first)
+
+	second, err := listen(81, forward)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = client.ModifyListener(ctx, &elasticloadbalancingv2.ModifyListenerInput{
+		ListenerArn: second, Port: aws.Int32(80),
+	})
+	got["5 modify onto a used port"] = elbv2Outcome(t, err)
+
+	_, err = listen(82, []types.Action{})
+	got["6 no default action"] = elbv2Outcome(t, err)
+
+	golden.New(t, golden.WithIgnoreOrder(false)).Assert(t.Name(), got)
+}
+
+// A request that is refused for its name or its tags creates nothing.
+func TestELBv2_RefusedCreate(t *testing.T) {
+	client := newELBv2Client(t)
+	ctx := t.Context()
+	tag := func(key string) types.Tag { return types.Tag{Key: aws.String(key), Value: aws.String("v")} }
+
+	many := make([]types.Tag, 0, 51)
+	for i := range 51 {
+		many = append(many, tag(fmt.Sprintf("key-%d", i)))
+	}
+
+	got := map[string]any{}
+
+	for name, in := range map[string]*elasticloadbalancingv2.CreateLoadBalancerInput{
+		"too many tags": {Name: aws.String("refused-many"), Tags: many},
+		"a tag twice":   {Name: aws.String("refused-twice"), Tags: []types.Tag{tag("a"), tag("a")}},
+		"33 characters": {Name: aws.String("refused-" + strings.Repeat("x", 25))},
+		"last hyphen":   {Name: aws.String("refused-")},
+		"underscore":    {Name: aws.String("refused_name")},
+		"internal-":     {Name: aws.String("internal-refused")},
+	} {
+		in.Subnets = []string{"subnet-one", "subnet-two"}
+		_, createErr := client.CreateLoadBalancer(ctx, in)
+		_, describeErr := client.DescribeLoadBalancers(ctx, &elasticloadbalancingv2.DescribeLoadBalancersInput{
+			Names: []string{aws.ToString(in.Name)},
+		})
+		got[name] = elbv2Outcome(t, createErr) + ", then " + elbv2Outcome(t, describeErr)
+	}
+
+	group := elbv2HTTPGroup("refused-group")
+	group.Tags = many
+	_, createErr := client.CreateTargetGroup(ctx, group)
+	_, describeErr := client.DescribeTargetGroups(ctx, &elasticloadbalancingv2.DescribeTargetGroupsInput{
+		Names: []string{"refused-group"},
+	})
+	got["target group, too many tags"] = elbv2Outcome(t, createErr) + ", then " + elbv2Outcome(t, describeErr)
+
+	golden.New(t).Assert(t.Name(), got)
+}
+
 // String members that look like numbers or booleans stay strings.
 func TestELBv2_StringsThatLookLikeNumbers(t *testing.T) {
 	client := newELBv2Client(t)

@@ -44,7 +44,14 @@ func (s *Service) CreateLoadBalancer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	lb, err := s.storage.CreateLoadBalancer(r.Context(), createLoadBalancerRequest(r.Form))
+	req, err := createLoadBalancerRequest(r.Form)
+	if err != nil {
+		handleELBError(w, err)
+
+		return
+	}
+
+	lb, err := s.storage.CreateLoadBalancer(r.Context(), req)
 	if err != nil {
 		handleELBError(w, err)
 
@@ -297,8 +304,10 @@ func (s *Service) CreateRule(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	actions, err := actionList(r.Form, "Actions")
-	if err != nil {
+	actions, actionsErr := actionList(r.Form, "Actions")
+	tags, tagErr := newTags(r.Form)
+
+	if err := errors.Join(actionsErr, tagErr); err != nil {
 		handleELBError(w, err)
 
 		return
@@ -311,7 +320,7 @@ func (s *Service) CreateRule(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if tags := tagMap(tagList(r.Form)); len(tags) > 0 {
+	if len(tags) > 0 {
 		if err := s.storage.AddTags(r.Context(), []string{rule.RuleArn}, tags); err != nil {
 			handleELBError(w, err)
 
