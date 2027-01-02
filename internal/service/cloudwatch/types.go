@@ -168,6 +168,7 @@ type GetMetricDataRequest struct {
 	EndTime           jsonTimestamp     `json:"EndTime,omitzero"`
 	NextToken         string            `json:"NextToken,omitempty"`
 	MaxDatapoints     *int32            `json:"MaxDatapoints,omitempty"`
+	ScanBy            string            `json:"ScanBy,omitempty"`
 }
 
 // MetricDataQuery represents a metric data query.
@@ -360,6 +361,7 @@ type GetMetricDataCBORRequest struct {
 	EndTime           time.Time         `cbor:"EndTime"`
 	NextToken         string            `cbor:"NextToken,omitempty"`
 	MaxDatapoints     *int32            `cbor:"MaxDatapoints,omitempty"`
+	ScanBy            string            `cbor:"ScanBy,omitempty"`
 }
 
 // GetMetricStatisticsCBORRequest is the CBOR request for GetMetricStatistics.

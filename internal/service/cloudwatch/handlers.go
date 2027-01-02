@@ -27,6 +27,7 @@ const (
 	errResourceNotFound     = "ResourceNotFound"
 	errInvalidNextToken     = "InvalidNextToken"
 	errInvalidCombination   = "InvalidParameterCombination"
+	errValidation           = "ValidationError"
 )
 
 // Action names, shared with service.go's action registration and the CBOR
@@ -671,6 +672,7 @@ func (s *Service) GetMetricDataCBOR(w http.ResponseWriter, r *http.Request) {
 		EndTime:           jsonTimestamp{req.EndTime},
 		NextToken:         req.NextToken,
 		MaxDatapoints:     req.MaxDatapoints,
+		ScanBy:            req.ScanBy,
 	}
 
 	result, err := s.storage.GetMetricData(r.Context(), storageReq)
