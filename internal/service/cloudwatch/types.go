@@ -126,7 +126,7 @@ type StatisticSet struct {
 	Maximum     float64 `json:"Maximum"`
 }
 
-// MetricDatapoint represents a metric data point in storage.
+// MetricDatapoint is a datapoint as snapshots of older versions hold it.
 type MetricDatapoint struct {
 	Timestamp time.Time
 	Value     float64
@@ -198,6 +198,8 @@ type GetMetricStatisticsRequest struct {
 	Period     int32         `json:"Period"`
 	Statistics []string      `json:"Statistics,omitempty"`
 	Unit       string        `json:"Unit,omitempty"`
+	// ExtendedStatistics are percentiles such as p99.
+	ExtendedStatistics []string `json:"ExtendedStatistics,omitempty"`
 }
 
 // ListMetricsRequest is the request for ListMetrics.
@@ -295,6 +297,8 @@ type Datapoint struct {
 	Minimum     *float64      `json:"Minimum,omitempty"`
 	Maximum     *float64      `json:"Maximum,omitempty"`
 	Unit        string        `json:"Unit,omitempty"`
+
+	ExtendedStatistics map[string]float64 `json:"ExtendedStatistics,omitempty"`
 }
 
 // ListMetricsResponse is the response for ListMetrics.
@@ -360,14 +364,15 @@ type GetMetricDataCBORRequest struct {
 
 // GetMetricStatisticsCBORRequest is the CBOR request for GetMetricStatistics.
 type GetMetricStatisticsCBORRequest struct {
-	Namespace  string      `cbor:"Namespace"`
-	MetricName string      `cbor:"MetricName"`
-	Dimensions []Dimension `cbor:"Dimensions,omitempty"`
-	StartTime  time.Time   `cbor:"StartTime"`
-	EndTime    time.Time   `cbor:"EndTime"`
-	Period     int32       `cbor:"Period"`
-	Statistics []string    `cbor:"Statistics,omitempty"`
-	Unit       string      `cbor:"Unit,omitempty"`
+	Namespace          string      `cbor:"Namespace"`
+	MetricName         string      `cbor:"MetricName"`
+	Dimensions         []Dimension `cbor:"Dimensions,omitempty"`
+	StartTime          time.Time   `cbor:"StartTime"`
+	EndTime            time.Time   `cbor:"EndTime"`
+	Period             int32       `cbor:"Period"`
+	Statistics         []string    `cbor:"Statistics,omitempty"`
+	ExtendedStatistics []string    `cbor:"ExtendedStatistics,omitempty"`
+	Unit               string      `cbor:"Unit,omitempty"`
 }
 
 // CBOR Response types for RPC v2 CBOR protocol.
@@ -395,13 +400,14 @@ type GetMetricStatisticsCBORResponse struct {
 
 // CBORDatapoint represents a single datapoint for CBOR.
 type CBORDatapoint struct {
-	Timestamp   time.Time `cbor:"Timestamp"`
-	SampleCount *float64  `cbor:"SampleCount,omitempty"`
-	Average     *float64  `cbor:"Average,omitempty"`
-	Sum         *float64  `cbor:"Sum,omitempty"`
-	Minimum     *float64  `cbor:"Minimum,omitempty"`
-	Maximum     *float64  `cbor:"Maximum,omitempty"`
-	Unit        string    `cbor:"Unit,omitempty"`
+	Timestamp          time.Time          `cbor:"Timestamp"`
+	SampleCount        *float64           `cbor:"SampleCount,omitempty"`
+	Average            *float64           `cbor:"Average,omitempty"`
+	Sum                *float64           `cbor:"Sum,omitempty"`
+	Minimum            *float64           `cbor:"Minimum,omitempty"`
+	Maximum            *float64           `cbor:"Maximum,omitempty"`
+	ExtendedStatistics map[string]float64 `cbor:"ExtendedStatistics,omitempty"`
+	Unit               string             `cbor:"Unit,omitempty"`
 }
 
 // DescribeAlarmsCBORResponse is the CBOR response for DescribeAlarms.

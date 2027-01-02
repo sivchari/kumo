@@ -51,10 +51,10 @@ type MetricKey struct {
 
 // StoredMetric holds metric data in memory.
 type StoredMetric struct {
-	Namespace  string            `json:"namespace"`
-	MetricName string            `json:"metricName"`
-	Dimensions []Dimension       `json:"dimensions"`
-	Datapoints []MetricDatapoint `json:"datapoints"`
+	Namespace  string         `json:"namespace"`
+	MetricName string         `json:"metricName"`
+	Dimensions []Dimension    `json:"dimensions"`
+	Records    []MetricRecord `json:"records"` // ordered by time and unit
 }
 
 // Option is a configuration option for MemoryStorage.
@@ -240,10 +240,19 @@ func (s *MemoryStorage) SetSNSPublisher(publisher SNSPublisher) {
 	s.snsPublisher = publisher
 }
 
-// PutMetricData stores metric data.
+// PutMetricData stores metric data, refusing the whole request if any datum is
+// invalid.
 func (s *MemoryStorage) PutMetricData(_ context.Context, namespace string, metricData []MetricDatum) error {
+	for i := range metricData {
+		if err := validateDatum(fmt.Sprintf("MetricData.member.%d", i+1), &metricData[i]); err != nil {
+			return err
+		}
+	}
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
+	now := time.Now()
 
 	for i := range metricData {
 		datum := &metricData[i]
@@ -255,48 +264,18 @@ func (s *MemoryStorage) PutMetricData(_ context.Context, namespace string, metri
 				Namespace:  namespace,
 				MetricName: datum.MetricName,
 				Dimensions: datum.Dimensions,
-				Datapoints: make([]MetricDatapoint, 0),
 			}
 			s.Metrics[key] = metric
 		}
 
-		timestamp := datum.Timestamp.UTC()
-		if timestamp.IsZero() {
-			timestamp = time.Now().UTC()
-		}
-
-		s.appendDatapoints(metric, datum, timestamp)
+		record := datumRecord(datum, now)
+		metric.add(&record)
+		metric.dropBefore(now.Add(-metricRetention))
 	}
 
 	s.saveLocked()
 
 	return nil
-}
-
-// appendDatapoints adds datapoints to the metric based on the datum type.
-func (s *MemoryStorage) appendDatapoints(metric *StoredMetric, datum *MetricDatum, timestamp time.Time) {
-	switch {
-	case datum.Value != nil:
-		metric.Datapoints = append(metric.Datapoints, MetricDatapoint{
-			Timestamp: timestamp,
-			Value:     *datum.Value,
-			Unit:      datum.Unit,
-		})
-	case datum.StatisticValues != nil:
-		metric.Datapoints = append(metric.Datapoints, MetricDatapoint{
-			Timestamp: timestamp,
-			Value:     datum.StatisticValues.Sum / datum.StatisticValues.SampleCount,
-			Unit:      datum.Unit,
-		})
-	case len(datum.Values) > 0:
-		for _, v := range datum.Values {
-			metric.Datapoints = append(metric.Datapoints, MetricDatapoint{
-				Timestamp: timestamp,
-				Value:     v,
-				Unit:      datum.Unit,
-			})
-		}
-	}
 }
 
 // GetMetricData retrieves metric data.
@@ -331,10 +310,10 @@ func (s *MemoryStorage) GetMetricData(_ context.Context, req *GetMetricDataReque
 		timestamps := make([]jsonTimestamp, 0)
 		values := make([]float64, 0)
 
-		for _, dp := range metric.Datapoints {
-			if isInTimeRange(dp.Timestamp, req.StartTime.Time, req.EndTime.Time) {
-				timestamps = append(timestamps, jsonTimestamp{dp.Timestamp})
-				values = append(values, dp.Value)
+		for _, record := range metric.Records {
+			if !record.Timestamp.Before(req.StartTime.Time) && record.Timestamp.Before(req.EndTime.Time) {
+				timestamps = append(timestamps, jsonTimestamp{record.Timestamp})
+				values = append(values, record.Sum/record.SampleCount)
 			}
 		}
 
@@ -354,44 +333,6 @@ func (s *MemoryStorage) GetMetricData(_ context.Context, req *GetMetricDataReque
 
 	return &GetMetricDataResult{
 		MetricDataResults: results,
-	}, nil
-}
-
-// GetMetricStatistics retrieves statistics for a metric.
-func (s *MemoryStorage) GetMetricStatistics(_ context.Context, req *GetMetricStatisticsRequest) (*GetMetricStatisticsResult, error) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-
-	key := s.makeMetricKey(req.Namespace, req.MetricName, req.Dimensions)
-
-	metric, exists := s.Metrics[key]
-	if !exists {
-		return &GetMetricStatisticsResult{
-			Label:      req.MetricName,
-			Datapoints: []Datapoint{},
-		}, nil
-	}
-
-	var filteredPoints []MetricDatapoint
-
-	for _, dp := range metric.Datapoints {
-		if isInTimeRange(dp.Timestamp, req.StartTime.Time, req.EndTime.Time) {
-			filteredPoints = append(filteredPoints, dp)
-		}
-	}
-
-	if len(filteredPoints) == 0 {
-		return &GetMetricStatisticsResult{
-			Label:      req.MetricName,
-			Datapoints: []Datapoint{},
-		}, nil
-	}
-
-	datapoints := s.calculateStatistics(filteredPoints, req.Statistics, req.Period)
-
-	return &GetMetricStatisticsResult{
-		Label:      req.MetricName,
-		Datapoints: datapoints,
 	}, nil
 }
 
@@ -936,20 +877,6 @@ func (s *MemoryStorage) makeMetricKey(namespace, metricName string, dimensions [
 	}
 }
 
-// isInTimeRange checks if a timestamp is within the given range. A zero
-// bound leaves that side of the range open.
-func isInTimeRange(timestamp, start, end time.Time) bool {
-	if !start.IsZero() && timestamp.Before(start) {
-		return false
-	}
-
-	if !end.IsZero() && timestamp.After(end) {
-		return false
-	}
-
-	return true
-}
-
 // matchesDimensionFilters checks if dimensions match the filters.
 func (s *MemoryStorage) matchesDimensionFilters(dimensions []Dimension, filters []DimensionFilter) bool {
 	if len(filters) == 0 {
@@ -973,67 +900,6 @@ func (s *MemoryStorage) matchesDimensionFilters(dimensions []Dimension, filters 
 	}
 
 	return true
-}
-
-// calculateStatistics calculates statistics for datapoints.
-func (s *MemoryStorage) calculateStatistics(points []MetricDatapoint, statistics []string, _ int32) []Datapoint {
-	if len(points) == 0 {
-		return nil
-	}
-
-	// Group by period (simplified: use first timestamp).
-	timestamp := points[0].Timestamp
-	unit := points[0].Unit
-	count := float64(len(points))
-
-	var sum float64
-
-	minVal := points[0].Value
-	maxVal := points[0].Value
-
-	for _, p := range points {
-		sum += p.Value
-
-		if p.Value < minVal {
-			minVal = p.Value
-		}
-
-		if p.Value > maxVal {
-			maxVal = p.Value
-		}
-	}
-
-	average := sum / count
-
-	dp := Datapoint{
-		Timestamp: jsonTimestamp{timestamp},
-		Unit:      unit,
-	}
-
-	for _, stat := range statistics {
-		switch stat {
-		case "SampleCount":
-			dp.SampleCount = &count
-		case "Average":
-			dp.Average = &average
-		case "Sum":
-			dp.Sum = &sum
-		case "Minimum":
-			dp.Minimum = &minVal
-		case "Maximum":
-			dp.Maximum = &maxVal
-		}
-	}
-
-	if len(statistics) == 0 {
-		dp.SampleCount = &count
-		dp.Average = &average
-		dp.Sum = &sum
-		dp.Minimum = &minVal
-		dp.Maximum = &maxVal
-	}
-
-	return []Datapoint{dp}
 }
 
 // TagResource adds or overwrites tags on a resource identified by its ARN.

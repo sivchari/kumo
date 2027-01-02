@@ -2,7 +2,9 @@ package cloudwatch
 
 import (
 	"encoding/xml"
+	"maps"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -132,6 +134,31 @@ type xmlDatapoint struct {
 	Minimum     *float64 `xml:"Minimum,omitempty"`
 	Maximum     *float64 `xml:"Maximum,omitempty"`
 	Unit        string   `xml:"Unit,omitempty"`
+
+	ExtendedStatistics *xmlStatisticMap `xml:"ExtendedStatistics,omitempty"`
+}
+
+type xmlStatisticMap struct {
+	Entries []xmlStatisticEntry `xml:"entry"`
+}
+
+type xmlStatisticEntry struct {
+	Key   string  `xml:"key"`
+	Value float64 `xml:"value"`
+}
+
+// statisticMapToXML returns the entries of statistics by name, or nil without any.
+func statisticMapToXML(statistics map[string]float64) *xmlStatisticMap {
+	if len(statistics) == 0 {
+		return nil
+	}
+
+	entries := make([]xmlStatisticEntry, 0, len(statistics))
+	for _, name := range slices.Sorted(maps.Keys(statistics)) {
+		entries = append(entries, xmlStatisticEntry{Key: name, Value: statistics[name]})
+	}
+
+	return &xmlStatisticMap{Entries: entries}
 }
 
 // xmlListMetricsResponse wraps the ListMetrics result.
@@ -333,6 +360,8 @@ func datapointsToXML(datapoints []Datapoint) []xmlDatapoint {
 			Minimum:     dp.Minimum,
 			Maximum:     dp.Maximum,
 			Unit:        dp.Unit,
+
+			ExtendedStatistics: statisticMapToXML(dp.ExtendedStatistics),
 		})
 	}
 

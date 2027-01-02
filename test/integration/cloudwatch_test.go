@@ -77,6 +77,11 @@ func TestCloudWatch_GetMetricStatistics(t *testing.T) {
 			MetricName:      aws.String("Summarized"),
 			StatisticValues: &types.StatisticSet{SampleCount: aws.Float64(4), Sum: aws.Float64(20), Minimum: aws.Float64(1), Maximum: aws.Float64(9)},
 		},
+		types.MetricDatum{
+			MetricName: aws.String("Counted"),
+			Values:     []float64{1, 10},
+			Counts:     []float64{9, 1},
+		},
 	)
 
 	// The datapoints are read as one period.
@@ -103,13 +108,93 @@ func TestCloudWatch_GetMetricStatistics(t *testing.T) {
 	// The order of the dimensions does not make another metric.
 	reordered := dimensions("Zone", "z", "Host", "a")
 
+	all := []types.Statistic{
+		types.StatisticSampleCount, types.StatisticSum, types.StatisticAverage,
+		types.StatisticMinimum, types.StatisticMaximum,
+	}
+
 	golden.New(t, golden.WithIgnoreFields("Timestamp")).Assert(t.Name(), map[string]any{
-		"all": statistics("Latency", now, reordered, types.StatisticSampleCount, types.StatisticSum,
-			types.StatisticAverage, types.StatisticMinimum, types.StatisticMaximum),
+		"all":             statistics("Latency", now, reordered, all...),
 		"sumOnly":         statistics("Latency", now, reordered, types.StatisticSum),
-		"statisticValues": statistics("Summarized", now, nil, types.StatisticAverage),
+		"statisticValues": statistics("Summarized", now, nil, all...),
+		"counts":          statistics("Counted", now, nil, all...),
 		"earlier":         statistics("Latency", now.Add(-3*time.Hour), reordered, types.StatisticSum),
 	})
+}
+
+func TestCloudWatch_GetMetricStatistics_Periods(t *testing.T) {
+	client := newCloudWatchClient(t)
+	namespace := uniqueName("Kumo/Periods")
+	at := time.Now().Add(-time.Hour).Truncate(5 * time.Minute)
+
+	datumAt := func(offset time.Duration, value float64, unit types.StandardUnit) types.MetricDatum {
+		datum := metricDatum("Latency", value)
+		datum.Timestamp = aws.Time(at.Add(offset))
+		datum.Unit = unit
+
+		return datum
+	}
+
+	putMetricData(t, client, namespace,
+		datumAt(0, 1, types.StandardUnitMilliseconds),
+		datumAt(30*time.Second, 2, types.StandardUnitMilliseconds),
+		datumAt(time.Minute, 4, types.StandardUnitMilliseconds),
+		datumAt(5*time.Minute, 8, types.StandardUnitMilliseconds),
+		datumAt(5*time.Minute, 100, types.StandardUnitSeconds),
+	)
+
+	statistics := func(input cloudwatch.GetMetricStatisticsInput) []types.Datapoint {
+		input.Namespace = aws.String(namespace)
+		input.MetricName = aws.String("Latency")
+		input.StartTime = aws.Time(at)
+
+		if input.EndTime == nil {
+			input.EndTime = aws.Time(at.Add(10 * time.Minute))
+		}
+
+		out, err := client.GetMetricStatistics(t.Context(), &input)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return out.Datapoints
+	}
+
+	sum := []types.Statistic{types.StatisticSum}
+	got := map[string][]types.Datapoint{
+		"fiveMinutes": statistics(cloudwatch.GetMetricStatisticsInput{Period: aws.Int32(300), Statistics: sum}),
+		"oneMinute": statistics(cloudwatch.GetMetricStatisticsInput{
+			Period: aws.Int32(60), Statistics: sum, Unit: types.StandardUnitMilliseconds,
+		}),
+		// The end of the range is not part of it.
+		"endExclusive": statistics(cloudwatch.GetMetricStatisticsInput{
+			Period: aws.Int32(300), Statistics: sum, EndTime: aws.Time(at.Add(5 * time.Minute)),
+		}),
+		"percentiles": statistics(cloudwatch.GetMetricStatisticsInput{
+			Period: aws.Int32(300), ExtendedStatistics: []string{"p50", "p100"}, Unit: types.StandardUnitMilliseconds,
+		}),
+	}
+
+	// The datapoints are in the order of the periods, which are counted from
+	// the start of the range.
+	for name, datapoints := range got {
+		offsets := []time.Duration{}
+		for _, dp := range datapoints {
+			offsets = append(offsets, dp.Timestamp.Sub(at))
+		}
+
+		want := map[string][]time.Duration{
+			"fiveMinutes":  {0, 5 * time.Minute, 5 * time.Minute},
+			"oneMinute":    {0, time.Minute, 5 * time.Minute},
+			"endExclusive": {0},
+			"percentiles":  {0, 5 * time.Minute},
+		}[name]
+		if !slices.Equal(offsets, want) {
+			t.Errorf("%s: datapoints at %v after the start, want %v", name, offsets, want)
+		}
+	}
+
+	golden.New(t, golden.WithIgnoreFields("Timestamp")).Assert(t.Name(), got)
 }
 
 func TestCloudWatch_GetMetricData(t *testing.T) {
@@ -458,11 +543,57 @@ func TestCloudWatch_RefusedRequests(t *testing.T) {
 		StateReason: aws.String("test"),
 	})
 
+	put := func(datum types.MetricDatum) refusal {
+		datum.MetricName = aws.String("Refused")
+		_, err := client.PutMetricData(t.Context(), &cloudwatch.PutMetricDataInput{
+			Namespace:  aws.String("Kumo/Refused"),
+			MetricData: []types.MetricDatum{datum},
+		})
+
+		return refusalFrom(t, err)
+	}
+
+	now := time.Now()
+	statistics := func(change func(*cloudwatch.GetMetricStatisticsInput)) refusal {
+		input := &cloudwatch.GetMetricStatisticsInput{
+			Namespace:  aws.String("Kumo/Refused"),
+			MetricName: aws.String("Refused"),
+			StartTime:  aws.Time(now.Add(-time.Hour)),
+			EndTime:    aws.Time(now),
+			Period:     aws.Int32(60),
+			Statistics: []types.Statistic{types.StatisticSum},
+		}
+		change(input)
+
+		_, err := client.GetMetricStatistics(t.Context(), input)
+
+		return refusalFrom(t, err)
+	}
+
 	golden.New(t).Assert(t.Name(), map[string]refusal{
 		"setStateOfMissingAlarm": refusalFrom(t, missingErr),
 		"historyMaxRecords":      history(cloudwatch.DescribeAlarmHistoryInput{MaxRecords: aws.Int32(101)}),
 		"historyNextToken":       history(cloudwatch.DescribeAlarmHistoryInput{NextToken: aws.String("not-a-token")}),
 		"historyScanBy":          history(cloudwatch.DescribeAlarmHistoryInput{ScanBy: "Sideways"}),
+		"emptyStatisticSet": put(types.MetricDatum{StatisticValues: &types.StatisticSet{
+			SampleCount: aws.Float64(0), Sum: aws.Float64(0), Minimum: aws.Float64(0), Maximum: aws.Float64(0),
+		}}),
+		"countsOfOtherSize": put(types.MetricDatum{Values: []float64{1, 2}, Counts: []float64{1}}),
+		"noStatistics": statistics(func(input *cloudwatch.GetMetricStatisticsInput) {
+			input.Statistics = nil
+		}),
+		"trimmedMean": statistics(func(input *cloudwatch.GetMetricStatisticsInput) {
+			input.Statistics, input.ExtendedStatistics = nil, []string{"tm99"}
+		}),
+		"period": statistics(func(input *cloudwatch.GetMetricStatisticsInput) {
+			input.Period = aws.Int32(90)
+		}),
+		"endBeforeStart": statistics(func(input *cloudwatch.GetMetricStatisticsInput) {
+			input.EndTime = aws.Time(now.Add(-2 * time.Hour))
+		}),
+		"tooManyDatapoints": statistics(func(input *cloudwatch.GetMetricStatisticsInput) {
+			input.StartTime = aws.Time(now.Add(-1441 * time.Minute))
+		}),
 	})
 }
 
