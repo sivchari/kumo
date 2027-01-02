@@ -98,6 +98,7 @@ func wireServices(registry *service.Registry) {
 	wireEventBridgeToSFN(registry)
 	wireEventBridgeToSQS(registry)
 	wireEventBridgeToLambda(registry)
+	wireEventBridgeToKinesis(registry)
 	wireS3toEventBridge(registry)
 	wireKinesisToLambda(registry)
 	wireBudgetsActions(registry)

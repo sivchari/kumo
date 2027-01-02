@@ -8,6 +8,7 @@ import (
 
 	"github.com/sivchari/kumo/internal/service"
 	"github.com/sivchari/kumo/internal/service/eventbridge"
+	"github.com/sivchari/kumo/internal/service/kinesis"
 	"github.com/sivchari/kumo/internal/service/lambda"
 	"github.com/sivchari/kumo/internal/service/s3"
 	"github.com/sivchari/kumo/internal/service/sfn"
@@ -215,6 +216,44 @@ func (i *eventBridgeToLambdaInvoker) InvokeAsync(ctx context.Context, functionAR
 	}
 
 	return err
+}
+
+// wireEventBridgeToKinesis lets EventBridge rule targets that are Kinesis
+// streams receive the event as a record, in process.
+//
+// Without this wiring a stream target is only recorded.
+func wireEventBridgeToKinesis(registry *service.Registry) {
+	storage, ok := eventBridgeStorage(registry)
+	if !ok {
+		return
+	}
+
+	streams, ok := kinesisStorage(registry)
+	if !ok {
+		return
+	}
+
+	storage.SetStreamPublisher(&eventBridgeToKinesisPublisher{storage: streams})
+}
+
+// eventBridgeToKinesisPublisher adapts the Kinesis storage to the EventBridge
+// StreamPublisher interface.
+type eventBridgeToKinesisPublisher struct {
+	storage *kinesis.MemoryStorage
+}
+
+// PutRecord puts data on the stream streamARN names.
+func (p *eventBridgeToKinesisPublisher) PutRecord(ctx context.Context, streamARN string, data []byte, partitionKey string) error {
+	stream, err := p.storage.SourceStream(ctx, streamARN)
+	if err == nil {
+		_, _, err = p.storage.PutRecord(ctx, stream.StreamName, data, partitionKey, "")
+	}
+
+	if err != nil {
+		return fmt.Errorf("eventbridge target put record failed: %w", eventBridgeTargetError(err, "ResourceNotFoundException"))
+	}
+
+	return nil
 }
 
 // wireS3toEventBridge lets buckets with EventBridge notifications put their

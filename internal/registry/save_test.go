@@ -48,6 +48,7 @@ func TestMemoryStorages_SaveWhatTheyChange(t *testing.T) {
 		"eventbridge.SetQueueSender",
 		"eventbridge.SetSNSPublisher",
 		"eventbridge.SetStateMachineStarter",
+		"eventbridge.SetStreamPublisher",
 		"eventbridge.stopDeliveries",
 		"kms.stopTimers",
 		"sfn.attachCancel",
