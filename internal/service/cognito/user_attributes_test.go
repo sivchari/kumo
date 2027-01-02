@@ -67,8 +67,9 @@ func TestVerifyAccessToken(t *testing.T) {
 	}
 }
 
-// send makes a request to the service, which must succeed.
-func send(t *testing.T, svc *Service, action, body string) {
+// send makes a request to the service, which must succeed, and returns the body
+// of the response.
+func send(t *testing.T, svc *Service, action, body string) string {
 	t.Helper()
 
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/", strings.NewReader(body))
@@ -79,6 +80,33 @@ func send(t *testing.T, svc *Service, action, body string) {
 
 	if w.Code != http.StatusOK {
 		t.Errorf("%s %s: status %d, %s", action, body, w.Code, w.Body)
+	}
+
+	return w.Body.String()
+}
+
+// The secret of a client is not for whoever may list clients, which the SDK
+// would hide by dropping what the type of a list entry lacks.
+func TestListUserPoolClients_OmitsSecret(t *testing.T) {
+	t.Parallel()
+
+	store := NewMemoryStorage()
+
+	pool, err := store.CreateUserPool(t.Context(), &CreateUserPoolRequest{Region: testRegionName, PoolName: testPoolName})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	client, err := store.CreateUserPoolClient(t.Context(), &CreateUserPoolClientRequest{
+		UserPoolID: pool.ID, ClientName: testClientName, GenerateSecret: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	body := send(t, New(store), "ListUserPoolClients", `{"UserPoolId": "`+pool.ID+`"}`)
+	if !strings.Contains(body, client.ClientID) || strings.Contains(body, client.ClientSecret) {
+		t.Errorf("ListUserPoolClients gave %s, want the client without its secret", body)
 	}
 }
 
@@ -92,7 +120,7 @@ func TestStoredRecords_ChangedWhileRead(t *testing.T) {
 	store := NewMemoryStorage()
 	svc := New(store)
 
-	pool, err := store.CreateUserPool(t.Context(), &CreateUserPoolRequest{Region: testRegionName, PoolName: "pool"})
+	pool, err := store.CreateUserPool(t.Context(), &CreateUserPoolRequest{Region: testRegionName, PoolName: testPoolName})
 	if err != nil {
 		t.Fatal(err)
 	}

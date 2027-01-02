@@ -12,6 +12,7 @@ const (
 	testPassword   = "Passw0rd!"
 	testNow        = 1_700_000_000
 	testClientName = "client"
+	testPoolName   = "pool"
 	// secondUsername is a username in the form of no attribute.
 	secondUsername = "bob"
 )
@@ -51,7 +52,7 @@ func TestUsernameAttributes_OldestOfSeveral(t *testing.T) {
 	store := NewMemoryStorage()
 
 	pool, err := store.CreateUserPool(t.Context(), &CreateUserPoolRequest{
-		Region: testRegionName, PoolName: "pool", UsernameAttributes: []string{attrNameEmail},
+		Region: testRegionName, PoolName: testPoolName, UsernameAttributes: []string{attrNameEmail},
 	})
 	if err != nil {
 		t.Fatal(err)

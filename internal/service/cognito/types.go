@@ -474,8 +474,18 @@ type ListUserPoolsRequest struct {
 
 // ListUserPoolsResponse is the response for ListUserPools.
 type ListUserPoolsResponse struct {
-	UserPools []UserPoolOutput `json:"UserPools"`
-	NextToken string           `json:"NextToken,omitempty"`
+	UserPools []UserPoolSummary `json:"UserPools"`
+	NextToken string            `json:"NextToken,omitempty"`
+}
+
+// UserPoolSummary is a pool as ListUserPools gives it.
+type UserPoolSummary struct {
+	ID               string              `json:"Id"`
+	Name             string              `json:"Name"`
+	Status           string              `json:"Status,omitempty"`
+	LambdaConfig     *LambdaConfigOutput `json:"LambdaConfig"`
+	CreationDate     float64             `json:"CreationDate"`
+	LastModifiedDate float64             `json:"LastModifiedDate"`
 }
 
 // DeleteUserPoolRequest is the request for DeleteUserPool.
@@ -568,8 +578,16 @@ type ListUserPoolClientsRequest struct {
 
 // ListUserPoolClientsResponse is the response for ListUserPoolClients.
 type ListUserPoolClientsResponse struct {
-	UserPoolClients []UserPoolClientOutput `json:"UserPoolClients"`
-	NextToken       string                 `json:"NextToken,omitempty"`
+	UserPoolClients []UserPoolClientSummary `json:"UserPoolClients"`
+	NextToken       string                  `json:"NextToken,omitempty"`
+}
+
+// UserPoolClientSummary is a client as ListUserPoolClients gives it, which
+// says nothing of its secret.
+type UserPoolClientSummary struct {
+	ClientID   string `json:"ClientId"`
+	ClientName string `json:"ClientName"`
+	UserPoolID string `json:"UserPoolId"`
 }
 
 // DeleteUserPoolClientRequest is the request for DeleteUserPoolClient.
