@@ -490,8 +490,14 @@ kumo provides additional endpoints under the `/kumo/` prefix for testing purpose
 
 | Method | Path | Description |
 |--------|------|-------------|
-| GET | `/kumo/ses/v2/sent-emails` | Retrieve a list of emails sent via the SES v2 `SendEmail` and `SendBulkEmail` APIs |
+| GET | `/kumo/ses/v2/sent-emails` | Retrieve a list of emails sent via SES v1 and v2 |
+| GET | `/_aws/ses?email={sender}` | Retrieve the emails sent via SES v1 and v2 from one address |
 | GET | `/kumo/pinpointsmsvoicev2/sent-messages` | Retrieve a list of SMS messages sent via the Pinpoint SMS Voice v2 `SendTextMessage` API |
+
+SES v1 and v2 share identities and sent emails, as both APIs act on one account.
+Raw messages are read back decoded: transfer encodings, character sets, encoded
+words and nested multiparts. Data that earlier versions saved for SES v1
+(`ses.json` in `KUMO_DATA_DIR`) is imported into `sesv2.json` at start-up.
 
 SES v2 `SendEmail` and `SendBulkEmail` render stored templates selected by
 `TemplateName` in the captured subject, text, and HTML bodies. Rendering supports

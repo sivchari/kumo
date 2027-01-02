@@ -83,7 +83,9 @@ type MemoryStorage struct {
 	ConfigurationSets map[string]*ConfigurationSet `json:"configurationSets"`
 	EmailTemplates    map[string]*EmailTemplate    `json:"emailTemplates"`
 	SentEmails        []*SentEmail                 `json:"sentEmails"`
-	dataDir           string
+	// V1ImportedAt records when the file of SES v1 was imported.
+	V1ImportedAt time.Time `json:"v1ImportedAt,omitzero"`
+	dataDir      string
 }
 
 // NewMemoryStorage creates a new in-memory storage.
@@ -100,6 +102,7 @@ func NewMemoryStorage(opts ...Option) *MemoryStorage {
 
 	if s.dataDir != "" {
 		_ = storage.Load(s.dataDir, "sesv2", s)
+		s.importV1()
 	}
 
 	return s
@@ -189,29 +192,34 @@ func (s *MemoryStorage) CreateEmailIdentity(_ context.Context, req *CreateEmailI
 		}
 	}
 
+	identity := newEmailIdentity(req.EmailIdentity, time.Now())
+	s.EmailIdentities[req.EmailIdentity] = identity
+
+	s.saveLocked()
+
+	return identity.clone(), nil
+}
+
+// newEmailIdentity returns a verified identity: kumo has no mail or DNS to
+// verify it with.
+func newEmailIdentity(name string, createdAt time.Time) *EmailIdentity {
 	identityType := "EMAIL_ADDRESS"
-	if !strings.Contains(req.EmailIdentity, "@") {
+	if !strings.Contains(name, "@") {
 		identityType = "DOMAIN"
 	}
 
-	identity := &EmailIdentity{
-		IdentityName:             req.EmailIdentity,
+	return &EmailIdentity{
+		IdentityName:             name,
 		IdentityType:             identityType,
-		VerifiedForSendingStatus: true, // Auto-verify for testing.
+		VerifiedForSendingStatus: true,
 		DkimAttributes: &DkimAttributes{
 			SigningEnabled:          true,
 			Status:                  "SUCCESS",
 			SigningAttributesOrigin: "AWS_SES",
 			Tokens:                  []string{uuid.New().String()[:20]},
 		},
-		CreatedAt: time.Now(),
+		CreatedAt: createdAt,
 	}
-
-	s.EmailIdentities[req.EmailIdentity] = identity
-
-	s.saveLocked()
-
-	return identity.clone(), nil
 }
 
 // GetEmailIdentity retrieves an email identity.

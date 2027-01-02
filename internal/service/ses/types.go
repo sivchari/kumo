@@ -6,13 +6,8 @@ import (
 	"time"
 
 	"github.com/sivchari/kumo/internal/service"
+	"github.com/sivchari/kumo/internal/service/sesv2"
 )
-
-// Identity represents a verified email identity.
-type Identity struct {
-	Email      string
-	VerifiedAt time.Time
-}
 
 // SentEmail represents a sent email stored in the local mailbox.
 type SentEmail struct {
@@ -24,6 +19,9 @@ type SentEmail struct {
 	RawData     string    `json:"rawData,omitempty"`
 	Destination []string  `json:"destination"`
 	SentAt      time.Time `json:"sentAt"`
+
+	// Recipients tells To, Cc and Bcc apart when a message is recorded.
+	Recipients *sesv2.Destination `json:"-"`
 }
 
 // VerifyEmailIdentityRequest is the request for VerifyEmailIdentity.

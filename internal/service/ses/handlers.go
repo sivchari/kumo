@@ -12,6 +12,7 @@ import (
 
 	"github.com/sivchari/kumo/internal/mailparse"
 	"github.com/sivchari/kumo/internal/service"
+	"github.com/sivchari/kumo/internal/service/sesv2"
 )
 
 const sesXMLNS = "http://ses.amazonaws.com/doc/2010-12-01/"
@@ -72,6 +73,11 @@ func (s *Service) SendEmail(w http.ResponseWriter, r *http.Request) {
 		Body:        req.MessageBodyTextData,
 		HTMLBody:    req.MessageBodyHTMLData,
 		Destination: destinations,
+		Recipients: &sesv2.Destination{
+			ToAddresses:  req.DestinationToAddresses,
+			CcAddresses:  req.DestinationCcAddresses,
+			BccAddresses: req.DestinationBccAddresses,
+		},
 	}
 
 	messageID, err := s.storage.SendEmail(r.Context(), email)
@@ -108,9 +114,12 @@ func (s *Service) SendRawEmail(w http.ResponseWriter, r *http.Request) {
 
 	message := mailparse.Parse(rawBytes)
 
+	var recipients *sesv2.Destination
+
 	destinations := req.Destinations
 	if len(destinations) == 0 {
 		destinations = slices.Concat(message.To, message.Cc, message.Bcc)
+		recipients = &sesv2.Destination{ToAddresses: message.To, CcAddresses: message.Cc, BccAddresses: message.Bcc}
 	}
 
 	source := req.Source
@@ -125,6 +134,7 @@ func (s *Service) SendRawEmail(w http.ResponseWriter, r *http.Request) {
 		HTMLBody:    message.HTML,
 		RawData:     string(rawBytes),
 		Destination: destinations,
+		Recipients:  recipients,
 	}
 
 	messageID, err := s.storage.SendEmail(r.Context(), email)

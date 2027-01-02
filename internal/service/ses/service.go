@@ -3,21 +3,17 @@ package ses
 import (
 	"fmt"
 	"io"
-	"os"
 
 	"github.com/sivchari/kumo/internal/service"
+	"github.com/sivchari/kumo/internal/service/sesv2"
 )
 
 // Compile-time check that Service implements io.Closer.
 var _ io.Closer = (*Service)(nil)
 
 func init() {
-	var opts []Option
-	if dir := os.Getenv("KUMO_DATA_DIR"); dir != "" {
-		opts = append(opts, WithDataDir(dir))
-	}
-
-	service.Register(New(NewMemoryStorage(opts...)))
+	// The store of SES v2 has been set up by then: this package imports it.
+	service.Register(New(NewMemoryStorage(WithAccount(sesv2.Shared()))))
 }
 
 // Service implements the SES v1 service.
