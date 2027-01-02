@@ -64,6 +64,7 @@ type Storage interface {
 	AdminSetUserPassword(ctx context.Context, req *AdminSetUserPasswordRequest) error
 	ChangeUserAttributes(ctx context.Context, userPoolID, username string, changes []UserAttributeInput) error
 	ChangeOwnAttributes(ctx context.Context, accessToken string, changes []UserAttributeInput) error
+	TokenUser(ctx context.Context, accessToken string) (*User, error)
 	ListUsers(ctx context.Context, userPoolID string, limit int32, paginationToken string, filter ...string) ([]*User, string, error)
 
 	// Authentication operations.

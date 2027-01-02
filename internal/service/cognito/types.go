@@ -719,6 +719,17 @@ type AdminGetUserResponse struct {
 	MFAOptions           []MFAOptionOutput     `json:"MFAOptions,omitempty"`
 }
 
+// GetUserRequest is the request for GetUser.
+type GetUserRequest struct {
+	AccessToken string `json:"AccessToken"`
+}
+
+// GetUserResponse is the response for GetUser.
+type GetUserResponse struct {
+	Username       string                `json:"Username"`
+	UserAttributes []UserAttributeOutput `json:"UserAttributes"`
+}
+
 // AdminDeleteUserRequest is the request for AdminDeleteUser.
 type AdminDeleteUserRequest struct {
 	UserPoolID string `json:"UserPoolId"`
