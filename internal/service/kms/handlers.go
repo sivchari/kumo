@@ -2,6 +2,7 @@
 package kms
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/json"
 	"errors"
@@ -117,7 +118,7 @@ func (s *Service) CreateKey(w http.ResponseWriter, r *http.Request) {
 // DescribeKey handles the DescribeKey API.
 func (s *Service) DescribeKey(w http.ResponseWriter, r *http.Request) {
 	var req DescribeKeyRequest
-	if !decodeKMSRequest(w, r, &req) {
+	if !decodeKMSRequest(w, r, &req) || !s.validateGrantTokens(w, r, req.GrantTokens) {
 		return
 	}
 
@@ -230,7 +231,8 @@ func (s *Service) Encrypt(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if !validateData(w, "plaintext", req.Plaintext, maxPlaintextBytes) ||
-		!validateEncryptionAlgorithm(w, "encryptionAlgorithm", req.EncryptionAlgorithm) {
+		!validateEncryptionAlgorithm(w, "encryptionAlgorithm", req.EncryptionAlgorithm) ||
+		!s.validateGrantTokens(w, r, req.GrantTokens) {
 		return
 	}
 
@@ -260,6 +262,12 @@ func (s *Service) Encrypt(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if req.DryRun {
+		handleKMSError(w, dryRunError())
+
+		return
+	}
+
 	resp := &EncryptResponse{
 		CiphertextBlob:      ciphertext,
 		KeyID:               key.Arn,
@@ -276,26 +284,27 @@ func (s *Service) Decrypt(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !validateData(w, "ciphertextBlob", req.CiphertextBlob, maxCiphertextBytes) ||
-		!validateEncryptionAlgorithm(w, "encryptionAlgorithm", req.EncryptionAlgorithm) {
+	if !validateEncryptionAlgorithm(w, "encryptionAlgorithm", req.EncryptionAlgorithm) ||
+		!validateDryRunModifiers(w, req.DryRunModifiers) ||
+		!s.validateGrantTokens(w, r, req.GrantTokens) {
 		return
 	}
 
-	if err := rejectContextForAlgorithm(req.EncryptionAlgorithm, req.EncryptionContext); err != nil {
+	// The only modifier ignores the ciphertext, so its presence is enough.
+	if req.DryRun && len(req.DryRunModifiers) > 0 {
+		s.dryRunWithoutCiphertext(w, r, opDecrypt, dryRunKey{"KeyId", req.KeyID, req.EncryptionAlgorithm})
+
+		return
+	}
+
+	if !validateData(w, "ciphertextBlob", req.CiphertextBlob, maxCiphertextBytes) {
+		return
+	}
+
+	if err := s.checkDecryptRequest(r.Context(), &req); err != nil {
 		handleKMSError(w, err)
 
 		return
-	}
-
-	// A key pair named by the request never matches a symmetric ciphertext, so
-	// answer what is wrong with the request instead. Storage reports a KeyId
-	// that names no key.
-	if named, err := s.storage.GetKey(r.Context(), req.KeyID); err == nil && named.KeySpec != KeySpecSymmetricDefault {
-		if err := checkEncryptionAlgorithm(named, req.EncryptionAlgorithm); err != nil {
-			handleKMSError(w, err)
-
-			return
-		}
 	}
 
 	plaintext, keyID, err := s.storage.Decrypt(r.Context(), req.CiphertextBlob, req.EncryptionContext, req.KeyID)
@@ -318,6 +327,12 @@ func (s *Service) Decrypt(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if req.DryRun {
+		handleKMSError(w, dryRunError())
+
+		return
+	}
+
 	resp := &DecryptResponse{
 		KeyID:               key.Arn,
 		Plaintext:           plaintext,
@@ -327,10 +342,27 @@ func (s *Service) Decrypt(w http.ResponseWriter, r *http.Request) {
 	writeKMSResponse(w, resp)
 }
 
+// checkDecryptRequest rejects what is wrong with a Decrypt request whatever its
+// ciphertext holds.
+func (s *Service) checkDecryptRequest(ctx context.Context, req *DecryptRequest) error {
+	if err := rejectContextForAlgorithm(req.EncryptionAlgorithm, req.EncryptionContext); err != nil {
+		return err
+	}
+
+	// A key pair named by the request never matches a symmetric ciphertext.
+	// Storage reports a KeyId that names no key.
+	if named, err := s.storage.GetKey(ctx, req.KeyID); err == nil && named.KeySpec != KeySpecSymmetricDefault {
+		return checkEncryptionAlgorithm(named, req.EncryptionAlgorithm)
+	}
+
+	return nil
+}
+
 // GenerateDataKey handles the GenerateDataKey API.
 func (s *Service) GenerateDataKey(w http.ResponseWriter, r *http.Request) {
 	var req GenerateDataKeyRequest
-	if !decodeKMSRequest(w, r, &req) || !requireKMSKeyID(w, nil, req.KeyID) || !validateDataKeySize(w, req.KeySpec, req.NumberOfBytes) {
+	if !decodeKMSRequest(w, r, &req) || !requireKMSKeyID(w, nil, req.KeyID) || !validateDataKeySize(w, req.KeySpec, req.NumberOfBytes) ||
+		!s.validateGrantTokens(w, r, req.GrantTokens) {
 		return
 	}
 
@@ -344,6 +376,12 @@ func (s *Service) GenerateDataKey(w http.ResponseWriter, r *http.Request) {
 	plaintext, ciphertext, err := s.storage.GenerateDataKey(r.Context(), req.KeyID, req.KeySpec, deref(req.NumberOfBytes), req.EncryptionContext)
 	if err != nil {
 		handleKMSError(w, err)
+
+		return
+	}
+
+	if req.DryRun {
+		handleKMSError(w, dryRunError())
 
 		return
 	}
@@ -365,13 +403,19 @@ func (s *Service) Sign(w http.ResponseWriter, r *http.Request) {
 	}
 
 	request, ok := newSignRequest(w, req.SigningAlgorithm, req.MessageType, req.Message)
-	if !ok {
+	if !ok || !s.validateGrantTokens(w, r, req.GrantTokens) {
 		return
 	}
 
 	signature, key, err := s.storage.Sign(r.Context(), req.KeyID, request.message, request.algorithm, request.messageType)
 	if err != nil {
 		handleKMSError(w, err)
+
+		return
+	}
+
+	if req.DryRun {
+		handleKMSError(w, dryRunError())
 
 		return
 	}
@@ -391,7 +435,7 @@ func (s *Service) Verify(w http.ResponseWriter, r *http.Request) {
 	}
 
 	request, ok := newSignRequest(w, req.SigningAlgorithm, req.MessageType, req.Message)
-	if !ok || !validateData(w, "signature", req.Signature, maxSignatureBytes) {
+	if !ok || !validateData(w, "signature", req.Signature, maxSignatureBytes) || !s.validateGrantTokens(w, r, req.GrantTokens) {
 		return
 	}
 
@@ -409,6 +453,12 @@ func (s *Service) Verify(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if req.DryRun {
+		handleKMSError(w, dryRunError())
+
+		return
+	}
+
 	writeKMSResponse(w, &VerifyResponse{
 		KeyID:            key.Arn,
 		SignatureValid:   valid,
@@ -419,7 +469,7 @@ func (s *Service) Verify(w http.ResponseWriter, r *http.Request) {
 // GetPublicKey handles the GetPublicKey API.
 func (s *Service) GetPublicKey(w http.ResponseWriter, r *http.Request) {
 	var req GetPublicKeyRequest
-	if !decodeKMSRequest(w, r, &req) {
+	if !decodeKMSRequest(w, r, &req) || !s.validateGrantTokens(w, r, req.GrantTokens) {
 		return
 	}
 
@@ -875,13 +925,19 @@ func (s *Service) GenerateDataKeyWithoutPlaintext(w http.ResponseWriter, r *http
 		return
 	}
 
-	if !validateDataKeySize(w, req.KeySpec, req.NumberOfBytes) {
+	if !validateDataKeySize(w, req.KeySpec, req.NumberOfBytes) || !s.validateGrantTokens(w, r, req.GrantTokens) {
 		return
 	}
 
 	ciphertext, key, err := s.storage.GenerateDataKeyWithoutPlaintext(r.Context(), req.KeyID, req.KeySpec, deref(req.NumberOfBytes), req.EncryptionContext)
 	if err != nil {
 		handleKMSError(w, err)
+
+		return
+	}
+
+	if req.DryRun {
+		handleKMSError(w, dryRunError())
 
 		return
 	}
@@ -1020,37 +1076,52 @@ func rejectContextForAlgorithm(algorithm string, encryptionContext map[string]st
 	return &ServiceError{Code: errInvalidKeyUsage, Message: "Algorithm " + algorithm + " does not support an encryption context."}
 }
 
-// ReEncrypt handles the ReEncrypt API.
-func (s *Service) ReEncrypt(w http.ResponseWriter, r *http.Request) {
-	var req ReEncryptRequest
-	if !decodeKMSRequest(w, r, &req) {
-		return
-	}
-
-	if !validateData(w, "ciphertextBlob", req.CiphertextBlob, maxCiphertextBytes) ||
-		!validateEncryptionAlgorithm(w, "sourceEncryptionAlgorithm", req.SourceEncryptionAlgorithm) ||
-		!validateEncryptionAlgorithm(w, "destinationEncryptionAlgorithm", req.DestinationEncryptionAlgorithm) {
-		return
+// validateReEncryptMembers writes the refusal and returns false for a member of
+// a ReEncrypt request that is invalid whatever the keys are.
+func (s *Service) validateReEncryptMembers(w http.ResponseWriter, r *http.Request, req *ReEncryptRequest) bool {
+	if !validateEncryptionAlgorithm(w, "sourceEncryptionAlgorithm", req.SourceEncryptionAlgorithm) ||
+		!validateEncryptionAlgorithm(w, "destinationEncryptionAlgorithm", req.DestinationEncryptionAlgorithm) ||
+		!validateDryRunModifiers(w, req.DryRunModifiers) ||
+		!s.validateGrantTokens(w, r, req.GrantTokens) {
+		return false
 	}
 
 	if req.DestinationKeyID == "" {
 		writeConstraintError(w, "destinationKeyId", "", "Member must not be null")
 
+		return false
+	}
+
+	return true
+}
+
+// ReEncrypt handles the ReEncrypt API.
+func (s *Service) ReEncrypt(w http.ResponseWriter, r *http.Request) {
+	var req ReEncryptRequest
+	if !decodeKMSRequest(w, r, &req) || !s.validateReEncryptMembers(w, r, &req) {
 		return
 	}
 
-	for _, check := range []struct {
-		algorithm         string
-		encryptionContext map[string]string
-	}{
-		{req.SourceEncryptionAlgorithm, req.SourceEncryptionContext},
-		{req.DestinationEncryptionAlgorithm, req.DestinationEncryptionContext},
-	} {
-		if err := rejectContextForAlgorithm(check.algorithm, check.encryptionContext); err != nil {
-			handleKMSError(w, err)
+	if req.DryRun && len(req.DryRunModifiers) > 0 {
+		s.dryRunWithoutCiphertext(w, r, "ReEncrypt",
+			dryRunKey{"SourceKeyId", req.SourceKeyID, req.SourceEncryptionAlgorithm},
+			dryRunKey{"DestinationKeyId", req.DestinationKeyID, req.DestinationEncryptionAlgorithm},
+		)
 
-			return
-		}
+		return
+	}
+
+	if !validateData(w, "ciphertextBlob", req.CiphertextBlob, maxCiphertextBytes) {
+		return
+	}
+
+	if err := errors.Join(
+		rejectContextForAlgorithm(req.SourceEncryptionAlgorithm, req.SourceEncryptionContext),
+		rejectContextForAlgorithm(req.DestinationEncryptionAlgorithm, req.DestinationEncryptionContext),
+	); err != nil {
+		handleKMSError(w, err)
+
+		return
 	}
 
 	ciphertext, source, destination, err := s.storage.ReEncrypt(r.Context(), req.CiphertextBlob, req.SourceKeyID, req.DestinationKeyID, req.SourceEncryptionContext, req.DestinationEncryptionContext)
@@ -1066,6 +1137,12 @@ func (s *Service) ReEncrypt(w http.ResponseWriter, r *http.Request) {
 		checkEncryptionAlgorithm(destination, req.DestinationEncryptionAlgorithm),
 	); err != nil {
 		handleKMSError(w, err)
+
+		return
+	}
+
+	if req.DryRun {
+		handleKMSError(w, dryRunError())
 
 		return
 	}

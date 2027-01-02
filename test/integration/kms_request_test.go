@@ -215,6 +215,106 @@ func TestKMS_SigningRequestErrors(t *testing.T) {
 	})
 }
 
+// A dry run asks whether a request would succeed. Doing the work and answering
+// normally hands out data keys and signatures the caller did not ask for.
+func TestKMS_DryRun(t *testing.T) {
+	client := newKMSClient(t)
+	ctx := t.Context()
+
+	keyID := createKMSTestKey(t, client, &kms.CreateKeyInput{Description: aws.String("Dry run")})
+	disabled := createKMSTestKey(t, client, &kms.CreateKeyInput{Description: aws.String("Dry run disabled")})
+	signing := createKMSTestKey(t, client, &kms.CreateKeyInput{
+		Description: aws.String("Dry run signing"),
+		KeySpec:     types.KeySpecEccNistP256,
+		KeyUsage:    types.KeyUsageTypeSignVerify,
+	})
+
+	if _, err := client.DisableKey(ctx, &kms.DisableKeyInput{KeyId: aws.String(disabled)}); err != nil {
+		t.Fatal(err)
+	}
+
+	sealed, err := client.Encrypt(ctx, &kms.EncryptInput{KeyId: aws.String(keyID), Plaintext: []byte("data")})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	message := []byte("message")
+
+	signed, err := client.Sign(ctx, &kms.SignInput{KeyId: aws.String(signing), Message: message, SigningAlgorithm: types.SigningAlgorithmSpecEcdsaSha256})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	outcomes := make(map[string]*kmsErrorOutcome)
+	dry := aws.Bool(true)
+
+	_, err = client.Encrypt(ctx, &kms.EncryptInput{KeyId: aws.String(keyID), Plaintext: []byte("data"), DryRun: dry})
+	outcomes["encrypt"] = kmsErrorOf(t, err)
+
+	_, err = client.Encrypt(ctx, &kms.EncryptInput{KeyId: aws.String(disabled), Plaintext: []byte("data"), DryRun: dry})
+	outcomes["encrypt_disabled_key"] = kmsErrorOf(t, err)
+
+	_, err = client.Decrypt(ctx, &kms.DecryptInput{CiphertextBlob: sealed.CiphertextBlob, DryRun: dry})
+	outcomes["decrypt"] = kmsErrorOf(t, err)
+
+	_, err = client.ReEncrypt(ctx, &kms.ReEncryptInput{CiphertextBlob: sealed.CiphertextBlob, DestinationKeyId: aws.String(keyID), DryRun: dry})
+	outcomes["re_encrypt"] = kmsErrorOf(t, err)
+
+	_, err = client.GenerateDataKey(ctx, &kms.GenerateDataKeyInput{KeyId: aws.String(keyID), KeySpec: types.DataKeySpecAes256, DryRun: dry})
+	outcomes["generate_data_key"] = kmsErrorOf(t, err)
+
+	_, err = client.GenerateDataKeyWithoutPlaintext(ctx, &kms.GenerateDataKeyWithoutPlaintextInput{KeyId: aws.String(keyID), KeySpec: types.DataKeySpecAes256, DryRun: dry})
+	outcomes["generate_data_key_without_plaintext"] = kmsErrorOf(t, err)
+
+	_, err = client.Sign(ctx, &kms.SignInput{KeyId: aws.String(signing), Message: message, SigningAlgorithm: types.SigningAlgorithmSpecEcdsaSha256, DryRun: dry})
+	outcomes["sign"] = kmsErrorOf(t, err)
+
+	verify := &kms.VerifyInput{KeyId: aws.String(signing), Message: message, Signature: signed.Signature, SigningAlgorithm: types.SigningAlgorithmSpecEcdsaSha256, DryRun: dry}
+	_, err = client.Verify(ctx, verify)
+	outcomes["verify"] = kmsErrorOf(t, err)
+
+	verify.Message = []byte("another message")
+	_, err = client.Verify(ctx, verify)
+	outcomes["verify_wrong_signature"] = kmsErrorOf(t, err)
+
+	golden.New(t).Assert(t.Name(), outcomes)
+}
+
+// A grant token kumo never issued is a token KMS would refuse.
+func TestKMS_GrantTokens(t *testing.T) {
+	client := newKMSClient(t)
+	ctx := t.Context()
+
+	keyID := createKMSTestKey(t, client, &kms.CreateKeyInput{Description: aws.String("Grant tokens")})
+	grant := createKMSTestGrant(t, client, &kms.CreateGrantInput{
+		KeyId:            aws.String(keyID),
+		GranteePrincipal: aws.String(kmsGranteeARN),
+		Operations:       []types.GrantOperation{types.GrantOperationEncrypt},
+	})
+	encrypt := func(tokens ...string) error {
+		_, err := client.Encrypt(ctx, &kms.EncryptInput{KeyId: aws.String(keyID), Plaintext: []byte("data"), GrantTokens: tokens})
+
+		return err
+	}
+
+	if err := encrypt(aws.ToString(grant.GrantToken)); err != nil {
+		t.Fatalf("Encrypt with an issued grant token: %v", err)
+	}
+
+	invented := kmsErrorOf(t, encrypt("not-a-token"))
+
+	if _, err := client.RevokeGrant(ctx, &kms.RevokeGrantInput{KeyId: aws.String(keyID), GrantId: grant.GrantId}); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := client.DescribeKey(ctx, &kms.DescribeKeyInput{KeyId: aws.String(keyID), GrantTokens: []string{aws.ToString(grant.GrantToken)}})
+
+	golden.New(t).Assert(t.Name(), map[string]*kmsErrorOutcome{
+		"invented":      invented,
+		"revoked_grant": kmsErrorOf(t, err),
+	})
+}
+
 // A key pending deletion refuses what would use or change it, so that a program
 // still depending on it finds out, and allows what KMS documents it allows.
 func TestKMS_PendingDeletionKey(t *testing.T) {
