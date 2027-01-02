@@ -56,7 +56,7 @@ func (s *Service) authorizeMethod(r *http.Request, apiID, stage string, resolved
 // the method, and 500 (AUTHORIZER_FAILURE / AUTHORIZER_CONFIGURATION_ERROR)
 // when the authorizer cannot be run or answers in an invalid format.
 func (s *Service) authorize(r *http.Request, apiID, stage string, resolved *resolvedTarget) int {
-	authorizer, err := s.storage.GetAuthorizer(r.Context(), apiID, resolved.method.AuthorizerID)
+	authorizer, err := s.methodAuthorizer(r.Context(), apiID, resolved)
 	if err != nil {
 		slog.Error("execute-api: authorizer not found",
 			"apiId", apiID, "authorizerId", resolved.method.AuthorizerID)

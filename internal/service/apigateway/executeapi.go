@@ -81,20 +81,36 @@ func (s *Service) HandleExecuteAPI(w http.ResponseWriter, r *http.Request, apiID
 	return true
 }
 
-// servedResources returns the resources stage serves: those of its deployment,
-// or the live ones if the deployment was saved without them.
-func (s *Service) servedResources(ctx context.Context, apiID string, stage *Stage) ([]*Resource, error) {
+// served returns the resources and authorizers stage serves: those of its
+// deployment. The live ones stand in for what the deployment was saved without.
+func (s *Service) served(
+	ctx context.Context, apiID string, stage *Stage,
+) ([]*Resource, map[string]*Authorizer, error) {
 	deployment, err := s.storage.GetDeployment(ctx, apiID, stage.DeploymentID)
 	if err == nil && len(deployment.Resources) > 0 {
-		return slices.Collect(maps.Values(deployment.Resources)), nil
+		return slices.Collect(maps.Values(deployment.Resources)), deployment.Authorizers, nil
 	}
 
 	resources, _, err := s.storage.GetResources(ctx, apiID, maxExecuteResources, "")
 	if err != nil {
-		return nil, fmt.Errorf("apigateway: resources of %s: %w", apiID, err)
+		return nil, nil, fmt.Errorf("apigateway: resources of %s: %w", apiID, err)
 	}
 
-	return resources, nil
+	return resources, nil, nil
+}
+
+// methodAuthorizer returns the authorizer of the resolved method.
+func (s *Service) methodAuthorizer(ctx context.Context, apiID string, resolved *resolvedTarget) (*Authorizer, error) {
+	if authorizer := resolved.authorizers[resolved.method.AuthorizerID]; authorizer != nil {
+		return authorizer, nil
+	}
+
+	authorizer, err := s.storage.GetAuthorizer(ctx, apiID, resolved.method.AuthorizerID)
+	if err != nil {
+		return nil, fmt.Errorf("apigateway: authorizer of %s: %w", apiID, err)
+	}
+
+	return authorizer, nil
 }
 
 // resolvedTarget is the resource/method/params resolved for an execute-api
@@ -106,6 +122,8 @@ type resolvedTarget struct {
 	stage      *Stage
 	pathParams map[string]string
 	authorizer *execapi.AuthorizerContext // set once an authorizer allowed it
+
+	authorizers map[string]*Authorizer // those the stage was deployed with
 }
 
 // resolveExecuteTarget validates the stage and resolves the resource, method,
@@ -116,7 +134,7 @@ func (s *Service) resolveExecuteTarget(r *http.Request, apiID, stage, reqPath st
 		return resolvedTarget{}, http.StatusNotFound
 	}
 
-	resources, err := s.servedResources(r.Context(), apiID, stageObj)
+	resources, authorizers, err := s.served(r.Context(), apiID, stageObj)
 	if err != nil {
 		return resolvedTarget{}, http.StatusNotFound
 	}
@@ -135,7 +153,10 @@ func (s *Service) resolveExecuteTarget(r *http.Request, apiID, stage, reqPath st
 		return resolvedTarget{}, http.StatusInternalServerError
 	}
 
-	return resolvedTarget{path: reqPath, resource: resource, method: method, stage: stageObj, pathParams: pathParams}, 0
+	return resolvedTarget{
+		path: reqPath, resource: resource, method: method, stage: stageObj, pathParams: pathParams,
+		authorizers: authorizers,
+	}, 0
 }
 
 // executeErrorMessage maps an execute-api error status to its AWS message.

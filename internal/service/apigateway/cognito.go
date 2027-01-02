@@ -23,7 +23,7 @@ const (
 //
 // https://docs.aws.amazon.com/apigateway/latest/developerguide/apigateway-integrate-with-cognito.html
 func (s *Service) authorizeCognito(r *http.Request, apiID string, resolved *resolvedTarget) int {
-	authorizer, err := s.storage.GetAuthorizer(r.Context(), apiID, resolved.method.AuthorizerID)
+	authorizer, err := s.methodAuthorizer(r.Context(), apiID, resolved)
 	if err != nil || authorizer.Type != authorizerTypeCognito {
 		slog.Error("execute-api: no COGNITO_USER_POOLS authorizer",
 			"apiId", apiID, "authorizerId", resolved.method.AuthorizerID)

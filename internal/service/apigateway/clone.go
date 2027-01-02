@@ -100,8 +100,13 @@ func (d *Deployment) clone() *Deployment {
 
 	out := *d
 	out.Resources = cloneResources(d.Resources)
+	out.Authorizers = cloneAuthorizers(d.Authorizers)
 
 	return &out
+}
+
+func cloneAuthorizers(authorizers map[string]*Authorizer) map[string]*Authorizer {
+	return cloneEntries(authorizers, func(a *Authorizer) { a.ProviderARNs = slices.Clone(a.ProviderARNs) })
 }
 
 // cloneResources copies resources by ID, leaving out the null entries a

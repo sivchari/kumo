@@ -98,6 +98,8 @@ type Deployment struct {
 	// deployment was made, that its stages serve. It is empty for a deployment
 	// saved by an earlier version, whose stages serve the live ones.
 	Resources map[string]*Resource `json:"resources,omitempty"`
+	// Authorizers are the authorizers as they were then.
+	Authorizers map[string]*Authorizer `json:"authorizers,omitempty"`
 }
 
 // Stage represents an API Gateway stage.
