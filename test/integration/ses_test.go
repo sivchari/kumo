@@ -202,6 +202,11 @@ func TestSES_SendRawEmail(t *testing.T) {
 				"--sep--\r\n",
 		},
 		{
+			name:    "encoded_and_nested",
+			sender:  "encoded@ses.example.com",
+			message: encodedMessage("encoded@ses.example.com"),
+		},
+		{
 			name:         "envelope_over_headers",
 			source:       "envelope@ses.example.com",
 			destinations: []string{"recipient@example.com"},

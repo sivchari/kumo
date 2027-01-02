@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -22,6 +23,42 @@ func newSESv2Client(t *testing.T) *sesv2.Client {
 	return sesv2.NewFromConfig(awsConfig(t), func(o *sesv2.Options) {
 		o.BaseEndpoint = aws.String(testEndpoint())
 	})
+}
+
+// encodedMessage is a message of from as a mail library writes it: non-ASCII
+// headers, transfer encodings, and the bodies nested beside an attachment.
+func encodedMessage(from string) string {
+	return strings.Join([]string{
+		"From: Sender <" + from + ">",
+		// ISO-2022-JP and UTF-8 names.
+		"To: =?ISO-2022-JP?B?GyRCJUYlOSVIGyhC?= <to@example.com>",
+		"Cc: =?UTF-8?B?44GC?= <cc@example.com>",
+		"Subject: =?ISO-2022-JP?B?GyRCJUYlOSVIGyhC?=",
+		"Content-Type: multipart/mixed; boundary=outer",
+		"",
+		"--outer",
+		"Content-Type: multipart/alternative; boundary=inner",
+		"",
+		"--inner",
+		"Content-Type: text/plain; charset=ISO-2022-JP",
+		"Content-Transfer-Encoding: 7bit",
+		"",
+		"\x1b$B%F%9%H\x1b(B",
+		"--inner",
+		"Content-Type: text/html; charset=UTF-8",
+		"Content-Transfer-Encoding: quoted-printable",
+		"",
+		"<p>caf=C3=A9</p>",
+		"--inner--",
+		"--outer",
+		"Content-Type: text/plain",
+		"Content-Disposition: attachment; filename=note.txt",
+		"Content-Transfer-Encoding: base64",
+		"",
+		"QVRUQUNIRUQ=",
+		"--outer--",
+		"",
+	}, "\r\n")
 }
 
 // sesv2SentEmails returns the messages kumo lists as sent through SES v2.
@@ -482,9 +519,15 @@ func TestSESv2_SendRawEmail(t *testing.T) {
 
 	tests := []struct {
 		name        string
+		headerFrom  bool // send without FromEmailAddress
 		destination *types.Destination
 		message     string
 	}{
+		{
+			name:       "encoded_and_nested",
+			headerFrom: true,
+			message:    encodedMessage("encoded@sesv2.example.com"),
+		},
 		{
 			name: "recipients_of_headers",
 			message: "From: " + from + "\r\n" +
@@ -519,11 +562,15 @@ func TestSESv2_SendRawEmail(t *testing.T) {
 	for _, tt := range tests {
 		since := time.Now()
 
-		output, err := client.SendEmail(t.Context(), &sesv2.SendEmailInput{
-			FromEmailAddress: aws.String(from),
-			Destination:      tt.destination,
-			Content:          &types.EmailContent{Raw: &types.RawMessage{Data: []byte(tt.message)}},
-		})
+		input := &sesv2.SendEmailInput{
+			Destination: tt.destination,
+			Content:     &types.EmailContent{Raw: &types.RawMessage{Data: []byte(tt.message)}},
+		}
+		if !tt.headerFrom {
+			input.FromEmailAddress = aws.String(from)
+		}
+
+		output, err := client.SendEmail(t.Context(), input)
 		if err != nil {
 			t.Fatalf("%s: %v", tt.name, err)
 		}

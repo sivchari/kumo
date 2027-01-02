@@ -1,0 +1,15 @@
+{
+  "Body": "テスト",
+  "Destination": {
+    "CcAddresses": [
+      "cc@example.com"
+    ],
+    "ToAddresses": [
+      "to@example.com"
+    ]
+  },
+  "FromEmailAddress": "encoded@sesv2.example.com",
+  "HTMLBody": "\u003cp\u003ecafé\u003c/p\u003e",
+  "RawData": "RnJvbTogU2VuZGVyIDxlbmNvZGVkQHNlc3YyLmV4YW1wbGUuY29tPg0KVG86ID0/SVNPLTIwMjItSlA/Qj9HeVJDSlVZbE9TVklHeWhDPz0gPHRvQGV4YW1wbGUuY29tPg0KQ2M6ID0/VVRGLTg/Qj80NEdDPz0gPGNjQGV4YW1wbGUuY29tPg0KU3ViamVjdDogPT9JU08tMjAyMi1KUD9CP0d5UkNKVVlsT1NWSUd5aEM/PQ0KQ29udGVudC1UeXBlOiBtdWx0aXBhcnQvbWl4ZWQ7IGJvdW5kYXJ5PW91dGVyDQoNCi0tb3V0ZXINCkNvbnRlbnQtVHlwZTogbXVsdGlwYXJ0L2FsdGVybmF0aXZlOyBib3VuZGFyeT1pbm5lcg0KDQotLWlubmVyDQpDb250ZW50LVR5cGU6IHRleHQvcGxhaW47IGNoYXJzZXQ9SVNPLTIwMjItSlANCkNvbnRlbnQtVHJhbnNmZXItRW5jb2Rpbmc6IDdiaXQNCg0KGyRCJUYlOSVIGyhCDQotLWlubmVyDQpDb250ZW50LVR5cGU6IHRleHQvaHRtbDsgY2hhcnNldD1VVEYtOA0KQ29udGVudC1UcmFuc2Zlci1FbmNvZGluZzogcXVvdGVkLXByaW50YWJsZQ0KDQo8cD5jYWY9QzM9QTk8L3A+DQotLWlubmVyLS0NCi0tb3V0ZXINCkNvbnRlbnQtVHlwZTogdGV4dC9wbGFpbg0KQ29udGVudC1EaXNwb3NpdGlvbjogYXR0YWNobWVudDsgZmlsZW5hbWU9bm90ZS50eHQNCkNvbnRlbnQtVHJhbnNmZXItRW5jb2Rpbmc6IGJhc2U2NA0KDQpRVlJVUVVOSVJVUT0NCi0tb3V0ZXItLQ0K",
+  "Subject": "テスト"
+}
