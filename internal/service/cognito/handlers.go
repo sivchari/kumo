@@ -702,6 +702,12 @@ func userPoolClientToOutput(client *UserPoolClient) *UserPoolClientOutput {
 		AllowedOAuthFlows:               client.AllowedOAuthFlows,
 		AllowedOAuthScopes:              client.AllowedOAuthScopes,
 		AllowedOAuthFlowsUserPoolClient: client.AllowedOAuthFlowsUserPoolClient,
+		DefaultRedirectURI:              client.DefaultRedirectURI,
+		PreventUserExistenceErrors:      client.PreventUserExistenceErrors,
+		EnableTokenRevocation:           client.revokesTokens(),
+		AuthSessionValidity:             cmp.Or(client.AuthSessionValidity, defaultAuthSessionMinutes),
+		ReadAttributes:                  client.ReadAttributes,
+		WriteAttributes:                 client.WriteAttributes,
 	}
 }
 

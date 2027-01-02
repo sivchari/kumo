@@ -268,6 +268,12 @@ func TestCognito_UserPoolClient(t *testing.T) {
 		AllowedOAuthScopes:         []string{"openid", "email"},
 
 		AllowedOAuthFlowsUserPoolClient: true,
+		DefaultRedirectURI:              aws.String("https://example.com/callback"),
+		PreventUserExistenceErrors:      types.PreventUserExistenceErrorTypesEnabled,
+		EnableTokenRevocation:           aws.Bool(false),
+		AuthSessionValidity:             aws.Int32(10),
+		ReadAttributes:                  []string{"email"},
+		WriteAttributes:                 []string{"name"},
 	})
 	if err != nil {
 		t.Fatal(err)

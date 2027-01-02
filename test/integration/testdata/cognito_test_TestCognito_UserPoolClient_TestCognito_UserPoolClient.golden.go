@@ -10,28 +10,30 @@
       "email"
     ],
     "AnalyticsConfiguration": null,
-    "AuthSessionValidity": null,
+    "AuthSessionValidity": 10,
     "CallbackURLs": [
       "https://example.com/callback"
     ],
-    "ClientId": "edbabf8e-3782-4f57-980e-bc",
+    "ClientId": "993d25ee-1d4b-45b5-98bf-06",
     "ClientName": "test-configured-client",
-    "ClientSecret": "DC0Qp8Bbsq2hBn6Q7m2J6o8akcgtAbckIllj+S1DQbs=",
-    "CreationDate": "2027-01-02T07:54:13Z",
-    "DefaultRedirectURI": null,
+    "ClientSecret": "shdSPDCzyBVozeFf44MIWWWJIDnz+0bfxZf0pHe/xAw=",
+    "CreationDate": "2027-01-02T11:07:07Z",
+    "DefaultRedirectURI": "https://example.com/callback",
     "EnablePropagateAdditionalUserContextData": null,
-    "EnableTokenRevocation": null,
+    "EnableTokenRevocation": false,
     "ExplicitAuthFlows": [
       "ALLOW_USER_PASSWORD_AUTH",
       "ALLOW_REFRESH_TOKEN_AUTH"
     ],
     "IdTokenValidity": 45,
-    "LastModifiedDate": "2027-01-02T07:54:13Z",
+    "LastModifiedDate": "2027-01-02T11:07:07Z",
     "LogoutURLs": [
       "https://example.com/logout"
     ],
-    "PreventUserExistenceErrors": "",
-    "ReadAttributes": null,
+    "PreventUserExistenceErrors": "ENABLED",
+    "ReadAttributes": [
+      "email"
+    ],
     "RefreshTokenRotation": null,
     "RefreshTokenValidity": 7,
     "SupportedIdentityProviders": [
@@ -42,8 +44,10 @@
       "IdToken": "minutes",
       "RefreshToken": "days"
     },
-    "UserPoolId": "us-east-1_9c82a7c5e",
-    "WriteAttributes": null
+    "UserPoolId": "us-east-1_478da348a",
+    "WriteAttributes": [
+      "name"
+    ]
   },
   "ResultMetadata": {}
 }
