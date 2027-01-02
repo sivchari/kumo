@@ -48,17 +48,20 @@ func (s *MemoryStorage) holdChallengeLocked(key string, challenge *pendingChalle
 	s.challenges[key] = challenge
 }
 
-// takeChallengeLocked returns the challenge that the client answers, which it
-// can answer once. The caller must hold s.mu.
-func (s *MemoryStorage) takeChallengeLocked(key string, name ChallengeNameType, clientID string) (*pendingChallenge, error) {
+// challengeLocked returns the challenge that the client answers. The caller must
+// hold s.mu, and delete the challenge once it takes an answer.
+func (s *MemoryStorage) challengeLocked(key string, name ChallengeNameType, clientID string) (*pendingChallenge, error) {
 	pending, ok := s.challenges[key]
 	if !ok || pending.name != name || pending.clientID != clientID || time.Now().After(pending.expires) {
-		return nil, &ServiceError{Code: errNotAuthorized, Message: "Invalid session for the user."}
+		return nil, invalidSession()
 	}
 
-	delete(s.challenges, key)
-
 	return pending, nil
+}
+
+// invalidSession returns the error for an answer to no challenge of the user.
+func invalidSession() error {
+	return &ServiceError{Code: errNotAuthorized, Message: "Invalid session for the user."}
 }
 
 // RespondToChallenge takes the answer to a challenge.
@@ -66,17 +69,21 @@ func (s *MemoryStorage) RespondToChallenge(
 	_ context.Context,
 	clientID string,
 	name ChallengeNameType,
-	_ string,
+	session string,
 	responses map[string]string,
 ) (*AuthContext, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if name != ChallengePasswordVerifier {
-		return nil, invalidParameter(fmt.Sprintf("%s is not a challenge that kumo sends", name))
+	switch name {
+	case ChallengePasswordVerifier:
+		return s.verifyPasswordLocked(clientID, responses)
+	case ChallengeNewPasswordRequired:
+		return s.setNewPasswordLocked(clientID, session, responses)
+	case ChallengeSMSMFA, ChallengeSoftwareTokenMFA:
 	}
 
-	return s.verifyPasswordLocked(clientID, responses)
+	return nil, invalidParameter(fmt.Sprintf("%s is not a challenge that kumo sends", name))
 }
 
 // RespondToAuthChallenge handles the RespondToAuthChallenge API.

@@ -130,6 +130,134 @@ func (s srpSession) answer(t *testing.T, poolID, password string, challenge map[
 	}
 }
 
+// A user with a temporary password signs in only to choose their own, whichever
+// way they show that they know it.
+func TestCognito_NewPasswordRequired(t *testing.T) {
+	client := newCognitoClient(t)
+	ctx := t.Context()
+	poolID := createCognitoPool(t, client, &cognitoidentityprovider.CreateUserPoolInput{})
+	clientID := createCognitoClientID(t, client, poolID)
+
+	const temporary, chosen = "Temp0rary!", "Ch0sen!word"
+
+	for _, username := range []string{"alice", "bob", "carol"} {
+		if _, err := client.AdminCreateUser(ctx, &cognitoidentityprovider.AdminCreateUserInput{
+			UserPoolId: aws.String(poolID), Username: aws.String(username), TemporaryPassword: aws.String(temporary),
+			UserAttributes: userAttributes("email", username+"@example.com"),
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	challenged := func(name types.ChallengeNameType, result *types.AuthenticationResultType, parameters map[string]string, username string) {
+		t.Helper()
+
+		if name != types.ChallengeNameTypeNewPasswordRequired || result != nil ||
+			parameters["USER_ID_FOR_SRP"] != username || !strings.Contains(parameters["userAttributes"], username+"@example.com") {
+			t.Fatalf("challenge = %q with result %+v and parameters %v", name, result, parameters)
+		}
+	}
+	signedIn := func(result *types.AuthenticationResultType, username string) {
+		t.Helper()
+
+		if result == nil || tokenClaims(t, result.AccessToken)["username"] != username {
+			t.Errorf("result = %+v, want the tokens of %s", result, username)
+		}
+	}
+
+	out, err := signInCognitoUser(ctx, client, clientID, "alice", temporary)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	challenged(out.ChallengeName, out.AuthenticationResult, out.ChallengeParameters, "alice")
+
+	respond := func(responses map[string]string) (*cognitoidentityprovider.RespondToAuthChallengeOutput, error) {
+		return client.RespondToAuthChallenge(ctx, &cognitoidentityprovider.RespondToAuthChallengeInput{
+			ClientId: aws.String(clientID), ChallengeName: out.ChallengeName, Session: out.Session,
+			ChallengeResponses: responses,
+		})
+	}
+
+	// An answer that is not taken leaves the session.
+	_, err = respond(map[string]string{"USERNAME": "alice"})
+	assertAPIErrorCode(t, err, "InvalidParameterException")
+
+	responses := map[string]string{"USERNAME": "alice", "NEW_PASSWORD": chosen, "userAttributes.name": "Alice"}
+
+	answered, err := respond(responses)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	signedIn(answered.AuthenticationResult, "alice")
+
+	_, err = respond(responses)
+	assertAPIErrorCode(t, err, "NotAuthorizedException")
+
+	user, err := client.AdminGetUser(ctx, &cognitoidentityprovider.AdminGetUserInput{
+		UserPoolId: aws.String(poolID), Username: aws.String("alice"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if name := attributeMap(user.UserAttributes)["name"]; user.UserStatus != types.UserStatusTypeConfirmed || name != "Alice" {
+		t.Errorf("status = %q and name = %q, want CONFIRMED and Alice", user.UserStatus, name)
+	}
+
+	_, err = signInCognitoUser(ctx, client, clientID, "alice", temporary)
+	assertAPIErrorCode(t, err, "NotAuthorizedException")
+
+	again, err := signInCognitoUser(ctx, client, clientID, "alice", chosen)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	signedIn(again.AuthenticationResult, "alice")
+
+	admin, err := client.AdminInitiateAuth(ctx, &cognitoidentityprovider.AdminInitiateAuthInput{
+		UserPoolId: aws.String(poolID), ClientId: aws.String(clientID), AuthFlow: types.AuthFlowTypeAdminUserPasswordAuth,
+		AuthParameters: map[string]string{"USERNAME": "bob", "PASSWORD": temporary},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	challenged(admin.ChallengeName, admin.AuthenticationResult, admin.ChallengeParameters, "bob")
+
+	adminAnswered, err := client.AdminRespondToAuthChallenge(ctx, &cognitoidentityprovider.AdminRespondToAuthChallengeInput{
+		UserPoolId: aws.String(poolID), ClientId: aws.String(clientID), ChallengeName: admin.ChallengeName,
+		Session:            admin.Session,
+		ChallengeResponses: map[string]string{"USERNAME": "bob", "NEW_PASSWORD": chosen},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	signedIn(adminAnswered.AuthenticationResult, "bob")
+
+	session := newSRPSession(t)
+
+	started, err := client.InitiateAuth(ctx, &cognitoidentityprovider.InitiateAuthInput{
+		ClientId: aws.String(clientID), AuthFlow: types.AuthFlowTypeUserSrpAuth,
+		AuthParameters: session.parameters("carol"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	verified, err := client.RespondToAuthChallenge(ctx, &cognitoidentityprovider.RespondToAuthChallengeInput{
+		ClientId: aws.String(clientID), ChallengeName: started.ChallengeName,
+		ChallengeResponses: session.answer(t, poolID, temporary, started.ChallengeParameters),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	challenged(verified.ChallengeName, verified.AuthenticationResult, verified.ChallengeParameters, "carol")
+}
+
 func TestCognito_SRP(t *testing.T) {
 	client := newCognitoClient(t)
 	ctx := t.Context()

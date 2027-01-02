@@ -173,10 +173,13 @@ func (s *MemoryStorage) StartSRP(_ context.Context, clientID, username, clientVa
 func (s *MemoryStorage) verifyPasswordLocked(clientID string, responses map[string]string) (*AuthContext, error) {
 	encoded := responses[paramClaimBlock]
 
-	pending, err := s.takeChallengeLocked(encoded, ChallengePasswordVerifier, clientID)
+	pending, err := s.challengeLocked(encoded, ChallengePasswordVerifier, clientID)
 	if err != nil {
 		return nil, err
 	}
+
+	// A claim is good once, whether or not it is right.
+	delete(s.challenges, encoded)
 
 	client, pool, user, err := s.signingInLocked(clientID, responses[paramUsername])
 	if err != nil {
