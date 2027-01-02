@@ -33,6 +33,10 @@ const (
 	msgUserNotFound           = "User not found"
 	msgInvalidClientID        = "Invalid client ID"
 	msgWrongPassword          = "Incorrect username or password"
+	errCodeMismatch           = "CodeMismatchException"
+	// confirmationCode is the code of every sign-up: kumo sends no mail, so a
+	// user has no way to learn another.
+	confirmationCode = "123456"
 )
 
 // Default values.
@@ -111,27 +115,25 @@ var (
 
 // MemoryStorage implements Storage with in-memory data.
 type MemoryStorage struct {
-	mu                sync.RWMutex                `json:"-"`
-	UserPools         map[string]*UserPool        `json:"userPools"`
-	UserPoolClients   map[string]*UserPoolClient  `json:"userPoolClients"`
-	Users             map[string]map[string]*User `json:"users"`             // userPoolID -> username -> User
-	ConfirmationCodes map[string]string           `json:"confirmationCodes"` // username -> code
-	MfaConfigs        map[string]*MfaConfig       `json:"mfaConfigs"`        // userPoolID -> MfaConfig
-	RefreshTokens     map[string]refreshGrant     `json:"refreshTokens"`     // token -> refreshGrant
-	challenges        map[string]*pendingChallenge
-	dataDir           string
+	mu              sync.RWMutex                `json:"-"`
+	UserPools       map[string]*UserPool        `json:"userPools"`
+	UserPoolClients map[string]*UserPoolClient  `json:"userPoolClients"`
+	Users           map[string]map[string]*User `json:"users"`         // userPoolID -> username -> User
+	MfaConfigs      map[string]*MfaConfig       `json:"mfaConfigs"`    // userPoolID -> MfaConfig
+	RefreshTokens   map[string]refreshGrant     `json:"refreshTokens"` // token -> refreshGrant
+	challenges      map[string]*pendingChallenge
+	dataDir         string
 }
 
 // NewMemoryStorage creates a new MemoryStorage.
 func NewMemoryStorage(opts ...Option) *MemoryStorage {
 	s := &MemoryStorage{
-		UserPools:         make(map[string]*UserPool),
-		UserPoolClients:   make(map[string]*UserPoolClient),
-		Users:             make(map[string]map[string]*User),
-		ConfirmationCodes: make(map[string]string),
-		MfaConfigs:        make(map[string]*MfaConfig),
-		RefreshTokens:     make(map[string]refreshGrant),
-		challenges:        make(map[string]*pendingChallenge),
+		UserPools:       make(map[string]*UserPool),
+		UserPoolClients: make(map[string]*UserPoolClient),
+		Users:           make(map[string]map[string]*User),
+		MfaConfigs:      make(map[string]*MfaConfig),
+		RefreshTokens:   make(map[string]refreshGrant),
+		challenges:      make(map[string]*pendingChallenge),
 	}
 	for _, o := range opts {
 		o(s)
@@ -182,10 +184,6 @@ func (s *MemoryStorage) UnmarshalJSON(data []byte) error {
 
 	if s.Users == nil {
 		s.Users = make(map[string]map[string]*User)
-	}
-
-	if s.ConfirmationCodes == nil {
-		s.ConfirmationCodes = make(map[string]string)
 	}
 
 	if s.MfaConfigs == nil {
@@ -738,8 +736,6 @@ func (s *MemoryStorage) SignUp(_ context.Context, req *SignUpRequest) (*User, er
 
 	s.Users[userPoolID][req.Username] = user
 
-	s.ConfirmationCodes[req.Username] = "123456"
-
 	s.saveLocked()
 
 	return user, nil
@@ -769,18 +765,20 @@ func (s *MemoryStorage) ConfirmSignUp(_ context.Context, clientID, username, cod
 		return &ServiceError{Code: errUserNotFound, Message: msgUserNotFound}
 	}
 
-	// In a real implementation, we would verify the code.
-	// For testing, we accept any code or the default "123456".
-	expectedCode := s.ConfirmationCodes[user.Username]
-	if expectedCode != "" && code != expectedCode && code != "123456" {
-		return &ServiceError{Code: errInvalidParameter, Message: "Invalid confirmation code"}
+	if user.UserStatus != UserStatusUnconfirmed {
+		return &ServiceError{
+			Code:    errNotAuthorized,
+			Message: "User cannot be confirmed. Current status is " + string(user.UserStatus),
+		}
+	}
+
+	if code != confirmationCode {
+		return &ServiceError{Code: errCodeMismatch, Message: "Invalid verification code provided, please try again."}
 	}
 
 	user = s.editUserLocked(user)
 	user.UserStatus = UserStatusConfirmed
 	user.UserLastModified = time.Now()
-
-	delete(s.ConfirmationCodes, user.Username)
 
 	s.saveLocked()
 
