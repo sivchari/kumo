@@ -148,6 +148,32 @@ func TestExecuteAPIV2_Routing(t *testing.T) {
 	}
 }
 
+// The path variables of a route fill the placeholders of an HTTP_PROXY URI.
+// https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-develop-integrations-http.html
+func TestExecuteAPIV2_HTTPProxyTarget(t *testing.T) {
+	client := executeAPIV2Client(t)
+	apiID := createHTTPAPI(t, client, "executeapi-v2-http")
+
+	integration, err := client.CreateIntegration(t.Context(), &apigatewayv2.CreateIntegrationInput{
+		ApiId: apiID, IntegrationType: types.IntegrationTypeHttpProxy, IntegrationMethod: aws.String("ANY"),
+		IntegrationUri: aws.String(echoTarget(t) + "/base/{id}/{proxy}"),
+	})
+	if err != nil {
+		t.Fatalf("CreateIntegration: %v", err)
+	}
+
+	httpRoute(t, client, &apigatewayv2.CreateRouteInput{
+		ApiId: apiID, RouteKey: aws.String("GET /files/{id}/{proxy+}"),
+		Target: aws.String("integrations/" + aws.ToString(integration.IntegrationId)),
+	})
+	httpStage(t, client, apiID, "$default", nil)
+
+	const want = "/base/7/a/b?q=1"
+	if status, body := callDefaultStage(t, http.MethodGet, *apiID, "/files/7/a/b?q=1"); body != want {
+		t.Errorf("reached %q (%d), want %q", body, status, want)
+	}
+}
+
 // unsignedJWT returns a token of claims without a signature, which kumo does not
 // check.
 func unsignedJWT(t *testing.T, claims map[string]any) string {

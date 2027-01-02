@@ -13,7 +13,9 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"github.com/google/uuid"
@@ -41,6 +43,9 @@ type Target struct {
 	// uses the HTTP API v2 format; anything else uses the 1.0 / REST proxy
 	// format.
 	PayloadFormatVersion string
+	// RequestParameters are the parameter mappings of a REST integration, of
+	// which HTTP_PROXY applies those to its path.
+	RequestParameters map[string]string
 }
 
 // Request carries the metadata needed to build the Lambda event.
@@ -64,7 +69,15 @@ func Dispatch(w http.ResponseWriter, r *http.Request, t Target, req *Request) {
 	case TypeAWSProxy:
 		invokeLambda(w, r, t, req)
 	case TypeHTTPProxy:
-		forwardHTTP(w, r, t.URI)
+		uri, err := httpProxyURL(t, req, r.URL.RawQuery)
+		if err != nil {
+			slog.Warn("execute-api: invalid integration URI", "error", err, "apiId", req.APIID)
+			writeError(w, http.StatusInternalServerError)
+
+			return
+		}
+
+		forwardHTTP(w, r, uri)
 	default:
 		// AWS / HTTP (non-proxy) and MOCK require VTL mapping templates,
 		// which kumo execute-api does not yet emulate.
@@ -258,7 +271,59 @@ func writeProxyResponse(w http.ResponseWriter, respBody []byte, v2 bool) {
 // forwardClient sends the requests of HTTP_PROXY integrations.
 var forwardClient = &http.Client{Transport: httpclient.NewTransport()}
 
-// forwardHTTP proxies the request verbatim to an HTTP_PROXY integration URI.
+// httpProxyURL returns the URL an HTTP_PROXY integration forwards to: its URI,
+// each {name} filled with the path parameter mapped to it or of that name, and
+// the query string of the request added to its own. It is empty without a URI.
+func httpProxyURL(t Target, req *Request, rawQuery string) (string, error) {
+	if t.URI == "" {
+		return "", nil
+	}
+
+	values := maps.Clone(req.PathParameters)
+	if values == nil {
+		values = map[string]string{}
+	}
+
+	for target, source := range t.RequestParameters {
+		name, toPath := strings.CutPrefix(target, "integration.request.path.")
+		from, fromPath := strings.CutPrefix(source, "method.request.path.")
+
+		if toPath && fromPath {
+			values[name] = req.PathParameters[from]
+		}
+	}
+
+	pairs := make([]string, 0, 4*len(values))
+
+	for name, value := range values {
+		// A greedy value keeps its slashes.
+		segments := strings.Split(value, "/")
+		for i := range segments {
+			segments[i] = url.PathEscape(segments[i])
+		}
+
+		escaped := strings.Join(segments, "/")
+		pairs = append(pairs, "{"+name+"}", escaped, "{"+name+"+}", escaped)
+	}
+
+	target, err := url.Parse(strings.NewReplacer(pairs...).Replace(t.URI))
+	if err != nil {
+		return "", fmt.Errorf("execapi: integration URI: %w", err)
+	}
+
+	if target.RawQuery != "" && rawQuery != "" {
+		rawQuery = target.RawQuery + "&" + rawQuery
+	}
+
+	if rawQuery != "" {
+		target.RawQuery = rawQuery
+	}
+
+	return target.String(), nil
+}
+
+// forwardHTTP proxies the request to uri, the target of an HTTP_PROXY
+// integration.
 func forwardHTTP(w http.ResponseWriter, r *http.Request, uri string) {
 	if uri == "" {
 		writeError(w, http.StatusInternalServerError)
