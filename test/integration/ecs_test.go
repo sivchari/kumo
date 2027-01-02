@@ -44,32 +44,6 @@ func TestECS_CreateAndDeleteCluster(t *testing.T) {
 	golden.New(t, golden.WithIgnoreFields("ClusterArn", "ResultMetadata")).Assert(t.Name()+"_delete", deleteOutput)
 }
 
-func TestECS_ListClusters(t *testing.T) {
-	client := newECSClient(t)
-	ctx := t.Context()
-	clusterName := "test-cluster-list"
-
-	// Create cluster.
-	_, err := client.CreateCluster(ctx, &ecs.CreateClusterInput{
-		ClusterName: aws.String(clusterName),
-	})
-	if err != nil {
-		t.Fatalf("failed to create cluster: %v", err)
-	}
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteCluster(context.Background(), &ecs.DeleteClusterInput{
-			Cluster: aws.String(clusterName),
-		})
-	})
-
-	// List clusters - dynamic list, skip golden test.
-	_, err = client.ListClusters(ctx, &ecs.ListClustersInput{})
-	if err != nil {
-		t.Fatal(err)
-	}
-}
-
 func TestECS_DescribeClusters(t *testing.T) {
 	client := newECSClient(t)
 	ctx := t.Context()

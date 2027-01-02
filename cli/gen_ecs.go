@@ -40,11 +40,13 @@ func newECSCmd() *cobra.Command {
 		newECSListTaskDefinitionFamiliesCmd(),
 		newECSListTaskDefinitionsCmd(),
 		newECSListTasksCmd(),
+		newECSPutClusterCapacityProvidersCmd(),
 		newECSRegisterTaskDefinitionCmd(),
 		newECSRunTaskCmd(),
 		newECSStopTaskCmd(),
 		newECSTagResourceCmd(),
 		newECSUntagResourceCmd(),
+		newECSUpdateClusterCmd(),
 		newECSUpdateServiceCmd(),
 	)
 
@@ -1325,6 +1327,64 @@ func newECSListTasksCmd() *cobra.Command {
 	return cmd
 }
 
+func newECSPutClusterCapacityProvidersCmd() *cobra.Command {
+	var capacityProviders []string
+	var cluster string
+	var defaultCapacityProviderStrategy []string
+
+	cmd := &cobra.Command{
+		Use:   "put-cluster-capacity-providers",
+		Short: "PutClusterCapacityProviders",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ecs.NewFromConfig(cfg, func(o *ecs.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ecs.PutClusterCapacityProvidersInput{}
+
+			if len(capacityProviders) > 0 {
+				input.CapacityProviders = capacityProviders
+			}
+
+			if cmd.Flags().Changed("cluster") {
+				input.Cluster = aws.String(cluster)
+			}
+
+			for _, raw := range defaultCapacityProviderStrategy {
+				var val types.CapacityProviderStrategyItem
+				if err := cligen.SetFieldsFromKV(reflect.ValueOf(&val).Elem(), raw); err != nil {
+					return fmt.Errorf("put-cluster-capacity-providers: parse --default-capacity-provider-strategy: %w", err)
+				}
+				input.DefaultCapacityProviderStrategy = append(input.DefaultCapacityProviderStrategy, val)
+			}
+
+			out, err := client.PutClusterCapacityProviders(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("put-cluster-capacity-providers failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringArrayVar(&capacityProviders, "capacity-providers", nil, "Capacity providers")
+
+	cmd.Flags().StringVar(&cluster, "cluster", "", "Cluster")
+
+	cmd.Flags().StringArrayVar(&defaultCapacityProviderStrategy, "default-capacity-provider-strategy", nil, "Default capacity provider strategy (key=value,key2=value2, repeatable)")
+
+	return cmd
+}
+
 func newECSRegisterTaskDefinitionCmd() *cobra.Command {
 	var containerDefinitions string
 	var family string
@@ -1863,6 +1923,77 @@ func newECSUntagResourceCmd() *cobra.Command {
 	cmd.Flags().StringVar(&resourceArn, "resource-arn", "", "Resource arn")
 
 	cmd.Flags().StringArrayVar(&tagKeys, "tag-keys", nil, "Tag keys")
+
+	return cmd
+}
+
+func newECSUpdateClusterCmd() *cobra.Command {
+	var cluster string
+	var configuration string
+	var serviceConnectDefaults string
+	var settings []string
+
+	cmd := &cobra.Command{
+		Use:   "update-cluster",
+		Short: "UpdateCluster",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ecs.NewFromConfig(cfg, func(o *ecs.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ecs.UpdateClusterInput{}
+
+			if cmd.Flags().Changed("cluster") {
+				input.Cluster = aws.String(cluster)
+			}
+
+			if configuration != "" {
+				if err := json.Unmarshal([]byte(configuration), &input.Configuration); err != nil {
+					return fmt.Errorf("update-cluster: parse --configuration: %w", err)
+				}
+			}
+
+			if serviceConnectDefaults != "" {
+				var val types.ClusterServiceConnectDefaultsRequest
+				if err := cligen.SetFieldsFromKV(reflect.ValueOf(&val).Elem(), serviceConnectDefaults); err != nil {
+					return fmt.Errorf("update-cluster: parse --service-connect-defaults: %w", err)
+				}
+				input.ServiceConnectDefaults = &val
+			}
+
+			for _, raw := range settings {
+				var val types.ClusterSetting
+				if err := cligen.SetFieldsFromKV(reflect.ValueOf(&val).Elem(), raw); err != nil {
+					return fmt.Errorf("update-cluster: parse --settings: %w", err)
+				}
+				input.Settings = append(input.Settings, val)
+			}
+
+			out, err := client.UpdateCluster(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("update-cluster failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&cluster, "cluster", "", "Cluster")
+
+	cmd.Flags().StringVar(&configuration, "configuration", "", "Configuration (JSON)")
+
+	cmd.Flags().StringVar(&serviceConnectDefaults, "service-connect-defaults", "", "Service connect defaults (key=value,key2=value2)")
+
+	cmd.Flags().StringArrayVar(&settings, "settings", nil, "Settings (key=value,key2=value2, repeatable)")
 
 	return cmd
 }

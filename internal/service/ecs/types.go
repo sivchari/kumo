@@ -49,6 +49,13 @@ type Cluster struct {
 	PendingTasksCount                 int    `json:"pendingTasksCount"`
 	ActiveServicesCount               int    `json:"activeServicesCount"`
 	Tags                              []Tag  `json:"tags,omitempty"`
+
+	Settings          []ClusterSetting `json:"settings,omitempty"`
+	CapacityProviders []string         `json:"capacityProviders"`
+	// These are kept and reported as they were given.
+	Configuration                   json.RawMessage `json:"configuration,omitempty"`
+	ServiceConnectDefaults          json.RawMessage `json:"serviceConnectDefaults,omitempty"`
+	DefaultCapacityProviderStrategy json.RawMessage `json:"defaultCapacityProviderStrategy,omitempty"`
 }
 
 // TaskDefinition represents an ECS task definition.
@@ -246,8 +253,26 @@ type Tag struct {
 
 // CreateClusterRequest represents a CreateCluster request.
 type CreateClusterRequest struct {
-	ClusterName string `json:"clusterName"`
-	Tags        []Tag  `json:"tags,omitempty"`
+	ClusterName                     string           `json:"clusterName"`
+	Tags                            []Tag            `json:"tags,omitempty"`
+	Settings                        []ClusterSetting `json:"settings,omitempty"`
+	Configuration                   json.RawMessage  `json:"configuration,omitempty"`
+	ServiceConnectDefaults          json.RawMessage  `json:"serviceConnectDefaults,omitempty"`
+	CapacityProviders               []string         `json:"capacityProviders,omitempty"`
+	DefaultCapacityProviderStrategy json.RawMessage  `json:"defaultCapacityProviderStrategy,omitempty"`
+}
+
+// validate fails if no cluster can be created as the request asks.
+func (r *CreateClusterRequest) validate() error {
+	if err := checkTags(r.Tags); err != nil {
+		return err
+	}
+
+	if err := checkClusterSettings(r.Settings); err != nil {
+		return err
+	}
+
+	return checkCapacityProviders(r.CapacityProviders, r.DefaultCapacityProviderStrategy)
 }
 
 // DeleteClusterRequest represents a DeleteCluster request.

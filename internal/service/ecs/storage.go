@@ -39,6 +39,7 @@ type Storage interface {
 	CreateCluster(ctx context.Context, req *CreateClusterRequest) (*Cluster, error)
 	DeleteCluster(ctx context.Context, cluster string) (*Cluster, error)
 	DescribeClusters(ctx context.Context, clusters []string) ([]Cluster, []Failure, error)
+	EditCluster(ctx context.Context, cluster string, edit func(*Cluster)) (*Cluster, error)
 	ListClusters(ctx context.Context, maxResults int, nextToken string) ([]string, string, error)
 
 	RegisterTaskDefinition(ctx context.Context, req *RegisterTaskDefinitionRequest) (*TaskDefinition, error)
@@ -258,11 +259,17 @@ func (m *MemoryStorage) CreateCluster(_ context.Context, req *CreateClusterReque
 	}
 
 	cluster := &Cluster{
-		ClusterArn:  arn,
-		ClusterName: name,
-		Status:      statusActive,
-		Tags:        req.Tags,
+		ClusterArn:                      arn,
+		ClusterName:                     name,
+		Status:                          statusActive,
+		Tags:                            req.Tags,
+		Settings:                        req.Settings,
+		CapacityProviders:               req.CapacityProviders,
+		Configuration:                   req.Configuration,
+		ServiceConnectDefaults:          req.ServiceConnectDefaults,
+		DefaultCapacityProviderStrategy: req.DefaultCapacityProviderStrategy,
 	}
+	cluster.applyDefaults()
 
 	m.Clusters[arn] = cluster
 
@@ -421,6 +428,7 @@ func (m *MemoryStorage) getOrCreateCluster(clusterArn, clusterName string) (*Clu
 			ClusterName: defaultClusterName,
 			Status:      statusActive,
 		}
+		cluster.applyDefaults()
 		m.Clusters[clusterArn] = cluster
 
 		return cluster, nil

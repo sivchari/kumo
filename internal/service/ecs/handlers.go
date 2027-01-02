@@ -29,30 +29,33 @@ func (s *Service) DispatchAction(w http.ResponseWriter, r *http.Request) {
 // actions returns the handlers by the name of their action.
 func (s *Service) actions() map[string]http.HandlerFunc {
 	return map[string]http.HandlerFunc{
-		"CreateCluster":              s.CreateCluster,
-		"DeleteCluster":              s.DeleteCluster,
-		"DescribeClusters":           s.DescribeClusters,
-		"ListClusters":               s.ListClusters,
-		"RegisterTaskDefinition":     s.RegisterTaskDefinition,
-		"DeregisterTaskDefinition":   s.DeregisterTaskDefinition,
-		"DescribeTaskDefinition":     s.DescribeTaskDefinition,
-		"DeleteTaskDefinitions":      s.DeleteTaskDefinitions,
-		"ListTaskDefinitions":        s.ListTaskDefinitions,
-		"ListTaskDefinitionFamilies": s.ListTaskDefinitionFamilies,
-		"RunTask":                    s.RunTask,
-		"StopTask":                   s.StopTask,
-		"DescribeTasks":              s.DescribeTasks,
-		"ListServiceDeployments":     s.ListServiceDeployments,
-		"DescribeServiceDeployments": s.DescribeServiceDeployments,
-		"TagResource":                s.TagResource,
-		"UntagResource":              s.UntagResource,
-		"ListTagsForResource":        s.ListTagsForResource,
-		"CreateService":              s.CreateService,
-		"DeleteService":              s.DeleteService,
-		"UpdateService":              s.UpdateService,
-		"DescribeServices":           s.DescribeServices,
-		"ListServices":               s.ListServices,
-		"ListTasks":                  s.ListTasks,
+		"CreateCluster":               s.CreateCluster,
+		"DeleteCluster":               s.DeleteCluster,
+		"DescribeClusters":            s.DescribeClusters,
+		"ListClusters":                s.ListClusters,
+		"UpdateCluster":               s.UpdateCluster,
+		"UpdateClusterSettings":       s.UpdateCluster,
+		"PutClusterCapacityProviders": s.PutClusterCapacityProviders,
+		"RegisterTaskDefinition":      s.RegisterTaskDefinition,
+		"DeregisterTaskDefinition":    s.DeregisterTaskDefinition,
+		"DescribeTaskDefinition":      s.DescribeTaskDefinition,
+		"DeleteTaskDefinitions":       s.DeleteTaskDefinitions,
+		"ListTaskDefinitions":         s.ListTaskDefinitions,
+		"ListTaskDefinitionFamilies":  s.ListTaskDefinitionFamilies,
+		"RunTask":                     s.RunTask,
+		"StopTask":                    s.StopTask,
+		"DescribeTasks":               s.DescribeTasks,
+		"ListServiceDeployments":      s.ListServiceDeployments,
+		"DescribeServiceDeployments":  s.DescribeServiceDeployments,
+		"TagResource":                 s.TagResource,
+		"UntagResource":               s.UntagResource,
+		"ListTagsForResource":         s.ListTagsForResource,
+		"CreateService":               s.CreateService,
+		"DeleteService":               s.DeleteService,
+		"UpdateService":               s.UpdateService,
+		"DescribeServices":            s.DescribeServices,
+		"ListServices":                s.ListServices,
+		"ListTasks":                   s.ListTasks,
 	}
 }
 
@@ -65,7 +68,7 @@ func (s *Service) CreateCluster(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := checkTags(req.Tags); err != nil {
+	if err := req.validate(); err != nil {
 		handleECSError(w, err)
 
 		return
@@ -140,10 +143,8 @@ func (s *Service) DescribeClusters(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !slices.Contains(req.Include, includeTags) {
-		for i := range clusters {
-			clusters[i].Tags = nil
-		}
+	for i := range clusters {
+		clusters[i].onlyIncluded(req.Include)
 	}
 
 	writeJSONResponse(w, DescribeClustersResponse{
@@ -161,22 +162,25 @@ func (s *Service) ListClusters(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if req.MaxResults != 0 && (req.MaxResults < 1 || req.MaxResults > 100) {
-		writeECSError(w, "InvalidParameterException", "maxResults must be between 1 and 100", http.StatusBadRequest)
-
-		return
-	}
-
-	clusterArns, nextToken, err := s.storage.ListClusters(r.Context(), req.MaxResults, req.NextToken)
+	clusterArns, _, err := s.storage.ListClusters(r.Context(), req.MaxResults, req.NextToken)
 	if err != nil {
 		writeECSError(w, "InternalServerError", "Internal server error", http.StatusInternalServerError)
 
 		return
 	}
 
+	slices.Sort(clusterArns)
+
+	page, next, err := pageOfArns(clusterArns, req.MaxResults, req.NextToken, maxListed)
+	if err != nil {
+		handleECSError(w, err)
+
+		return
+	}
+
 	writeJSONResponse(w, ListClustersResponse{
-		ClusterArns: clusterArns,
-		NextToken:   nextToken,
+		ClusterArns: page,
+		NextToken:   next,
 	})
 }
 
