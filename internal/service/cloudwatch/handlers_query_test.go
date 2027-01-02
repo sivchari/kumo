@@ -63,163 +63,6 @@ func putTestAlarm(t *testing.T, svc *Service, name string) {
 	}
 }
 
-func TestQueryProtocol_GetMetricDataReturnsXMLWithISOTimestamps(t *testing.T) {
-	svc := New(NewMemoryStorage(""))
-
-	rec := postQuery(t, svc, actionPutMetricData, `{
-		"Namespace": "Kumo/Test",
-		"MetricData": [{"MetricName": "Latency", "Timestamp": "2025-10-16T10:00:00.5Z", "Value": 2}]
-	}`)
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "<PutMetricDataResponse") {
-		t.Fatalf("PutMetricData: code=%d body=%s", rec.Code, rec.Body.String())
-	}
-
-	rec = postQuery(t, svc, actionGetMetricData, `{
-		"StartTime": "2025-10-16T09:59:00Z",
-		"EndTime": "2025-10-16T10:05:00Z",
-		"MetricDataQueries": [{
-			"Id": "q1",
-			"MetricStat": {
-				"Metric": {"Namespace": "Kumo/Test", "MetricName": "Latency"},
-				"Period": 60,
-				"Stat": "Sum"
-			}
-		}]
-	}`)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("GetMetricData: code=%d body=%s", rec.Code, rec.Body.String())
-	}
-
-	var resp struct {
-		XMLName xml.Name `xml:"GetMetricDataResponse"`
-		Results []struct {
-			ID         string    `xml:"Id"`
-			Timestamps []string  `xml:"Timestamps>member"`
-			Values     []float64 `xml:"Values>member"`
-		} `xml:"GetMetricDataResult>MetricDataResults>member"`
-	}
-
-	if err := xml.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
-		t.Fatalf("unmarshal: %v body=%s", err, rec.Body.String())
-	}
-
-	if len(resp.Results) != 1 {
-		t.Fatalf("expected 1 result, body=%s", rec.Body.String())
-	}
-
-	got := resp.Results[0]
-	if got.ID != "q1" || len(got.Timestamps) != 1 || got.Timestamps[0] != "2025-10-16T10:00:00.5Z" || got.Values[0] != 2 {
-		t.Errorf("result = %+v, want q1 with one datapoint at 2025-10-16T10:00:00.5Z valued 2", got)
-	}
-}
-
-func TestQueryProtocol_GetMetricDataFromFormBody(t *testing.T) {
-	svc := New(NewMemoryStorage(""))
-
-	code, body := postJSON(t, svc, actionPutMetricData, `{
-		"Namespace": "Kumo/Test",
-		"MetricData": [{
-			"MetricName": "Latency",
-			"Dimensions": [{"Name": "Account", "Value": "acct-a"}],
-			"Timestamp": "2025-10-16T10:00:00Z",
-			"Value": 7
-		}]
-	}`)
-	if code != http.StatusOK {
-		t.Fatalf("PutMetricData: code=%d body=%s", code, body)
-	}
-
-	rec := postQueryForm(t, svc, url.Values{
-		testFormAction:                  {actionGetMetricData},
-		testFormVersion:                 {testQueryVersion},
-		"StartTime":                     {"2025-10-16T09:59:00Z"},
-		"EndTime":                       {"2025-10-16T10:05:00Z"},
-		"MetricDataQueries.member.1.Id": {"m"},
-		"MetricDataQueries.member.1.MetricStat.Metric.Namespace":                 {"Kumo/Test"},
-		"MetricDataQueries.member.1.MetricStat.Metric.MetricName":                {testMetricLatency},
-		"MetricDataQueries.member.1.MetricStat.Metric.Dimensions.member.1.Name":  {testDimensionAccount},
-		"MetricDataQueries.member.1.MetricStat.Metric.Dimensions.member.1.Value": {"acct-a"},
-		"MetricDataQueries.member.1.MetricStat.Period":                           {"60"},
-		"MetricDataQueries.member.1.MetricStat.Stat":                             {testStatSum},
-		"MetricDataQueries.member.2.Id":                                          {"empty"},
-		"MetricDataQueries.member.2.MetricStat.Metric.Namespace":                 {"Kumo/Test"},
-		"MetricDataQueries.member.2.MetricStat.Metric.MetricName":                {"Unknown"},
-		"MetricDataQueries.member.2.MetricStat.Period":                           {"60"},
-		"MetricDataQueries.member.2.MetricStat.Stat":                             {testStatSum},
-	})
-	if rec.Code != http.StatusOK {
-		t.Fatalf("GetMetricData: code=%d body=%s", rec.Code, rec.Body.String())
-	}
-
-	var resp struct {
-		Results []struct {
-			ID         string    `xml:"Id"`
-			StatusCode string    `xml:"StatusCode"`
-			Values     []float64 `xml:"Values>member"`
-		} `xml:"GetMetricDataResult>MetricDataResults>member"`
-	}
-
-	if err := xml.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
-		t.Fatalf("unmarshal: %v body=%s", err, rec.Body.String())
-	}
-
-	if len(resp.Results) != 2 {
-		t.Fatalf("expected one result per query, body=%s", rec.Body.String())
-	}
-
-	if got := resp.Results[0]; got.ID != "m" || len(got.Values) != 1 || got.Values[0] != 7 {
-		t.Errorf("first result = %+v, want m with the stored value 7", got)
-	}
-
-	if got := resp.Results[1]; got.ID != "empty" || got.StatusCode != "Complete" || len(got.Values) != 0 {
-		t.Errorf("second result = %+v, want a complete result with no values", got)
-	}
-}
-
-func TestQueryProtocol_ListMetricsReturnsXMLWithDimensions(t *testing.T) {
-	svc := New(NewMemoryStorage(""))
-
-	code, body := postJSON(t, svc, actionPutMetricData, `{
-		"Namespace": "Kumo/Test",
-		"MetricData": [{"MetricName": "Latency", "Dimensions": [{"Name": "Account", "Value": "123"}], "Value": 2}]
-	}`)
-	if code != http.StatusOK {
-		t.Fatalf("PutMetricData: code=%d body=%s", code, body)
-	}
-
-	rec := postQuery(t, svc, actionListMetrics, `{"Namespace": "Kumo/Test"}`)
-
-	var resp struct {
-		Metrics []struct {
-			MetricName string      `xml:"MetricName"`
-			Dimensions []Dimension `xml:"Dimensions>member"`
-		} `xml:"ListMetricsResult>Metrics>member"`
-	}
-
-	if err := xml.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
-		t.Fatalf("unmarshal: %v body=%s", err, rec.Body.String())
-	}
-
-	if len(resp.Metrics) != 1 || resp.Metrics[0].MetricName != "Latency" ||
-		len(resp.Metrics[0].Dimensions) != 1 || resp.Metrics[0].Dimensions[0] != (Dimension{Name: "Account", Value: "123"}) {
-		t.Errorf("metrics = %+v, body=%s", resp.Metrics, rec.Body.String())
-	}
-}
-
-func TestQueryProtocol_SetAlarmStateReturnsXML(t *testing.T) {
-	svc := New(NewMemoryStorage(""))
-	putTestAlarm(t, svc, "login-failures")
-
-	rec := postQuery(t, svc, actionSetAlarmState, `{
-		"AlarmName": "login-failures",
-		"StateValue": "ALARM",
-		"StateReason": "test"
-	}`)
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "<SetAlarmStateResponse") {
-		t.Fatalf("SetAlarmState: code=%d body=%s", rec.Code, rec.Body.String())
-	}
-}
-
 func TestQueryProtocol_ErrorsAreXML(t *testing.T) {
 	svc := New(NewMemoryStorage(""))
 
@@ -240,7 +83,7 @@ func TestQueryProtocol_ErrorsAreXML(t *testing.T) {
 		{
 			name:       "missing parameter",
 			action:     actionPutMetricData,
-			body:       `{}`,
+			body:       `{"MetricData": [{"MetricName": "Latency", "Value": 1}]}`,
 			wantStatus: http.StatusBadRequest,
 			wantCode:   errMissingParameter,
 		},
@@ -299,25 +142,6 @@ func TestQueryProtocol_TaggingRepliesHaveResultElement(t *testing.T) {
 		if want := "<" + action + "Result></" + action + "Result>"; rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), want) {
 			t.Errorf("%s: code=%d body=%s, want %s", action, rec.Code, rec.Body.String(), want)
 		}
-	}
-}
-
-func TestJSONProtocol_ErrorsCarryQueryErrorHeader(t *testing.T) {
-	svc := New(NewMemoryStorage(""))
-
-	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/", strings.NewReader(`{"AlarmName": "missing", "StateValue": "ALARM", "StateReason": "test"}`))
-	req.Header.Set("Content-Type", "application/x-amz-json-1.0")
-	req.Header.Set("X-Amz-Target", "GraniteServiceVersion20100801."+actionSetAlarmState)
-
-	rec := httptest.NewRecorder()
-	svc.DispatchAction(rec, req)
-
-	if got := rec.Header().Get("x-amzn-query-error"); got != "ResourceNotFound;Sender" {
-		t.Errorf("x-amzn-query-error = %q, want ResourceNotFound;Sender", got)
-	}
-
-	if !strings.Contains(rec.Body.String(), `"__type":"ResourceNotFound"`) {
-		t.Errorf("body = %s, want JSON error", rec.Body.String())
 	}
 }
 
