@@ -46,16 +46,9 @@ func (s *MemoryStorage) AddTagsToStream(_ context.Context, streamName string, ta
 		return err
 	}
 
-	if len(tags) == 0 {
-		return &ServiceError{Code: errValidation, Message: "Tags must not be empty"}
-	}
-
 	return s.updateStream(streamName, func(sd *StreamData) error {
-		merged := make(map[string]string, len(sd.Tags)+len(tags))
-		maps.Copy(merged, sd.Tags)
-		maps.Copy(merged, tags)
-
-		if err := checkTags(merged, maxStreamTags); err != nil {
+		merged, err := mergeTags(sd.Tags, tags)
+		if err != nil {
 			return err
 		}
 
@@ -65,11 +58,24 @@ func (s *MemoryStorage) AddTagsToStream(_ context.Context, streamName string, ta
 	})
 }
 
+// mergeTags returns the current tags with the added ones.
+func mergeTags(current, added map[string]string) (map[string]string, error) {
+	if len(added) == 0 {
+		return nil, &ServiceError{Code: errValidation, Message: "Tags must not be empty"}
+	}
+
+	merged := make(map[string]string, len(current)+len(added))
+	maps.Copy(merged, current)
+	maps.Copy(merged, added)
+
+	return merged, checkTags(merged, maxStreamTags)
+}
+
 // RemoveTagsFromStream removes tags from a stream. A key that the stream does
 // not have is ignored.
 func (s *MemoryStorage) RemoveTagsFromStream(_ context.Context, streamName string, keys []string) error {
-	if len(keys) == 0 || len(keys) > maxStreamTags || !allTagKeys(keys) {
-		return &ServiceError{Code: errValidation, Message: "Invalid TagKeys"}
+	if err := checkTagKeys(keys); err != nil {
+		return err
 	}
 
 	return s.updateStream(streamName, func(sd *StreamData) error {
@@ -81,8 +87,15 @@ func (s *MemoryStorage) RemoveTagsFromStream(_ context.Context, streamName strin
 	})
 }
 
-func allTagKeys(keys []string) bool {
-	return !slices.ContainsFunc(keys, func(key string) bool { return !isValidTagKey(key) })
+// checkTagKeys refuses no keys, more than a resource holds tags, and a key that
+// is none.
+func checkTagKeys(keys []string) error {
+	invalid := slices.ContainsFunc(keys, func(key string) bool { return !isValidTagKey(key) })
+	if len(keys) == 0 || len(keys) > maxStreamTags || invalid {
+		return &ServiceError{Code: errValidation, Message: "Invalid TagKeys"}
+	}
+
+	return nil
 }
 
 // StreamTags returns a copy of the tags of a stream.
@@ -177,12 +190,12 @@ func (s *Service) TagResource(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Service) tagResource(ctx context.Context, req *TagResourceRequest) (*EmptyResponse, error) {
-	name, err := resolveStreamName("", req.ResourceARN)
+	ref, err := resolveResource(req.ResourceARN)
 	if err != nil {
 		return nil, err
 	}
 
-	return done(s.storage.AddTagsToStream(ctx, name, req.Tags))
+	return done(s.storage.TagResource(ctx, ref, req.Tags))
 }
 
 // UntagResource handles the UntagResource API.
@@ -191,12 +204,12 @@ func (s *Service) UntagResource(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Service) untagResource(ctx context.Context, req *UntagResourceRequest) (*EmptyResponse, error) {
-	name, err := resolveStreamName("", req.ResourceARN)
+	ref, err := resolveResource(req.ResourceARN)
 	if err != nil {
 		return nil, err
 	}
 
-	return done(s.storage.RemoveTagsFromStream(ctx, name, req.TagKeys))
+	return done(s.storage.UntagResource(ctx, ref, req.TagKeys))
 }
 
 // ListTagsForResource handles the ListTagsForResource API.
@@ -205,12 +218,12 @@ func (s *Service) ListTagsForResource(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Service) listTagsForResource(ctx context.Context, req *ListTagsForResourceRequest) (*ListTagsForResourceResponse, error) {
-	name, err := resolveStreamName("", req.ResourceARN)
+	ref, err := resolveResource(req.ResourceARN)
 	if err != nil {
 		return nil, err
 	}
 
-	tags, err := s.storage.StreamTags(ctx, name)
+	tags, err := s.storage.ResourceTags(ctx, ref)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list tags: %w", err)
 	}

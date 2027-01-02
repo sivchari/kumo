@@ -89,6 +89,20 @@ type Storage interface {
 	AccountSettings(ctx context.Context) (*AccountSettingsResponse, error)
 	UpdateAccountSettings(ctx context.Context, status string) (*AccountSettingsResponse, error)
 
+	// Enhanced fan-out consumers.
+	RegisterStreamConsumer(ctx context.Context, streamName, consumerName string, tags map[string]string) (*Consumer, error)
+	StreamConsumer(ctx context.Context, ref resourceRef) (*Consumer, string, error)
+	DeregisterStreamConsumer(ctx context.Context, ref resourceRef) error
+	ListStreamConsumers(ctx context.Context, streamName, after string, size int) ([]*Consumer, bool, error)
+
+	// Tags and policies of streams and consumers.
+	TagResource(ctx context.Context, ref resourceRef, tags map[string]string) error
+	UntagResource(ctx context.Context, ref resourceRef, keys []string) error
+	ResourceTags(ctx context.Context, ref resourceRef) (map[string]string, error)
+	PutResourcePolicy(ctx context.Context, ref resourceRef, policy string) error
+	ResourcePolicy(ctx context.Context, ref resourceRef) (string, error)
+	DeleteResourcePolicy(ctx context.Context, ref resourceRef) error
+
 	// Record operations.
 	PutRecord(ctx context.Context, streamName string, data []byte, partitionKey string, explicitHashKey string) (string, string, error)
 	PutRecords(ctx context.Context, streamName string, records []PutRecordsRequestEntry) ([]PutRecordsResultEntry, int32, error)
@@ -134,6 +148,9 @@ type StreamData struct {
 	Stream *Stream               `json:"stream"`
 	Shards map[string]*ShardData `json:"shards"`
 	Tags   map[string]string     `json:"tags,omitempty"`
+	Policy string                `json:"policy,omitempty"`
+	// Consumers are keyed by their name.
+	Consumers map[string]*Consumer `json:"consumers,omitempty"`
 }
 
 // ShardData holds shard information and its records.

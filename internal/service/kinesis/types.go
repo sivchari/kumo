@@ -88,6 +88,86 @@ type Record struct {
 	EncryptionType              string
 }
 
+// Consumer is an enhanced fan-out consumer of a stream.
+type Consumer struct {
+	Name      string
+	ARN       string
+	CreatedAt time.Time
+	Tags      map[string]string
+	Policy    string
+}
+
+// ConsumerOutput is the output representation of a consumer.
+type ConsumerOutput struct {
+	ConsumerName              string    `json:"ConsumerName"`
+	ConsumerARN               string    `json:"ConsumerARN"`
+	ConsumerStatus            string    `json:"ConsumerStatus"`
+	ConsumerCreationTimestamp timestamp `json:"ConsumerCreationTimestamp"`
+}
+
+// ConsumerDescription is a consumer with its stream.
+type ConsumerDescription struct {
+	ConsumerOutput
+
+	StreamARN string `json:"StreamARN"`
+}
+
+// RegisterStreamConsumerRequest is the request for RegisterStreamConsumer.
+type RegisterStreamConsumerRequest struct {
+	StreamARN    string            `json:"StreamARN"`
+	ConsumerName string            `json:"ConsumerName"`
+	Tags         map[string]string `json:"Tags,omitempty"`
+}
+
+// RegisterStreamConsumerResponse is the response for RegisterStreamConsumer.
+type RegisterStreamConsumerResponse struct {
+	Consumer ConsumerOutput `json:"Consumer"`
+}
+
+// StreamConsumerRequest is the request for DescribeStreamConsumer and
+// DeregisterStreamConsumer.
+type StreamConsumerRequest struct {
+	StreamARN    string `json:"StreamARN,omitempty"`
+	ConsumerName string `json:"ConsumerName,omitempty"`
+	ConsumerARN  string `json:"ConsumerARN,omitempty"`
+}
+
+// DescribeStreamConsumerResponse is the response for DescribeStreamConsumer.
+type DescribeStreamConsumerResponse struct {
+	ConsumerDescription ConsumerDescription `json:"ConsumerDescription"`
+}
+
+// ListStreamConsumersRequest is the request for ListStreamConsumers.
+type ListStreamConsumersRequest struct {
+	StreamARN               string     `json:"StreamARN"`
+	MaxResults              *int32     `json:"MaxResults,omitempty"`
+	NextToken               string     `json:"NextToken,omitempty"`
+	StreamCreationTimestamp *timestamp `json:"StreamCreationTimestamp,omitempty"`
+}
+
+// ListStreamConsumersResponse is the response for ListStreamConsumers.
+type ListStreamConsumersResponse struct {
+	Consumers []ConsumerOutput `json:"Consumers"`
+	NextToken string           `json:"NextToken,omitempty"`
+}
+
+// PutResourcePolicyRequest is the request for PutResourcePolicy.
+type PutResourcePolicyRequest struct {
+	ResourceARN string `json:"ResourceARN"`
+	Policy      string `json:"Policy"`
+}
+
+// ResourcePolicyRequest is the request for GetResourcePolicy and
+// DeleteResourcePolicy.
+type ResourcePolicyRequest struct {
+	ResourceARN string `json:"ResourceARN"`
+}
+
+// GetResourcePolicyResponse is the response for GetResourcePolicy.
+type GetResourcePolicyResponse struct {
+	Policy string `json:"Policy"`
+}
+
 // EmptyResponse is the response of an operation that returns nothing.
 type EmptyResponse struct{}
 
