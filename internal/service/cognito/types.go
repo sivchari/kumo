@@ -76,6 +76,12 @@ type UserPool struct {
 	// give them.
 	Schema     []SchemaAttributeOutput
 	SigningKey *signingKey // RSA key pair used to sign and publish JWTs (lazily generated)
+	// Domain is the prefix of the pool's domain under Cognito's, and
+	// CustomDomain its own domain, with the certificate CertificateArn.
+	Domain              string
+	CustomDomain        string
+	CertificateArn      string
+	ManagedLoginVersion *int32
 }
 
 // UsernameConfiguration says how a pool compares usernames. A pool that was
@@ -348,6 +354,8 @@ type UserPoolOutput struct {
 	EstimatedNumberOfUsers      int32                              `json:"EstimatedNumberOfUsers"`
 	DeletionProtection          string                             `json:"DeletionProtection"`
 	UserPoolTier                string                             `json:"UserPoolTier"`
+	Domain                      string                             `json:"Domain,omitempty"`
+	CustomDomain                string                             `json:"CustomDomain,omitempty"`
 	SmsConfiguration            *SMSConfigurationOutput            `json:"SmsConfiguration,omitempty"`
 	SmsAuthenticationMessage    string                             `json:"SmsAuthenticationMessage,omitempty"`
 	EmailVerificationMessage    string                             `json:"EmailVerificationMessage,omitempty"`
@@ -841,6 +849,41 @@ type ListUsersInGroupRequest struct {
 type ListUsersInGroupResponse struct {
 	Users     []*UserOutput `json:"Users"`
 	NextToken string        `json:"NextToken,omitempty"`
+}
+
+// UserPoolDomainRequest is the request of the operations on a domain.
+type UserPoolDomainRequest struct {
+	Domain              string              `json:"Domain"`
+	UserPoolID          string              `json:"UserPoolId,omitempty"`
+	CustomDomainConfig  *CustomDomainConfig `json:"CustomDomainConfig,omitempty"`
+	ManagedLoginVersion *int32              `json:"ManagedLoginVersion,omitempty"`
+}
+
+// CustomDomainConfig holds the certificate of a custom domain.
+type CustomDomainConfig struct {
+	CertificateArn string `json:"CertificateArn"`
+}
+
+// UserPoolDomainResponse is the response of creating or updating a domain.
+type UserPoolDomainResponse struct {
+	CloudFrontDomain    string `json:"CloudFrontDomain,omitempty"`
+	ManagedLoginVersion *int32 `json:"ManagedLoginVersion,omitempty"`
+}
+
+// DescribeUserPoolDomainResponse is the response for DescribeUserPoolDomain.
+type DescribeUserPoolDomainResponse struct {
+	DomainDescription *DomainDescription `json:"DomainDescription"`
+}
+
+// DomainDescription describes a domain, and is empty for one that no pool has.
+type DomainDescription struct {
+	UserPoolID             string              `json:"UserPoolId,omitempty"`
+	AWSAccountID           string              `json:"AWSAccountId,omitempty"`
+	Domain                 string              `json:"Domain,omitempty"`
+	CloudFrontDistribution string              `json:"CloudFrontDistribution,omitempty"`
+	Status                 string              `json:"Status,omitempty"`
+	CustomDomainConfig     *CustomDomainConfig `json:"CustomDomainConfig,omitempty"`
+	ManagedLoginVersion    *int32              `json:"ManagedLoginVersion,omitempty"`
 }
 
 // AdminDeleteUserRequest is the request for AdminDeleteUser.

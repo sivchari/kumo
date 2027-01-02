@@ -65,6 +65,11 @@ func (s *Service) getActionHandlers() map[string]handlerFunc {
 		"AdminConfirmSignUp":     s.AdminConfirmSignUp,
 		"AdminEnableUser":        s.AdminEnableUser,
 		"AdminDisableUser":       s.AdminDisableUser,
+		// Domain operations.
+		"CreateUserPoolDomain":   s.CreateUserPoolDomain,
+		"DescribeUserPoolDomain": s.DescribeUserPoolDomain,
+		"UpdateUserPoolDomain":   s.UpdateUserPoolDomain,
+		"DeleteUserPoolDomain":   s.DeleteUserPoolDomain,
 		// Group operations.
 		"CreateGroup":              s.CreateGroup,
 		"GetGroup":                 s.GetGroup,
@@ -577,6 +582,8 @@ func userPoolToOutput(pool *UserPool) *UserPoolOutput {
 	output := &UserPoolOutput{
 		ID:                          pool.ID,
 		Arn:                         buildUserPoolARN(pool),
+		Domain:                      pool.Domain,
+		CustomDomain:                pool.CustomDomain,
 		Name:                        pool.Name,
 		Status:                      string(pool.Status),
 		CreationDate:                float64(pool.CreationDate.Unix()),

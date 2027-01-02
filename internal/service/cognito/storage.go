@@ -74,6 +74,12 @@ type Storage interface {
 	RevokeToken(ctx context.Context, clientID, clientSecret, token string) error
 	ListUsers(ctx context.Context, userPoolID string, limit int32, paginationToken string, filter ...string) ([]*User, string, error)
 
+	// Domain operations.
+	CreateUserPoolDomain(ctx context.Context, req *UserPoolDomainRequest) (*UserPool, error)
+	UpdateUserPoolDomain(ctx context.Context, req *UserPoolDomainRequest) (*UserPool, error)
+	DeleteUserPoolDomain(ctx context.Context, userPoolID, domain string) error
+	FindUserPoolByDomain(ctx context.Context, domain string) (*UserPool, bool)
+
 	// Group operations.
 	CreateGroup(ctx context.Context, req *GroupRequest) (*Group, error)
 	GetGroup(ctx context.Context, userPoolID, name string) (*Group, error)
@@ -367,6 +373,10 @@ func (s *MemoryStorage) DeleteUserPool(_ context.Context, userPoolID string) err
 			Code:    errInvalidParameter,
 			Message: "The user pool cannot be deleted because deletion protection is activated.",
 		}
+	}
+
+	if pool.Domain != "" || pool.CustomDomain != "" {
+		return invalidParameter("User pool cannot be deleted. It has a domain configured that should be deleted first.")
 	}
 
 	for clientID, client := range s.UserPoolClients {
