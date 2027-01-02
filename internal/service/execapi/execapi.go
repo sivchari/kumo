@@ -38,6 +38,9 @@ const payloadFormat2 = "2.0"
 // payloadFormat1 is the payload format version REST APIs use too.
 const payloadFormat1 = "1.0"
 
+// methodAny is the integration method that keeps the caller's.
+const methodAny = "ANY"
+
 // Target is the resolved integration to dispatch to.
 type Target struct {
 	Type string
@@ -46,9 +49,12 @@ type Target struct {
 	// uses the HTTP API v2 format; anything else uses the 1.0 / REST proxy
 	// format.
 	PayloadFormatVersion string
-	// RequestParameters are the parameter mappings of a REST integration, of
-	// which HTTP_PROXY applies those to its path.
+	// RequestParameters are the parameter mappings of a REST integration, which
+	// HTTP_PROXY applies to its backend request.
 	RequestParameters map[string]string
+	// Method is the method HTTP_PROXY calls its backend with; "" and "ANY" keep
+	// the caller's.
+	Method string
 }
 
 // Request carries the metadata needed to build the Lambda event.
@@ -70,11 +76,13 @@ type Request struct {
 // Dispatch resolves the integration target and writes the HTTP response. It is
 // the single entry point shared by the v1 and v2 execute-api handlers.
 func Dispatch(w http.ResponseWriter, r *http.Request, t Target, req *Request) {
+	t.URI = substituteStageVariables(t.URI, req.StageVariables)
+
 	switch t.Type {
 	case TypeAWSProxy:
 		invokeLambda(w, r, t, req)
 	case TypeHTTPProxy:
-		uri, err := httpProxyURL(t, req, r.URL.RawQuery)
+		out, uri, err := backendRequest(&t, r, req)
 		if err != nil {
 			slog.Warn("execute-api: invalid integration URI", "error", err, "apiId", req.APIID)
 			writeError(w, http.StatusInternalServerError)
@@ -82,7 +90,7 @@ func Dispatch(w http.ResponseWriter, r *http.Request, t Target, req *Request) {
 			return
 		}
 
-		forwardHTTP(w, r, uri)
+		forwardHTTP(w, out, uri)
 	default:
 		// AWS / HTTP (non-proxy) and MOCK require VTL mapping templates,
 		// which kumo execute-api does not yet emulate.
@@ -283,10 +291,40 @@ func writeProxyResponse(w http.ResponseWriter, respBody []byte, v2 bool) {
 // forwardClient sends the requests of HTTP_PROXY integrations.
 var forwardClient = &http.Client{Transport: httpclient.NewTransport()}
 
+// backendRequest returns the request an HTTP_PROXY integration forwards and the
+// URL it sends it to: the caller's request with the method of the integration
+// and its parameter mappings applied.
+func backendRequest(t *Target, r *http.Request, req *Request) (*http.Request, string, error) {
+	uri, err := httpProxyURL(t, r, req)
+	if err != nil {
+		return nil, "", err
+	}
+
+	out := r.Clone(r.Context())
+	if t.Method != "" && t.Method != methodAny {
+		out.Method = t.Method
+	}
+
+	for _, p := range mappedParameters(t, r, req, toHeader) {
+		out.Header.Set(p.name, p.values[0])
+	}
+
+	for _, p := range mappedParameters(t, r, req, toMultiValue) {
+		out.Header.Del(p.name)
+
+		for _, v := range p.values {
+			out.Header.Add(p.name, v)
+		}
+	}
+
+	return out, uri, nil
+}
+
 // httpProxyURL returns the URL an HTTP_PROXY integration forwards to: its URI,
-// each {name} filled with the path parameter mapped to it or of that name, and
-// the query string of the request added to its own. It is empty without a URI.
-func httpProxyURL(t Target, req *Request, rawQuery string) (string, error) {
+// each {name} filled with the path parameter of that name or the value mapped to
+// it, and the query string of the request, with the mapped parameters set, added
+// to its own. It is empty without a URI.
+func httpProxyURL(t *Target, r *http.Request, req *Request) (string, error) {
 	if t.URI == "" {
 		return "", nil
 	}
@@ -296,13 +334,8 @@ func httpProxyURL(t Target, req *Request, rawQuery string) (string, error) {
 		values = map[string]string{}
 	}
 
-	for target, source := range t.RequestParameters {
-		name, toPath := strings.CutPrefix(target, "integration.request.path.")
-		from, fromPath := strings.CutPrefix(source, "method.request.path.")
-
-		if toPath && fromPath {
-			values[name] = req.PathParameters[from]
-		}
+	for _, p := range mappedParameters(t, r, req, toPath) {
+		values[p.name] = p.values[0]
 	}
 
 	pairs := make([]string, 0, 4*len(values))
@@ -323,6 +356,7 @@ func httpProxyURL(t Target, req *Request, rawQuery string) (string, error) {
 		return "", fmt.Errorf("execapi: integration URI: %w", err)
 	}
 
+	rawQuery := mappedQuery(t, r, req)
 	if target.RawQuery != "" && rawQuery != "" {
 		rawQuery = target.RawQuery + "&" + rawQuery
 	}
@@ -411,8 +445,8 @@ func LambdaFunctionNameFromURI(uri string) string {
 	// rest is the Lambda ARN (or bare name).
 	name := awsname.LambdaFunctionName(rest)
 
-	// kumo does not substitute stage variables into URIs, so a qualifier
-	// written as one cannot be passed on.
+	// A qualifier written as a stage variable that was not substituted cannot
+	// be passed on.
 	if base, _, found := strings.Cut(name, ":${"); found {
 		return base
 	}

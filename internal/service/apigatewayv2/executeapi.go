@@ -139,6 +139,7 @@ func targetFor(integration *Integration) execapi.Target {
 		Type:                 integration.IntegrationType,
 		URI:                  integration.IntegrationURI,
 		PayloadFormatVersion: payloadFormat,
+		Method:               integration.IntegrationMethod,
 	}
 }
 
