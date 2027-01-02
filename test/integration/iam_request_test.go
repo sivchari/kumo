@@ -111,7 +111,9 @@ func postIAM(t *testing.T, header http.Header, form url.Values) (int, string) {
 func TestIAM_UnsignedRequest(t *testing.T) {
 	client := newIAMClient(t)
 	ctx := t.Context()
-	name := "12345678901234567890"
+	// An integer the dispatcher sends on as a number, and one that a float64
+	// cannot hold.
+	name := "1234567890123456789"
 	arn := aws.String(createIAMTestPolicy(t, client, "iam-unsigned-policy", "/"))
 	header := func() http.Header { return http.Header{"User-Agent": {"api/iam#1.0.0"}} }
 
