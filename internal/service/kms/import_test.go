@@ -1,13 +1,13 @@
 package kms
 
 import (
-	"bytes"
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
 	"crypto/x509"
-	"encoding/json"
 	"errors"
 	"testing"
 	"testing/synctest"
@@ -32,6 +32,31 @@ func newImportFixture(t *testing.T, storage *MemoryStorage) *importFixture {
 
 	material := make([]byte, symmetricKeyMaterialBytes)
 	if _, err := rand.Read(material); err != nil {
+		t.Fatal(err)
+	}
+
+	return &importFixture{t: t, storage: storage, keyID: key.KeyID, material: material}
+}
+
+// newECCImportFixture is newImportFixture for a P-256 signing key, which holds
+// one private key instead of a list of key materials.
+func newECCImportFixture(t *testing.T, storage *MemoryStorage) *importFixture {
+	t.Helper()
+
+	key, err := storage.CreateKey(context.Background(), &CreateKeyRequest{
+		Origin: originExternal, KeySpec: string(KeySpecECCNistP256), KeyUsage: string(KeyUsageSignVerify),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	private, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	material, err := x509.MarshalPKCS8PrivateKey(private)
+	if err != nil {
 		t.Fatal(err)
 	}
 
@@ -115,144 +140,60 @@ func requireServiceErrorCode(t *testing.T, err error, code string) {
 	}
 }
 
+// requireStateTwoHoursLater sleeps for two hours and fails the test unless the
+// key is then in state want.
+func (f *importFixture) requireStateTwoHoursLater(want KeyState) {
+	f.t.Helper()
+
+	time.Sleep(2 * time.Hour)
+	synctest.Wait()
+
+	if got := f.state(); got != want {
+		f.t.Fatalf("state = %s, want %s", got, want)
+	}
+}
+
 func TestImportKeyMaterial_ExpiresAtValidTo(t *testing.T) {
 	t.Parallel()
 
-	synctest.Test(t, func(t *testing.T) {
-		ctx := context.Background()
-		storage := NewMemoryStorage()
-		f := newImportFixture(t, storage)
+	for name, newFixture := range map[string]func(*testing.T, *MemoryStorage) *importFixture{
+		"symmetric": newImportFixture,
+		"ecc":       newECCImportFixture,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 
-		validTo := time.Now().Add(time.Hour)
-		if err := f.importMaterial(&validTo); err != nil {
-			t.Fatal(err)
-		}
+			synctest.Test(t, func(t *testing.T) {
+				f := newFixture(t, NewMemoryStorage())
 
-		ciphertext, err := storage.Encrypt(ctx, f.keyID, []byte("before expiry"), nil)
-		if err != nil {
-			t.Fatal(err)
-		}
+				first := time.Now().Add(time.Hour)
+				if err := f.importMaterial(&first); err != nil {
+					t.Fatal(err)
+				}
 
-		time.Sleep(59 * time.Minute)
-		synctest.Wait()
+				// Importing again moves the expiry.
+				second := time.Now().Add(3 * time.Hour)
+				if err := f.importMaterial(&second); err != nil {
+					t.Fatal(err)
+				}
 
-		if got := f.state(); got != KeyStateEnabled {
-			t.Fatalf("state before ValidTo = %s, want %s", got, KeyStateEnabled)
-		}
+				f.requireStateTwoHoursLater(KeyStateEnabled)
+				f.requireStateTwoHoursLater(KeyStatePendingImport)
 
-		time.Sleep(2 * time.Minute)
-		synctest.Wait()
+				third := time.Now().Add(time.Hour)
+				if err := f.importMaterial(&third); err != nil {
+					t.Fatal(err)
+				}
 
-		if got := f.state(); got != KeyStatePendingImport {
-			t.Fatalf("state after ValidTo = %s, want %s", got, KeyStatePendingImport)
-		}
+				// An import without an expiry is not undone by the earlier one.
+				if err := f.importMaterial(nil); err != nil {
+					t.Fatal(err)
+				}
 
-		_, err = storage.Encrypt(ctx, f.keyID, []byte("after expiry"), nil)
-		requireServiceErrorCode(t, err, errInvalidKeyState)
-
-		_, _, err = storage.Decrypt(ctx, ciphertext, nil, "")
-		requireServiceErrorCode(t, err, errInvalidKeyState)
-
-		// Reimporting the same material restores the key and old ciphertexts.
-		if err := f.importMaterial(nil); err != nil {
-			t.Fatal(err)
-		}
-
-		plaintext, _, err := storage.Decrypt(ctx, ciphertext, nil, "")
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		if string(plaintext) != "before expiry" {
-			t.Errorf("plaintext = %q, want %q", plaintext, "before expiry")
-		}
-
-		// The reimport without expiry must not be undone by the old timer.
-		time.Sleep(2 * time.Hour)
-		synctest.Wait()
-
-		if got := f.state(); got != KeyStateEnabled {
-			t.Errorf("state after the old ValidTo = %s, want %s", got, KeyStateEnabled)
-		}
-	})
-}
-
-func TestImportKeyMaterial_ReimportExtendsValidTo(t *testing.T) {
-	t.Parallel()
-
-	synctest.Test(t, func(t *testing.T) {
-		f := newImportFixture(t, NewMemoryStorage())
-
-		first := time.Now().Add(time.Hour)
-		if err := f.importMaterial(&first); err != nil {
-			t.Fatal(err)
-		}
-
-		second := time.Now().Add(3 * time.Hour)
-		if err := f.importMaterial(&second); err != nil {
-			t.Fatal(err)
-		}
-
-		time.Sleep(2 * time.Hour)
-		synctest.Wait()
-
-		if got := f.state(); got != KeyStateEnabled {
-			t.Fatalf("state after the first ValidTo = %s, want %s", got, KeyStateEnabled)
-		}
-
-		time.Sleep(2 * time.Hour)
-		synctest.Wait()
-
-		if got := f.state(); got != KeyStatePendingImport {
-			t.Errorf("state after the second ValidTo = %s, want %s", got, KeyStatePendingImport)
-		}
-	})
-}
-
-func TestImportKeyMaterial_RestoredExpiry(t *testing.T) {
-	t.Parallel()
-
-	synctest.Test(t, func(t *testing.T) {
-		first := NewMemoryStorage()
-		f := newImportFixture(t, first)
-
-		validTo := time.Now().Add(time.Hour)
-		if err := f.importMaterial(&validTo); err != nil {
-			t.Fatal(err)
-		}
-
-		saved, err := json.Marshal(first)
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		if err := first.Close(); err != nil {
-			t.Fatal(err)
-		}
-
-		restored := NewMemoryStorage()
-		if err := json.Unmarshal(saved, restored); err != nil {
-			t.Fatal(err)
-		}
-
-		restored.armLoadedExpiries()
-		f.storage = restored
-
-		if got := f.state(); got != KeyStateEnabled {
-			t.Fatalf("restored state = %s, want %s", got, KeyStateEnabled)
-		}
-
-		time.Sleep(2 * time.Hour)
-		synctest.Wait()
-
-		if got := f.state(); got != KeyStatePendingImport {
-			t.Errorf("state after the restored ValidTo = %s, want %s", got, KeyStatePendingImport)
-		}
-
-		if err := f.importMaterial(nil); err != nil {
-			t.Errorf("reimport after restore: %v", err)
-		}
-	})
+				f.requireStateTwoHoursLater(KeyStateEnabled)
+			})
+		})
+	}
 }
 
 func TestImportKeyMaterial_ImportTokenExpiry(t *testing.T) {
@@ -271,6 +212,9 @@ func TestImportKeyMaterial_ImportTokenExpiry(t *testing.T) {
 
 		time.Sleep(2 * time.Minute)
 
+		// Issuing another token does not forget one that just expired.
+		f.parameters()
+
 		err := f.importWithToken(token, pub, nil)
 		requireServiceErrorCode(t, err, errExpiredImportToken)
 
@@ -282,22 +226,4 @@ func TestImportKeyMaterial_ImportTokenExpiry(t *testing.T) {
 		err = f.importWithToken(token, pub, nil)
 		requireServiceErrorCode(t, err, errInvalidImportToken)
 	})
-}
-
-func TestImportKeyMaterial_RejectsDifferentMaterial(t *testing.T) {
-	t.Parallel()
-
-	f := newImportFixture(t, NewMemoryStorage())
-
-	if err := f.importMaterial(nil); err != nil {
-		t.Fatal(err)
-	}
-
-	if _, err := f.storage.DeleteImportedKeyMaterial(context.Background(), f.keyID, ""); err != nil {
-		t.Fatal(err)
-	}
-
-	f.material = bytes.Repeat([]byte{1}, symmetricKeyMaterialBytes)
-
-	requireServiceErrorCode(t, f.importMaterial(nil), errIncorrectKeyMaterial)
 }

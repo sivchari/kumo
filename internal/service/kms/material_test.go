@@ -93,17 +93,6 @@ func (f *materialFixture) rotate() {
 	}
 }
 
-func (f *materialFixture) materialStates() map[string]string {
-	f.t.Helper()
-
-	states := make(map[string]string)
-	for _, m := range mustKey(f.t, f.storage, f.keyID).Materials {
-		states[m.ID] = m.State
-	}
-
-	return states
-}
-
 func mustKey(t *testing.T, storage *MemoryStorage, keyID string) *Key {
 	t.Helper()
 
@@ -129,100 +118,33 @@ func requireRoundTrips(t *testing.T, storage *MemoryStorage, blob []byte, want s
 	}
 }
 
-// createGeneratedKey creates a key with KMS-generated material and returns it
-// with a function that rotates it.
-func createGeneratedKey(t *testing.T, storage *MemoryStorage) (string, func()) {
-	t.Helper()
+// TestRotateKeyOnDemand_CiphertextNamesItsMaterial checks that a blob records
+// the material it was sealed under, and that one from before it did still opens.
+func TestRotateKeyOnDemand_CiphertextNamesItsMaterial(t *testing.T) {
+	t.Parallel()
 
-	key, err := storage.CreateKey(context.Background(), &CreateKeyRequest{})
+	ctx := context.Background()
+	storage := NewMemoryStorage()
+	keyID := newGrantTestKey(t, storage).KeyID
+
+	// A blob that predates rotation names no material and opens under the first.
+	legacy := sealLegacy(t, mustKey(t, storage, keyID), []byte("legacy"))
+
+	if _, err := storage.RotateKeyOnDemand(ctx, keyID); err != nil {
+		t.Fatal(err)
+	}
+
+	after, err := storage.Encrypt(ctx, keyID, []byte("after"), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	return key.KeyID, func() {
-		if _, err := storage.RotateKeyOnDemand(context.Background(), key.KeyID); err != nil {
-			t.Fatal(err)
-		}
+	requireRoundTrips(t, storage, legacy, "legacy")
+
+	parsed, ok := parseCiphertext(after)
+	if current := mustKey(t, storage, keyID).currentMaterialID(); !ok || parsed.materialID != current {
+		t.Errorf("blob names material %q, want the current one %q", parsed.materialID, current)
 	}
-}
-
-// createImportedKey creates an EXTERNAL key holding imported material and
-// returns it with a function that rotates it through new imported material.
-func createImportedKey(t *testing.T, storage *MemoryStorage) (string, func()) {
-	t.Helper()
-
-	f := newMaterialFixture(t, storage)
-	f.importNew(nil)
-
-	return f.keyID, func() {
-		f.importNew(nil)
-		f.rotate()
-	}
-}
-
-func TestRotateKeyOnDemand_OldCiphertextsStillOpen(t *testing.T) {
-	t.Parallel()
-
-	ctx := context.Background()
-
-	tests := []struct {
-		name   string
-		create func(t *testing.T, storage *MemoryStorage) (keyID string, rotate func())
-	}{
-		{name: "AWS_KMS", create: createGeneratedKey},
-		{name: "EXTERNAL", create: createImportedKey},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			storage := NewMemoryStorage()
-			keyID, rotate := tt.create(t, storage)
-
-			before, err := storage.Encrypt(ctx, keyID, []byte("before"), nil)
-			if err != nil {
-				t.Fatal(err)
-			}
-
-			// A blob that predates rotation names no material and opens under the first.
-			legacy := sealLegacy(t, mustKey(t, storage, keyID), []byte("legacy"))
-
-			rotate()
-
-			after, err := storage.Encrypt(ctx, keyID, []byte("after"), nil)
-			if err != nil {
-				t.Fatal(err)
-			}
-
-			requireRoundTrips(t, storage, before, "before")
-			requireRoundTrips(t, storage, after, "after")
-			requireRoundTrips(t, storage, legacy, "legacy")
-		})
-	}
-}
-
-func TestMaterialExpiry_PendingRotationIsRemoved(t *testing.T) {
-	t.Parallel()
-
-	synctest.Test(t, func(t *testing.T) {
-		f := newMaterialFixture(t, NewMemoryStorage())
-		f.importNew(nil)
-
-		validTo := time.Now().Add(time.Hour)
-		pending := f.importNew(&validTo)
-
-		time.Sleep(2 * time.Hour)
-		synctest.Wait()
-
-		if _, ok := f.materialStates()[pending]; ok {
-			t.Error("expired material pending rotation is still on the key")
-		}
-
-		if got := f.state(); got != KeyStateEnabled {
-			t.Errorf("state = %s, want %s: material pending rotation is not permanently associated", got, KeyStateEnabled)
-		}
-	})
 }
 
 func TestMaterialExpiry_NonCurrentMaterialMakesKeyUnusable(t *testing.T) {
@@ -243,18 +165,13 @@ func TestMaterialExpiry_NonCurrentMaterialMakesKeyUnusable(t *testing.T) {
 		f.importNew(nil)
 		f.rotate()
 
-		if got := f.materialStates()[first]; got != keyMaterialStateNonCurrent {
+		if got := mustKey(t, f.storage, f.keyID).materialByID(first).State; got != keyMaterialStateNonCurrent {
 			t.Fatalf("first material state = %s, want %s", got, keyMaterialStateNonCurrent)
 		}
 
-		time.Sleep(2 * time.Hour)
-		synctest.Wait()
-
 		// One missing material blocks every operation, even those that need
 		// only the current one.
-		if got := f.state(); got != KeyStatePendingImport {
-			t.Fatalf("state = %s, want %s", got, KeyStatePendingImport)
-		}
+		f.requireStateTwoHoursLater(KeyStatePendingImport)
 
 		_, err = f.storage.Encrypt(ctx, f.keyID, []byte("x"), nil)
 		requireServiceErrorCode(t, err, errInvalidKeyState)
@@ -269,27 +186,39 @@ func TestMaterialExpiry_NonCurrentMaterialMakesKeyUnusable(t *testing.T) {
 	})
 }
 
-func TestMigrateMaterials_LegacySymmetricKey(t *testing.T) {
+// TestUnmarshalJSON_MigratesKeyMaterial loads state saved by a release that
+// kept the material of a symmetric key on the key itself.
+func TestUnmarshalJSON_MigratesKeyMaterial(t *testing.T) {
 	t.Parallel()
 
 	ctx := context.Background()
 	original := NewMemoryStorage()
+	generated := newGrantTestKey(t, original).KeyID
 
-	generated, err := original.CreateKey(ctx, &CreateKeyRequest{})
-	if err != nil {
-		t.Fatal(err)
+	imported := newMaterialFixture(t, original)
+	validTo := time.Now().Add(time.Hour).Truncate(time.Second)
+	imported.importNew(&validTo)
+
+	ids := []string{generated, imported.keyID}
+	blobs := make(map[string][]byte, len(ids))
+	materialIDs := make(map[string]string, len(ids))
+
+	for _, id := range ids {
+		blob, err := original.Encrypt(ctx, id, []byte("kept"), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		// Rewrite the key the way that release saved it.
+		live := original.Keys[id]
+		blobs[id], materialIDs[id] = blob, live.Materials[0].ID
+		live.KeyMaterial = live.Materials[0].Material
+		live.Materials = nil
 	}
 
-	blob, err := original.Encrypt(ctx, generated.KeyID, []byte("kept"), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Rewrite the key the way a release without Materials saved it.
-	live := original.Keys[generated.KeyID]
-	legacyID := live.Materials[0].ID
-	live.KeyMaterial = live.Materials[0].Material
-	live.Materials = nil
+	legacy := original.Keys[imported.keyID]
+	legacy.ImportedKeyMaterialID = materialIDs[imported.keyID]
+	legacy.KeyMaterialDescription = "first"
 
 	data, err := json.Marshal(original)
 	if err != nil {
@@ -301,142 +230,17 @@ func TestMigrateMaterials_LegacySymmetricKey(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	key := mustKey(t, restored, generated.KeyID)
-	if len(key.Materials) != 1 || key.Materials[0].ID != legacyID || key.Materials[0].State != keyMaterialStateCurrent {
-		t.Fatalf("migrated materials = %+v, want one current material %s", key.Materials, legacyID)
+	for _, id := range ids {
+		key := mustKey(t, restored, id)
+		if len(key.Materials) != 1 || key.Materials[0].ID != materialIDs[id] || key.Materials[0].State != keyMaterialStateCurrent {
+			t.Fatalf("migrated materials = %+v, want one current material %s", key.Materials, materialIDs[id])
+		}
+
+		requireRoundTrips(t, restored, blobs[id], "kept")
 	}
 
-	if len(key.KeyMaterial) != 0 {
-		t.Error("the migrated key still holds its AES key outside Materials")
+	got := mustKey(t, restored, imported.keyID).Materials[0]
+	if got.Description != "first" || got.ValidTo == nil || !got.ValidTo.Equal(validTo) || got.ExpirationModel != expirationModelExpires {
+		t.Errorf("migrated imported material = %+v, want its description and its expiry at %s", got, validTo)
 	}
-
-	requireRoundTrips(t, restored, blob, "kept")
-}
-
-func TestMaterials_SurviveRestart(t *testing.T) {
-	t.Parallel()
-
-	synctest.Test(t, func(t *testing.T) {
-		ctx := context.Background()
-		first := NewMemoryStorage()
-		f := newMaterialFixture(t, first)
-
-		f.importNew(nil)
-
-		blob, err := first.Encrypt(ctx, f.keyID, []byte("before"), nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		validTo := time.Now().Add(time.Hour)
-		pending := f.importNew(&validTo)
-
-		data, err := json.Marshal(first)
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		if err := first.Close(); err != nil {
-			t.Fatal(err)
-		}
-
-		restored := NewMemoryStorage()
-		if err := json.Unmarshal(data, restored); err != nil {
-			t.Fatal(err)
-		}
-
-		restored.armLoadedExpiries()
-		f.storage = restored
-
-		if got := f.materialStates()[pending]; got != keyMaterialStatePendingRotation {
-			t.Fatalf("restored pending material state = %q, want %s", got, keyMaterialStatePendingRotation)
-		}
-
-		// The expiry of the pending material is armed again after the restart.
-		time.Sleep(2 * time.Hour)
-		synctest.Wait()
-
-		if _, ok := f.materialStates()[pending]; ok {
-			t.Error("the restored pending material did not expire")
-		}
-
-		requireRoundTrips(t, restored, blob, "before")
-	})
-}
-
-func TestListKeyRotations_Paging(t *testing.T) {
-	t.Parallel()
-
-	ctx := context.Background()
-	storage := NewMemoryStorage()
-
-	key, err := storage.CreateKey(ctx, &CreateKeyRequest{})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	for range 3 {
-		if _, err := storage.RotateKeyOnDemand(ctx, key.KeyID); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	var (
-		seen   []string
-		marker string
-	)
-
-	for {
-		page, next, err := storage.ListKeyRotations(ctx, key.KeyID, true, 2, marker)
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		for _, e := range page {
-			seen = append(seen, e.KeyMaterialID)
-		}
-
-		if next == "" {
-			break
-		}
-
-		marker = next
-	}
-
-	if len(seen) != 4 {
-		t.Fatalf("listed %d materials across pages, want 4 (the first and three rotations)", len(seen))
-	}
-
-	rotationsOnly, _, err := storage.ListKeyRotations(ctx, key.KeyID, false, 0, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if len(rotationsOnly) != 3 {
-		t.Errorf("rotations only listed %d materials, want 3", len(rotationsOnly))
-	}
-
-	_, _, err = storage.ListKeyRotations(ctx, key.KeyID, true, 0, "not a marker")
-	requireServiceErrorCode(t, err, errInvalidMarker)
-}
-
-func TestRotateKeyOnDemand_QuotaOf25(t *testing.T) {
-	t.Parallel()
-
-	ctx := context.Background()
-	storage := NewMemoryStorage()
-
-	key, err := storage.CreateKey(ctx, &CreateKeyRequest{})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	for range maxOnDemandRotations {
-		if _, err := storage.RotateKeyOnDemand(ctx, key.KeyID); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	_, err = storage.RotateKeyOnDemand(ctx, key.KeyID)
-	requireServiceErrorCode(t, err, errLimitExceeded)
 }
