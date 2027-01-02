@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
-	"strings"
 )
 
 // Length limits of the data members from the AWS KMS API reference.
@@ -36,19 +35,12 @@ func validateData(w http.ResponseWriter, field string, data []byte, maxBytes int
 // validateEncryptionAlgorithm writes a ValidationException and returns false
 // for an algorithm KMS does not define. An empty one selects the default.
 func validateEncryptionAlgorithm(w http.ResponseWriter, field, algorithm string) bool {
-	known := []string{
+	return algorithm == "" || validateEnum(w, field, algorithm, []string{
 		string(EncryptionAlgorithmSymmetricDefault),
 		string(EncryptionAlgorithmRSAESOAEPSha1),
 		string(EncryptionAlgorithmRSAESOAEPSha256),
 		string(EncryptionAlgorithmSM2PKE),
-	}
-	if algorithm == "" || slices.Contains(known, algorithm) {
-		return true
-	}
-
-	writeConstraintError(w, field, algorithm, "Member must satisfy enum value set: ["+strings.Join(known, ", ")+"]")
-
-	return false
+	})
 }
 
 // checkEncryptionAlgorithm rejects an algorithm that a key for encryption

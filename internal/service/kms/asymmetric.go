@@ -138,14 +138,9 @@ func signDigest(der, message []byte, algo SigningAlgorithm, messageType MessageT
 	}
 
 	digest := digestMessage(message, h, messageType)
-	isRSA := strings.HasPrefix(string(algo), "RSASSA")
 
 	switch key := priv.(type) {
 	case *rsa.PrivateKey:
-		if !isRSA {
-			return nil, &ServiceError{Code: errInvalidKeyUsage, Message: "Signing algorithm is incompatible with the RSA key."}
-		}
-
 		if strings.HasPrefix(string(algo), "RSASSA_PSS") {
 			sig, err := rsa.SignPSS(rand.Reader, key, h, digest, &rsa.PSSOptions{
 				SaltLength: rsa.PSSSaltLengthEqualsHash,
@@ -165,10 +160,6 @@ func signDigest(der, message []byte, algo SigningAlgorithm, messageType MessageT
 
 		return sig, nil
 	case *ecdsa.PrivateKey:
-		if isRSA {
-			return nil, &ServiceError{Code: errInvalidKeyUsage, Message: "Signing algorithm is incompatible with the ECC key."}
-		}
-
 		sig, err := ecdsa.SignASN1(rand.Reader, key, digest)
 		if err != nil {
 			return nil, fmt.Errorf("sign ECDSA: %w", err)
@@ -193,14 +184,9 @@ func verifyDigest(der, message, signature []byte, algo SigningAlgorithm, message
 	}
 
 	digest := digestMessage(message, h, messageType)
-	isRSA := strings.HasPrefix(string(algo), "RSASSA")
 
 	switch key := priv.(type) {
 	case *rsa.PrivateKey:
-		if !isRSA {
-			return false, &ServiceError{Code: errInvalidKeyUsage, Message: "Signing algorithm is incompatible with the RSA key."}
-		}
-
 		if strings.HasPrefix(string(algo), "RSASSA_PSS") {
 			err = rsa.VerifyPSS(&key.PublicKey, h, digest, signature, &rsa.PSSOptions{
 				SaltLength: rsa.PSSSaltLengthAuto,
@@ -212,10 +198,6 @@ func verifyDigest(der, message, signature []byte, algo SigningAlgorithm, message
 
 		return err == nil, nil
 	case *ecdsa.PrivateKey:
-		if isRSA {
-			return false, &ServiceError{Code: errInvalidKeyUsage, Message: "Signing algorithm is incompatible with the ECC key."}
-		}
-
 		return ecdsa.VerifyASN1(&key.PublicKey, digest, signature), nil
 	default:
 		return false, &ServiceError{Code: errInvalidKeyUsage, Message: "Key type does not support verification."}
