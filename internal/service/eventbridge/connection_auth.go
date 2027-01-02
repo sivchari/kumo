@@ -16,6 +16,30 @@ const (
 	authorizationOAuth  = "OAUTH_CLIENT_CREDENTIALS"
 )
 
+// States of a connection.
+const (
+	connectionAuthorized    = "AUTHORIZED"
+	connectionDeauthorizing = "DEAUTHORIZING"
+	connectionDeauthorized  = "DEAUTHORIZED"
+)
+
+// authorization returns the connection that authorizes a delivery, nil when
+// there is none, with the token of an OAuth one. A deauthorized connection
+// refuses the delivery.
+func (s *MemoryStorage) authorization(connectionARN string) (*Connection, string, error) {
+	conn := s.connection(connectionARN)
+	if conn != nil && conn.ConnectionState == connectionDeauthorized {
+		return nil, "", &DeliveryError{Code: errorCodeNoPermissions, Message: "connection is not authorized: " + connectionARN}
+	}
+
+	token, err := s.oauthToken(s.deliveryCtx, conn)
+	if err != nil {
+		return nil, "", err
+	}
+
+	return conn, token, nil
+}
+
 // withoutSecrets returns the parameters of a connection as the API shows them,
 // without the values it never gives back.
 func withoutSecrets(params AuthParameters) AuthParameters {

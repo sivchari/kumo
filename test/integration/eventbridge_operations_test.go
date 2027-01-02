@@ -4,9 +4,11 @@ package integration
 
 import (
 	"context"
+	"net/http"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/eventbridge"
@@ -253,6 +255,226 @@ func TestEventBridge_UpdateEventBus(t *testing.T) {
 	}
 
 	_, err = client.UpdateEventBus(ctx, &eventbridge.UpdateEventBusInput{Name: aws.String("eb-missing-bus")})
+	assertAPIErrorCode(t, err, "ResourceNotFoundException")
+}
+
+// TestEventBridge_UpdateConnection verifies what an update keeps, and that a
+// deauthorized connection needs credentials again.
+func TestEventBridge_UpdateConnection(t *testing.T) {
+	client := newEventBridgeClient(t)
+	ctx := t.Context()
+	name := aws.String("eb-update-connection")
+	createAPIKeyConnection(t, client, name, "secret")
+
+	describe := func() *eventbridge.DescribeConnectionOutput {
+		t.Helper()
+
+		out, err := client.DescribeConnection(ctx, &eventbridge.DescribeConnectionInput{Name: name})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return out
+	}
+	update := func(input eventbridge.UpdateConnectionInput) types.ConnectionState {
+		t.Helper()
+
+		input.Name = name
+
+		out, err := client.UpdateConnection(ctx, &input)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return out.ConnectionState
+	}
+
+	update(eventbridge.UpdateConnectionInput{Description: aws.String("renamed")})
+
+	if got := describe(); aws.ToString(got.Description) != "renamed" || got.AuthParameters.ApiKeyAuthParameters == nil {
+		t.Errorf("after an update of the description = %q, %+v", aws.ToString(got.Description), got.AuthParameters)
+	}
+
+	deauthorized, err := client.DeauthorizeConnection(ctx, &eventbridge.DeauthorizeConnectionInput{Name: name})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if deauthorized.ConnectionState != types.ConnectionStateDeauthorizing {
+		t.Errorf("DeauthorizeConnection = %q", deauthorized.ConnectionState)
+	}
+
+	state := update(eventbridge.UpdateConnectionInput{Description: aws.String("again")})
+	if got := describe(); state != types.ConnectionStateDeauthorized || got.AuthParameters.ApiKeyAuthParameters != nil {
+		t.Errorf("after DeauthorizeConnection = %q, %+v", state, got.AuthParameters)
+	}
+
+	basic := &types.UpdateConnectionAuthRequestParameters{
+		BasicAuthParameters: &types.UpdateConnectionBasicAuthRequestParameters{
+			Username: aws.String("user"), Password: aws.String("password"),
+		},
+	}
+	state = update(eventbridge.UpdateConnectionInput{
+		AuthorizationType: types.ConnectionAuthorizationTypeBasic, AuthParameters: basic,
+	})
+
+	got := describe()
+	if state != types.ConnectionStateAuthorized || got.AuthorizationType != types.ConnectionAuthorizationTypeBasic ||
+		aws.ToString(got.AuthParameters.BasicAuthParameters.Username) != "user" {
+		t.Errorf("after new credentials = %q, %q, %+v", state, got.AuthorizationType, got.AuthParameters)
+	}
+
+	_, err = client.UpdateConnection(ctx, &eventbridge.UpdateConnectionInput{
+		Name: name, AuthorizationType: types.ConnectionAuthorizationTypeApiKey,
+	})
+	assertAPIErrorCode(t, err, "ValidationException")
+
+	missing := aws.String("eb-missing-connection")
+	_, err = client.UpdateConnection(ctx, &eventbridge.UpdateConnectionInput{Name: missing})
+	assertAPIErrorCode(t, err, "ResourceNotFoundException")
+
+	_, err = client.DeauthorizeConnection(ctx, &eventbridge.DeauthorizeConnectionInput{Name: missing})
+	assertAPIErrorCode(t, err, "ResourceNotFoundException")
+}
+
+// TestEventBridge_ListConnectionsAndDestinations verifies the filters and pages
+// of both listings.
+func TestEventBridge_ListConnectionsAndDestinations(t *testing.T) {
+	client := newEventBridgeClient(t)
+	ctx := t.Context()
+	const prefix = "eb-list-"
+
+	connections := map[string]*string{}
+	for _, name := range []string{prefix + "b", prefix + "a"} {
+		connections[name] = createAPIKeyConnection(t, client, aws.String(name), "secret")
+
+		if _, err := client.CreateApiDestination(ctx, &eventbridge.CreateApiDestinationInput{
+			Name: aws.String(name), ConnectionArn: connections[name],
+			InvocationEndpoint: aws.String("http://localhost:1"), HttpMethod: types.ApiDestinationHttpMethodPost,
+		}); err != nil {
+			t.Fatal(err)
+		}
+
+		t.Cleanup(func() {
+			_, _ = client.DeleteApiDestination(context.Background(), &eventbridge.DeleteApiDestinationInput{Name: aws.String(name)})
+		})
+	}
+
+	input := &eventbridge.ListConnectionsInput{NamePrefix: aws.String(prefix), Limit: aws.Int32(1)}
+
+	var names []string
+
+	for {
+		page, err := client.ListConnections(ctx, input)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		for _, connection := range page.Connections {
+			names = append(names, aws.ToString(connection.Name))
+		}
+
+		if input.NextToken = page.NextToken; input.NextToken == nil {
+			break
+		}
+	}
+
+	if want := []string{prefix + "a", prefix + "b"}; !slices.Equal(names, want) {
+		t.Errorf("connections = %v, want %v", names, want)
+	}
+
+	if _, err := client.DeauthorizeConnection(ctx, &eventbridge.DeauthorizeConnectionInput{Name: aws.String(prefix + "b")}); err != nil {
+		t.Fatal(err)
+	}
+
+	authorized, err := client.ListConnections(ctx, &eventbridge.ListConnectionsInput{
+		NamePrefix: aws.String(prefix), ConnectionState: types.ConnectionStateAuthorized,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(authorized.Connections) != 1 || aws.ToString(authorized.Connections[0].Name) != prefix+"a" {
+		t.Errorf("authorized connections = %+v", authorized.Connections)
+	}
+
+	destinations, err := client.ListApiDestinations(ctx, &eventbridge.ListApiDestinationsInput{
+		NamePrefix: aws.String(prefix), ConnectionArn: connections[prefix+"b"],
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(destinations.ApiDestinations) != 1 || aws.ToString(destinations.ApiDestinations[0].Name) != prefix+"b" {
+		t.Errorf("destinations of one connection = %+v", destinations.ApiDestinations)
+	}
+}
+
+// TestEventBridge_UpdateAPIDestination verifies that deliveries follow an
+// updated destination and stop when its connection is deauthorized.
+func TestEventBridge_UpdateAPIDestination(t *testing.T) {
+	client := newEventBridgeClient(t)
+	sqsClient := newSQSClient(t)
+	ctx := t.Context()
+
+	const name = "eb-update-destination"
+
+	oldURL, _ := recordRequests(t, "")
+	newURL, requests := recordRequests(t, "", "x-api-key")
+	dlqURL := createEventBridgeQueue(t, sqsClient, name+"-dlq", nil)
+	arn := createEventBridgeDestination(t, client, name, oldURL, types.ApiDestinationHttpMethodPost)
+	bus := putEventBridgeTargetRule(t, client, name, "eb.update", types.Target{
+		Id: aws.String("target"), Arn: arn,
+		DeadLetterConfig: &types.DeadLetterConfig{Arn: aws.String(ebQueueARNPrefix + name + "-dlq")},
+	})
+
+	updated, err := client.UpdateApiDestination(ctx, &eventbridge.UpdateApiDestinationInput{
+		Name: aws.String(name), InvocationEndpoint: aws.String(newURL), HttpMethod: types.ApiDestinationHttpMethodPut,
+		InvocationRateLimitPerSecond: aws.Int32(5), Description: aws.String("moved"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	read, err := client.DescribeApiDestination(ctx, &eventbridge.DescribeApiDestinationInput{Name: aws.String(name)})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if aws.ToString(updated.ApiDestinationArn) != aws.ToString(arn) || aws.ToString(read.InvocationEndpoint) != newURL ||
+		aws.ToInt32(read.InvocationRateLimitPerSecond) != 5 || aws.ToString(read.Description) != "moved" {
+		t.Errorf("DescribeApiDestination after the update = %+v", read)
+	}
+
+	putEventBridgeOrderEvent(t, client, bus, "eb.update")
+
+	select {
+	case got := <-requests:
+		if got.Method != http.MethodPut || got.Header["x-api-key"] != "secret" {
+			t.Errorf("request = %s with key %q", got.Method, got.Header["x-api-key"])
+		}
+	case <-time.After(ebTargetDeliveryTimeout):
+		t.Fatal("no request arrived at the new endpoint")
+	}
+
+	if _, err := client.DeauthorizeConnection(ctx, &eventbridge.DeauthorizeConnectionInput{Name: aws.String(name)}); err != nil {
+		t.Fatal(err)
+	}
+
+	putEventBridgeOrderEvent(t, client, bus, "eb.update")
+
+	if got := receiveEventBridgeMessage(t, sqsClient, dlqURL); got.Attributes["ERROR_CODE"] != "String:NO_PERMISSIONS" {
+		t.Errorf("dead letter = %v, want NO_PERMISSIONS", got.Attributes)
+	}
+
+	_, err = client.UpdateApiDestination(ctx, &eventbridge.UpdateApiDestinationInput{
+		Name: aws.String(name), HttpMethod: "BOGUS",
+	})
+	assertAPIErrorCode(t, err, "ValidationException")
+
+	_, err = client.UpdateApiDestination(ctx, &eventbridge.UpdateApiDestinationInput{
+		Name: aws.String(name), ConnectionArn: aws.String("arn:aws:events:us-east-1:000000000000:connection/eb-missing"),
+	})
 	assertAPIErrorCode(t, err, "ResourceNotFoundException")
 }
 
