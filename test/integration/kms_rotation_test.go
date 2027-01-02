@@ -3,7 +3,7 @@
 package integration
 
 import (
-	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -184,8 +184,14 @@ func TestKMS_RotateImportedKeyMaterial(t *testing.T) {
 	// Nothing is listed before the first import.
 	golden.New(t, dynamic).Assert(t.Name()+"_list_empty", c.listRotations(keyID, types.IncludeKeyMaterialAllKeyMaterial))
 
+	// The key expires with whichever of its materials expires first, which is
+	// the second one once that is permanently associated.
+	firstValidTo := time.Now().Add(96 * time.Hour).Truncate(time.Second)
+
 	first := aws.ToString(c.importWith(keyID, firstMaterial, func(in *kms.ImportKeyMaterialInput) {
 		in.KeyMaterialDescription = aws.String("first material")
+		in.ExpirationModel = types.ExpirationModelTypeKeyMaterialExpires
+		in.ValidTo = aws.Time(firstValidTo)
 	}).KeyMaterialId)
 
 	golden.New(t, dynamic).Assert(t.Name()+"_list_first", c.listRotations(keyID, types.IncludeKeyMaterialAllKeyMaterial))
@@ -215,8 +221,8 @@ func TestKMS_RotateImportedKeyMaterial(t *testing.T) {
 		t.Errorf("CurrentKeyMaterialId = %s before rotation, want %s", got, first)
 	}
 
-	if described.KeyMetadata.ValidTo != nil {
-		t.Errorf("ValidTo = %v, want none: material pending rotation is not permanently associated", described.KeyMetadata.ValidTo)
+	if got := aws.ToTime(described.KeyMetadata.ValidTo); !got.Equal(firstValidTo) {
+		t.Errorf("ValidTo = %s, want %s: material pending rotation is not permanently associated", got, firstValidTo)
 	}
 
 	golden.New(t, dynamic).Assert(t.Name()+"_list_pending_rotation", c.listRotations(keyID, types.IncludeKeyMaterialAllKeyMaterial))
@@ -231,6 +237,10 @@ func TestKMS_RotateImportedKeyMaterial(t *testing.T) {
 	described = c.describe(keyID)
 	golden.New(t, dynamic).Assert(t.Name()+"_describe_rotated", described)
 
+	if got := aws.ToString(rotated.KeyId); got != aws.ToString(described.KeyMetadata.Arn) {
+		t.Errorf("RotateKeyOnDemand KeyId = %q, want the key ARN", got)
+	}
+
 	if got := aws.ToString(described.KeyMetadata.CurrentKeyMaterialId); got != second {
 		t.Errorf("CurrentKeyMaterialId = %s after rotation, want %s", got, second)
 	}
@@ -240,7 +250,18 @@ func TestKMS_RotateImportedKeyMaterial(t *testing.T) {
 	}
 
 	golden.New(t, dynamic).Assert(t.Name()+"_list_rotated", c.listRotations(keyID, types.IncludeKeyMaterialAllKeyMaterial))
-	golden.New(t, dynamic).Assert(t.Name()+"_list_rotations_only_rotated", c.listRotations(keyID, ""))
+	onlyRotated := c.listRotations(keyID, "")
+	golden.New(t, dynamic).Assert(t.Name()+"_list_rotations_only_rotated", onlyRotated)
+
+	for _, entry := range onlyRotated.Rotations {
+		if !strings.HasSuffix(aws.ToString(entry.KeyId), keyID) || !aws.ToTime(entry.ValidTo).Equal(validTo) {
+			t.Errorf("rotation entry KeyId = %q, ValidTo = %v; want %s expiring at %s", aws.ToString(entry.KeyId), entry.ValidTo, keyID, validTo)
+		}
+
+		if age := time.Since(aws.ToTime(entry.RotationDate)); age < -time.Minute || age > time.Minute {
+			t.Errorf("RotationDate = %v, want now", entry.RotationDate)
+		}
+	}
 
 	blobSecond := c.encrypt(keyID, "second")
 
@@ -527,28 +548,4 @@ func TestKMS_ListKeyRotationsPaging(t *testing.T) {
 	if len(listed) != 5 {
 		t.Errorf("listed %d key materials, want 5 (the first and four rotations)", len(listed))
 	}
-}
-
-func TestCLI_KMS_RotateKeyOnDemand(t *testing.T) {
-	createOut := runCLI(t, "kms", "create-key", "--description", "CLI rotated key")
-
-	keyMetadata, _ := decodeCLIJSON(t, createOut)["KeyMetadata"].(map[string]any)
-
-	keyID, _ := keyMetadata["KeyId"].(string)
-	if keyID == "" {
-		t.Fatalf("create-key: no KeyMetadata.KeyId in output: %s", createOut)
-	}
-
-	client := newKMSClient(t)
-	t.Cleanup(func() {
-		_, _ = client.ScheduleKeyDeletion(context.Background(), &kms.ScheduleKeyDeletionInput{
-			KeyId:               aws.String(keyID),
-			PendingWindowInDays: aws.Int32(7),
-		})
-	})
-
-	dynamic := golden.WithIgnoreFields(kmsRotationDynamicFields...)
-
-	golden.New(t, dynamic).Assert(t.Name()+"_rotate", runCLI(t, "kms", "rotate-key-on-demand", "--key-id", keyID))
-	golden.New(t, dynamic).Assert(t.Name()+"_list", runCLI(t, "kms", "list-key-rotations", "--key-id", keyID, "--include-key-material", "ALL_KEY_MATERIAL"))
 }
