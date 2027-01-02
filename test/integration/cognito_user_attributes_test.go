@@ -5,41 +5,19 @@ package integration
 import (
 	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"strings"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/cognitoidentityprovider"
-	"github.com/aws/aws-sdk-go-v2/service/cognitoidentityprovider/types"
 	"github.com/sivchari/golden"
 )
 
-func userAttributes(namesAndValues ...string) []types.AttributeType {
-	var attributes []types.AttributeType
-	for i := 0; i+1 < len(namesAndValues); i += 2 {
-		attributes = append(attributes, types.AttributeType{
-			Name: aws.String(namesAndValues[i]), Value: aws.String(namesAndValues[i+1]),
-		})
-	}
-
-	return attributes
-}
-
-// idTokenPhoneNumber returns the phone_number claim of the ID token that the
-// user gets on signing in, and the access token that comes with it.
-func idTokenPhoneNumber(t *testing.T, client *cognitoidentityprovider.Client, clientID, username string) (phoneNumber any, accessToken string) {
+// phoneNumberClaim returns the phone_number claim of an ID token.
+func phoneNumberClaim(t *testing.T, idToken *string) any {
 	t.Helper()
 
-	out, err := client.InitiateAuth(t.Context(), &cognitoidentityprovider.InitiateAuthInput{
-		ClientId: aws.String(clientID), AuthFlow: types.AuthFlowTypeUserPasswordAuth,
-		AuthParameters: map[string]string{"USERNAME": username, "PASSWORD": "Passw0rd!"},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	parts := strings.Split(aws.ToString(out.AuthenticationResult.IdToken), ".")
+	parts := strings.Split(aws.ToString(idToken), ".")
 	if len(parts) != 3 {
 		t.Fatalf("ID token has %d parts", len(parts))
 	}
@@ -54,108 +32,124 @@ func idTokenPhoneNumber(t *testing.T, client *cognitoidentityprovider.Client, cl
 		t.Fatal(err)
 	}
 
-	return claims["phone_number"], aws.ToString(out.AuthenticationResult.AccessToken)
+	return claims["phone_number"]
 }
 
 func TestCognito_UserAttributes(t *testing.T) {
 	client := newCognitoClient(t)
-	poolID := createUsernameAttributePool(t, client)
-	clientID := createPagingPoolClient(t, client, poolID, "test-user-attributes-client")
+	ctx := t.Context()
+	poolID := createCognitoPool(t, client, &cognitoidentityprovider.CreateUserPoolInput{})
+	clientID := createCognitoClientID(t, client, poolID)
 	username := aws.String("attributes-user")
-
-	if _, err := client.AdminCreateUser(t.Context(), &cognitoidentityprovider.AdminCreateUserInput{
-		UserPoolId: aws.String(poolID), Username: username,
-		UserAttributes: userAttributes("email", "old@example.com", "email_verified", "true", "name", "Old"),
-	}); err != nil {
-		t.Fatal(err)
+	create := func() {
+		createCognitoUser(t, client, poolID, *username, "email", "old@example.com", "email_verified", "true", "name", "Old")
+		confirmCognitoUser(t, client, poolID, *username)
 	}
 
-	if _, err := client.AdminSetUserPassword(t.Context(), &cognitoidentityprovider.AdminSetUserPasswordInput{
-		UserPoolId: aws.String(poolID), Username: username, Password: aws.String("Passw0rd!"), Permanent: true,
-	}); err != nil {
-		t.Fatal(err)
-	}
+	create()
 
+	// got holds the attributes, but sub, that the user has after each step.
 	got := map[string]map[string]string{}
 	record := func(step string) {
-		got[step] = usersWithAttributes(t, client, poolID, "")[*username]
+		t.Helper()
+
+		out, err := client.AdminGetUser(ctx, &cognitoidentityprovider.AdminGetUserInput{
+			UserPoolId: aws.String(poolID), Username: username,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		got[step] = attributeMap(out.UserAttributes)
+		delete(got[step], "sub")
+	}
+	adminUpdate := func(namesAndValues ...string) error {
+		_, err := client.AdminUpdateUserAttributes(ctx, &cognitoidentityprovider.AdminUpdateUserAttributesInput{
+			UserPoolId: aws.String(poolID), Username: username, UserAttributes: userAttributes(namesAndValues...),
+		})
+
+		return err
+	}
+	signIn := func() (phoneNumber any, accessToken *string) {
+		t.Helper()
+
+		out, err := signInCognitoUser(ctx, client, clientID, *username, cognitoPassword)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return phoneNumberClaim(t, out.AuthenticationResult.IdToken), out.AuthenticationResult.AccessToken
 	}
 
-	if _, err := client.AdminUpdateUserAttributes(t.Context(), &cognitoidentityprovider.AdminUpdateUserAttributesInput{
-		UserPoolId: aws.String(poolID), Username: username,
-		UserAttributes: userAttributes("email", "new@example.com", "phone_number", "+15550004444"),
+	for _, change := range []struct {
+		step    string
+		changes []string
+	}{
+		{step: "1 the same address", changes: []string{"email", "old@example.com", "name", "Renamed"}},
+		{step: "2 a new address", changes: []string{"email", "new@example.com", "phone_number", "+15550004444"}},
+		{step: "3 a new address said to be verified", changes: []string{"email", "sure@example.com", "email_verified", "true"}},
+	} {
+		if err := adminUpdate(change.changes...); err != nil {
+			t.Fatal(err)
+		}
+
+		record(change.step)
+	}
+
+	if _, err := client.AdminDeleteUserAttributes(ctx, &cognitoidentityprovider.AdminDeleteUserAttributesInput{
+		UserPoolId: aws.String(poolID), Username: username, UserAttributeNames: []string{"name", "email"},
 	}); err != nil {
 		t.Fatal(err)
 	}
 
-	record("1 AdminUpdateUserAttributes")
+	record("4 AdminDeleteUserAttributes")
 
-	if _, err := client.AdminDeleteUserAttributes(t.Context(), &cognitoidentityprovider.AdminDeleteUserAttributesInput{
-		UserPoolId: aws.String(poolID), Username: username, UserAttributeNames: []string{"name"},
-	}); err != nil {
-		t.Fatal(err)
-	}
-
-	record("2 AdminDeleteUserAttributes")
-
-	phoneNumber, accessToken := idTokenPhoneNumber(t, client, clientID, *username)
+	phoneNumber, accessToken := signIn()
 	if phoneNumber != "+15550004444" {
 		t.Errorf("phone_number claim = %v, want +15550004444", phoneNumber)
 	}
 
-	if _, err := client.UpdateUserAttributes(t.Context(), &cognitoidentityprovider.UpdateUserAttributesInput{
-		AccessToken:    aws.String(accessToken),
-		UserAttributes: userAttributes("name", "New", "email", "own@example.com", "email_verified", "true"),
+	if _, err := client.UpdateUserAttributes(ctx, &cognitoidentityprovider.UpdateUserAttributesInput{
+		AccessToken:    accessToken,
+		UserAttributes: userAttributes("name", "Own", "email", "own@example.com", "email_verified", "true"),
 	}); err != nil {
 		t.Fatal(err)
 	}
 
-	record("3 UpdateUserAttributes")
+	record("5 UpdateUserAttributes")
 
-	if _, err := client.DeleteUserAttributes(t.Context(), &cognitoidentityprovider.DeleteUserAttributesInput{
-		AccessToken: aws.String(accessToken), UserAttributeNames: []string{"phone_number"},
+	if _, err := client.DeleteUserAttributes(ctx, &cognitoidentityprovider.DeleteUserAttributesInput{
+		AccessToken: accessToken, UserAttributeNames: []string{"phone_number"},
 	}); err != nil {
 		t.Fatal(err)
 	}
 
-	record("4 DeleteUserAttributes")
+	record("6 DeleteUserAttributes")
+	golden.New(t).Assert(t.Name(), got)
 
-	if phoneNumber, _ := idTokenPhoneNumber(t, client, clientID, *username); phoneNumber != nil {
+	if phoneNumber, _ := signIn(); phoneNumber != nil {
 		t.Errorf("phone_number claim without the attribute = %v, want none", phoneNumber)
 	}
 
-	var unauthorized *types.NotAuthorizedException
+	assertAPIErrorCode(t, adminUpdate("sub", "chosen"), "InvalidParameterException")
 
-	_, err := client.UpdateUserAttributes(t.Context(), &cognitoidentityprovider.UpdateUserAttributesInput{
-		AccessToken: aws.String("not-a-token"), UserAttributes: userAttributes("name", "Other"),
-	})
-	if !errors.As(err, &unauthorized) {
-		t.Errorf("UpdateUserAttributes without a token: error = %v, want NotAuthorizedException", err)
+	own := func(token *string) error {
+		_, err := client.UpdateUserAttributes(ctx, &cognitoidentityprovider.UpdateUserAttributesInput{
+			AccessToken: token, UserAttributes: userAttributes("name", "Other"),
+		})
+
+		return err
 	}
 
-	golden.New(t).Assert(t.Name(), got)
-}
+	assertAPIErrorCode(t, own(aws.String("not-a-token")), "NotAuthorizedException")
 
-func TestCognito_UserAttributes_TakenEmail(t *testing.T) {
-	client := newCognitoClient(t)
-	poolID := createUsernameAttributePool(t, client, types.UsernameAttributeTypeEmail)
-	clientID := createPagingPoolClient(t, client, poolID, "test-taken-email-client")
-
-	for _, username := range []string{"first@example.com", "second@example.com"} {
-		if _, err := client.SignUp(t.Context(), &cognitoidentityprovider.SignUpInput{
-			ClientId: aws.String(clientID), Username: aws.String(username), Password: aws.String("Passw0rd!"),
-		}); err != nil {
-			t.Fatal(err)
-		}
+	// A user created again under the name is not the one the token was issued to.
+	if _, err := client.AdminDeleteUser(ctx, &cognitoidentityprovider.AdminDeleteUserInput{
+		UserPoolId: aws.String(poolID), Username: username,
+	}); err != nil {
+		t.Fatal(err)
 	}
 
-	var taken *types.AliasExistsException
-
-	_, err := client.AdminUpdateUserAttributes(t.Context(), &cognitoidentityprovider.AdminUpdateUserAttributesInput{
-		UserPoolId: aws.String(poolID), Username: aws.String("second@example.com"),
-		UserAttributes: userAttributes("email", "first@example.com"),
-	})
-	if !errors.As(err, &taken) {
-		t.Errorf("AdminUpdateUserAttributes with a taken email: error = %v, want AliasExistsException", err)
-	}
+	create()
+	assertAPIErrorCode(t, own(accessToken), "UserNotFoundException")
 }

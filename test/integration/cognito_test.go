@@ -3,13 +3,27 @@
 package integration
 
 import (
+	"context"
+	"slices"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/cognitoidentityprovider"
 	"github.com/aws/aws-sdk-go-v2/service/cognitoidentityprovider/types"
 	"github.com/sivchari/golden"
 )
+
+// cognitoPassword is the password of the users that these tests create.
+const cognitoPassword = "Passw0rd!"
+
+// maxCognitoPages bounds a pagination loop, so that a token which never ends it
+// fails the test instead of hanging it.
+const maxCognitoPages = 200
+
+// cognitoListFunc reads one page of a list.
+type cognitoListFunc func(limit *int32, token *string) ([]string, *string, error)
 
 func newCognitoClient(t *testing.T) *cognitoidentityprovider.Client {
 	t.Helper()
@@ -19,537 +33,659 @@ func newCognitoClient(t *testing.T) *cognitoidentityprovider.Client {
 	})
 }
 
-func TestCognito_CreateAndDescribeUserPool(t *testing.T) {
+// createCognitoPool creates a pool that is deleted with the test and returns its
+// ID.
+func createCognitoPool(t *testing.T, client *cognitoidentityprovider.Client, input *cognitoidentityprovider.CreateUserPoolInput) string {
+	t.Helper()
+
+	if input.PoolName == nil {
+		input.PoolName = aws.String("test-cognito-pool")
+	}
+
+	out, err := client.CreateUserPool(t.Context(), input)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	id := aws.ToString(out.UserPool.Id)
+
+	t.Cleanup(func() {
+		_, _ = client.DeleteUserPool(context.Background(), &cognitoidentityprovider.DeleteUserPoolInput{
+			UserPoolId: aws.String(id),
+		})
+	})
+
+	return id
+}
+
+func createCognitoClientID(t *testing.T, client *cognitoidentityprovider.Client, poolID string) string {
+	t.Helper()
+
+	out, err := client.CreateUserPoolClient(t.Context(), &cognitoidentityprovider.CreateUserPoolClientInput{
+		UserPoolId: aws.String(poolID), ClientName: aws.String("test-client"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return aws.ToString(out.UserPoolClient.ClientId)
+}
+
+// createCognitoUser creates a user with the given attributes, as pairs of a name
+// and a value.
+func createCognitoUser(t *testing.T, client *cognitoidentityprovider.Client, poolID, username string, namesAndValues ...string) {
+	t.Helper()
+
+	if _, err := client.AdminCreateUser(t.Context(), &cognitoidentityprovider.AdminCreateUserInput{
+		UserPoolId: aws.String(poolID), Username: aws.String(username), UserAttributes: userAttributes(namesAndValues...),
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// confirmCognitoUser gives a user the permanent password cognitoPassword.
+func confirmCognitoUser(t *testing.T, client *cognitoidentityprovider.Client, poolID, username string) {
+	t.Helper()
+
+	if _, err := client.AdminSetUserPassword(t.Context(), &cognitoidentityprovider.AdminSetUserPasswordInput{
+		UserPoolId: aws.String(poolID), Username: aws.String(username),
+		Password: aws.String(cognitoPassword), Permanent: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func signUpCognitoUser(ctx context.Context, client *cognitoidentityprovider.Client, clientID, username string, namesAndValues ...string) (*cognitoidentityprovider.SignUpOutput, error) {
+	return client.SignUp(ctx, &cognitoidentityprovider.SignUpInput{
+		ClientId: aws.String(clientID), Username: aws.String(username),
+		Password: aws.String(cognitoPassword), UserAttributes: userAttributes(namesAndValues...),
+	})
+}
+
+func signInCognitoUser(ctx context.Context, client *cognitoidentityprovider.Client, clientID, username, password string) (*cognitoidentityprovider.InitiateAuthOutput, error) {
+	return client.InitiateAuth(ctx, &cognitoidentityprovider.InitiateAuthInput{
+		ClientId: aws.String(clientID), AuthFlow: types.AuthFlowTypeUserPasswordAuth,
+		AuthParameters: map[string]string{"USERNAME": username, "PASSWORD": password},
+	})
+}
+
+func userAttributes(namesAndValues ...string) []types.AttributeType {
+	var attributes []types.AttributeType
+	for i := 0; i+1 < len(namesAndValues); i += 2 {
+		attributes = append(attributes, types.AttributeType{
+			Name: aws.String(namesAndValues[i]), Value: aws.String(namesAndValues[i+1]),
+		})
+	}
+
+	return attributes
+}
+
+func attributeMap(attributes []types.AttributeType) map[string]string {
+	values := map[string]string{}
+	for _, attribute := range attributes {
+		values[aws.ToString(attribute.Name)] = aws.ToString(attribute.Value)
+	}
+
+	return values
+}
+
+func TestCognito_UserPool(t *testing.T) {
 	client := newCognitoClient(t)
 	ctx := t.Context()
+	// The dates have second precision.
+	start := time.Now().Truncate(time.Second)
 
-	// Create user pool.
-	createOutput, err := client.CreateUserPool(ctx, &cognitoidentityprovider.CreateUserPoolInput{
-		PoolName: aws.String("test-user-pool"),
-		Policies: &types.UserPoolPolicyType{
-			PasswordPolicy: &types.PasswordPolicyType{
-				MinimumLength:    aws.Int32(8),
-				RequireUppercase: true,
-				RequireLowercase: true,
-				RequireNumbers:   true,
-				RequireSymbols:   false,
-			},
+	poolGolden := golden.New(t, golden.WithIgnoreFields("Id", "Arn", "CreationDate", "LastModifiedDate", "ResultMetadata"))
+	describe := func(id string) *cognitoidentityprovider.DescribeUserPoolOutput {
+		t.Helper()
+
+		out, err := client.DescribeUserPool(ctx, &cognitoidentityprovider.DescribeUserPoolInput{UserPoolId: aws.String(id)})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		pool := out.UserPool
+		assertRecent(t, start, pool.CreationDate, pool.LastModifiedDate)
+
+		arn := aws.ToString(pool.Arn)
+		if !strings.HasPrefix(id, testRegion()+"_") ||
+			!strings.HasPrefix(arn, "arn:aws:cognito-idp:"+testRegion()+":") || !strings.HasSuffix(arn, ":userpool/"+id) {
+			t.Errorf("pool %s has ARN %s, want both of region %s", id, arn, testRegion())
+		}
+
+		return out
+	}
+
+	poolGolden.Assert(t.Name()+"_defaults", describe(createCognitoPool(t, client, &cognitoidentityprovider.CreateUserPoolInput{})))
+
+	id := createCognitoPool(t, client, &cognitoidentityprovider.CreateUserPoolInput{
+		PoolName: aws.String("test-configured-pool"),
+		Policies: &types.UserPoolPolicyType{PasswordPolicy: &types.PasswordPolicyType{
+			MinimumLength: aws.Int32(10), RequireUppercase: true, RequireNumbers: true, TemporaryPasswordValidityDays: 3,
+		}},
+		LambdaConfig: &types.LambdaConfigType{
+			PreSignUp:          aws.String("arn:aws:lambda:us-east-1:000000000000:function:pre-sign-up"),
+			PostConfirmation:   aws.String("arn:aws:lambda:us-east-1:000000000000:function:post-confirmation"),
+			PreTokenGeneration: aws.String("arn:aws:lambda:us-east-1:000000000000:function:pre-token"),
 		},
+		AutoVerifiedAttributes: []types.VerifiedAttributeType{types.VerifiedAttributeTypeEmail},
+		UsernameAttributes:     []types.UsernameAttributeType{types.UsernameAttributeTypeEmail},
+		MfaConfiguration:       types.UserPoolMfaTypeOptional,
+		EmailConfiguration: &types.EmailConfigurationType{
+			SourceArn:           aws.String("arn:aws:ses:us-east-1:000000000000:identity/from@example.com"),
+			ReplyToEmailAddress: aws.String("reply@example.com"),
+			EmailSendingAccount: types.EmailSendingAccountTypeDeveloper,
+		},
+		AdminCreateUserConfig: &types.AdminCreateUserConfigType{AllowAdminCreateUserOnly: true},
 	})
-	if err != nil {
+	poolGolden.Assert(t.Name()+"_created", describe(id))
+
+	// Every setting changes, since Cognito resets one that an update leaves out.
+	if _, err := client.UpdateUserPool(ctx, &cognitoidentityprovider.UpdateUserPoolInput{
+		UserPoolId: aws.String(id),
+		Policies: &types.UserPoolPolicyType{PasswordPolicy: &types.PasswordPolicyType{
+			MinimumLength: aws.Int32(12), RequireLowercase: true, RequireSymbols: true, TemporaryPasswordValidityDays: 5,
+		}},
+		LambdaConfig: &types.LambdaConfigType{
+			CustomMessage: aws.String("arn:aws:lambda:us-east-1:000000000000:function:custom-message"),
+		},
+		AutoVerifiedAttributes: []types.VerifiedAttributeType{types.VerifiedAttributeTypePhoneNumber},
+		MfaConfiguration:       types.UserPoolMfaTypeOn,
+		EmailConfiguration: &types.EmailConfigurationType{
+			EmailSendingAccount: types.EmailSendingAccountTypeCognitoDefault,
+		},
+		AdminCreateUserConfig: &types.AdminCreateUserConfigType{},
+	}); err != nil {
 		t.Fatal(err)
 	}
 
-	golden.New(t, golden.WithIgnoreFields("Id", "Arn", "CreationDate", "LastModifiedDate", "ResultMetadata")).Assert(t.Name()+"_create", createOutput)
+	poolGolden.Assert(t.Name()+"_updated", describe(id))
 
-	userPoolID := *createOutput.UserPool.Id
+	clientID := createCognitoClientID(t, client, id)
+	createCognitoUser(t, client, id, "deleted@example.com")
 
-	// Describe user pool.
-	describeOutput, err := client.DescribeUserPool(ctx, &cognitoidentityprovider.DescribeUserPoolInput{
-		UserPoolId: aws.String(userPoolID),
-	})
-	if err != nil {
+	if _, err := client.DeleteUserPool(ctx, &cognitoidentityprovider.DeleteUserPoolInput{UserPoolId: aws.String(id)}); err != nil {
 		t.Fatal(err)
 	}
 
-	golden.New(t, golden.WithIgnoreFields("Id", "Arn", "CreationDate", "LastModifiedDate", "ResultMetadata")).Assert(t.Name()+"_describe", describeOutput)
+	_, err := client.DescribeUserPool(ctx, &cognitoidentityprovider.DescribeUserPoolInput{UserPoolId: aws.String(id)})
+	assertAPIErrorCode(t, err, "ResourceNotFoundException")
+
+	_, err = client.DescribeUserPoolClient(ctx, &cognitoidentityprovider.DescribeUserPoolClientInput{
+		UserPoolId: aws.String(id), ClientId: aws.String(clientID),
+	})
+	assertAPIErrorCode(t, err, "ResourceNotFoundException")
+
+	_, err = client.AdminGetUser(ctx, &cognitoidentityprovider.AdminGetUserInput{
+		UserPoolId: aws.String(id), Username: aws.String("deleted@example.com"),
+	})
+	assertAPIErrorCode(t, err, "ResourceNotFoundException")
+
+	_, err = client.UpdateUserPool(ctx, &cognitoidentityprovider.UpdateUserPoolInput{UserPoolId: aws.String(id)})
+	assertAPIErrorCode(t, err, "ResourceNotFoundException")
+
+	_, err = client.DeleteUserPool(ctx, &cognitoidentityprovider.DeleteUserPoolInput{UserPoolId: aws.String(id)})
+	assertAPIErrorCode(t, err, "ResourceNotFoundException")
 }
 
-func TestCognito_ListUserPools(t *testing.T) {
+func TestCognito_UserPoolClient(t *testing.T) {
 	client := newCognitoClient(t)
 	ctx := t.Context()
+	poolID := createCognitoPool(t, client, &cognitoidentityprovider.CreateUserPoolInput{})
+	otherPoolID := createCognitoPool(t, client, &cognitoidentityprovider.CreateUserPoolInput{})
 
-	// Create a user pool first.
-	_, err := client.CreateUserPool(ctx, &cognitoidentityprovider.CreateUserPoolInput{
-		PoolName: aws.String("test-list-user-pool"),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// List user pools.
-	listOutput, err := client.ListUserPools(ctx, &cognitoidentityprovider.ListUserPoolsInput{
-		MaxResults: aws.Int32(10),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	golden.New(t, golden.WithIgnoreFields("Id", "Arn", "CreationDate", "LastModifiedDate", "ResultMetadata")).Assert(t.Name(), listOutput)
-}
-
-func TestCognito_CreateAndDescribeUserPoolClient(t *testing.T) {
-	client := newCognitoClient(t)
-	ctx := t.Context()
-
-	// Create user pool first.
-	poolOutput, err := client.CreateUserPool(ctx, &cognitoidentityprovider.CreateUserPoolInput{
-		PoolName: aws.String("test-client-user-pool"),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	userPoolID := *poolOutput.UserPool.Id
-
-	// Create user pool client.
-	clientOutput, err := client.CreateUserPoolClient(ctx, &cognitoidentityprovider.CreateUserPoolClientInput{
-		UserPoolId: aws.String(userPoolID),
-		ClientName: aws.String("test-client"),
+	created, err := client.CreateUserPoolClient(ctx, &cognitoidentityprovider.CreateUserPoolClientInput{
+		UserPoolId: aws.String(poolID), ClientName: aws.String("test-configured-client"), GenerateSecret: true,
+		RefreshTokenValidity: 7, AccessTokenValidity: aws.Int32(30), IdTokenValidity: aws.Int32(45),
+		TokenValidityUnits: &types.TokenValidityUnitsType{
+			AccessToken: types.TimeUnitsTypeMinutes, IdToken: types.TimeUnitsTypeMinutes, RefreshToken: types.TimeUnitsTypeDays,
+		},
 		ExplicitAuthFlows: []types.ExplicitAuthFlowsType{
-			types.ExplicitAuthFlowsTypeAllowUserPasswordAuth,
-			types.ExplicitAuthFlowsTypeAllowRefreshTokenAuth,
+			types.ExplicitAuthFlowsTypeAllowUserPasswordAuth, types.ExplicitAuthFlowsTypeAllowRefreshTokenAuth,
 		},
+		SupportedIdentityProviders: []string{"COGNITO"},
+		CallbackURLs:               []string{"https://example.com/callback"},
+		LogoutURLs:                 []string{"https://example.com/logout"},
+		AllowedOAuthFlows:          []types.OAuthFlowType{types.OAuthFlowTypeCode},
+		AllowedOAuthScopes:         []string{"openid", "email"},
+
+		AllowedOAuthFlowsUserPoolClient: true,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	golden.New(t, golden.WithIgnoreFields("ClientId", "UserPoolId", "CreationDate", "LastModifiedDate", "ResultMetadata")).Assert(t.Name()+"_create", clientOutput)
+	id := created.UserPoolClient.ClientId
+	describe := func(poolID string, clientID *string) (*cognitoidentityprovider.DescribeUserPoolClientOutput, error) {
+		return client.DescribeUserPoolClient(ctx, &cognitoidentityprovider.DescribeUserPoolClientInput{
+			UserPoolId: aws.String(poolID), ClientId: clientID,
+		})
+	}
 
-	clientID := *clientOutput.UserPoolClient.ClientId
-
-	// Describe user pool client.
-	describeOutput, err := client.DescribeUserPoolClient(ctx, &cognitoidentityprovider.DescribeUserPoolClientInput{
-		UserPoolId: aws.String(userPoolID),
-		ClientId:   aws.String(clientID),
-	})
+	out, err := describe(poolID, id)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	golden.New(t, golden.WithIgnoreFields("ClientId", "UserPoolId", "CreationDate", "LastModifiedDate", "ResultMetadata")).Assert(t.Name()+"_describe", describeOutput)
+	secret := aws.ToString(created.UserPoolClient.ClientSecret)
+	if secret == "" || aws.ToString(out.UserPoolClient.ClientSecret) != secret {
+		t.Errorf("client secret: created %q, described %q", secret, aws.ToString(out.UserPoolClient.ClientSecret))
+	}
+
+	golden.New(t, golden.WithIgnoreFields("ClientId", "UserPoolId", "ClientSecret", "CreationDate", "LastModifiedDate", "ResultMetadata")).
+		Assert(t.Name(), out)
+
+	plain, err := describe(poolID, aws.String(createCognitoClientID(t, client, poolID)))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if plain.UserPoolClient.ClientSecret != nil || plain.UserPoolClient.RefreshTokenValidity != 30 {
+		t.Errorf("client without settings has secret %q and a refresh token of %d days, want none and 30",
+			aws.ToString(plain.UserPoolClient.ClientSecret), plain.UserPoolClient.RefreshTokenValidity)
+	}
+
+	_, err = describe(otherPoolID, id)
+	assertAPIErrorCode(t, err, "ResourceNotFoundException")
+
+	_, err = client.DeleteUserPoolClient(ctx, &cognitoidentityprovider.DeleteUserPoolClientInput{
+		UserPoolId: aws.String(otherPoolID), ClientId: id,
+	})
+	assertAPIErrorCode(t, err, "ResourceNotFoundException")
+
+	if _, err := client.DeleteUserPoolClient(ctx, &cognitoidentityprovider.DeleteUserPoolClientInput{
+		UserPoolId: aws.String(poolID), ClientId: id,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = describe(poolID, id)
+	assertAPIErrorCode(t, err, "ResourceNotFoundException")
+
+	_, err = client.CreateUserPoolClient(ctx, &cognitoidentityprovider.CreateUserPoolClientInput{
+		UserPoolId: aws.String(testRegion() + "_missing"), ClientName: aws.String("test-client"),
+	})
+	assertAPIErrorCode(t, err, "ResourceNotFoundException")
 }
 
-func TestCognito_AdminCreateAndGetUser(t *testing.T) {
+func TestCognito_Users(t *testing.T) {
 	client := newCognitoClient(t)
 	ctx := t.Context()
+	start := time.Now().Truncate(time.Second)
+	poolID := createCognitoPool(t, client, &cognitoidentityprovider.CreateUserPoolInput{})
+	username := aws.String("alice")
+	input := &cognitoidentityprovider.AdminCreateUserInput{
+		UserPoolId: aws.String(poolID), Username: username, TemporaryPassword: aws.String("TempPass123!"),
+		UserAttributes: userAttributes("email", "alice@example.com", "name", "Alice"),
+	}
 
-	// Create user pool.
-	poolOutput, err := client.CreateUserPool(ctx, &cognitoidentityprovider.CreateUserPoolInput{
-		PoolName: aws.String("test-admin-user-pool"),
-	})
+	created, err := client.AdminCreateUser(ctx, input)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	userPoolID := *poolOutput.UserPool.Id
+	get := func() *cognitoidentityprovider.AdminGetUserOutput {
+		t.Helper()
 
-	// Admin create user.
-	createUserOutput, err := client.AdminCreateUser(ctx, &cognitoidentityprovider.AdminCreateUserInput{
-		UserPoolId:        aws.String(userPoolID),
-		Username:          aws.String("testuser"),
-		TemporaryPassword: aws.String("TempPass123!"),
-		UserAttributes: []types.AttributeType{
-			{
-				Name:  aws.String("email"),
-				Value: aws.String("testuser@example.com"),
-			},
-		},
+		out, err := client.AdminGetUser(ctx, &cognitoidentityprovider.AdminGetUserInput{
+			UserPoolId: aws.String(poolID), Username: username,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return out
+	}
+	list := func() types.UserType {
+		t.Helper()
+
+		out, err := client.ListUsers(ctx, &cognitoidentityprovider.ListUsersInput{UserPoolId: aws.String(poolID)})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if len(out.Users) != 1 {
+			t.Fatalf("ListUsers gave %d users, want 1", len(out.Users))
+		}
+
+		return out.Users[0]
+	}
+
+	got := get()
+	assertRecent(t, start, got.UserCreateDate, got.UserLastModifiedDate, list().UserCreateDate)
+
+	attributes := attributeMap(got.UserAttributes)
+	sub := attributes["sub"]
+	delete(attributes, "sub")
+
+	golden.New(t).Assert(t.Name(), map[string]any{
+		"username": aws.ToString(got.Username), "status": got.UserStatus, "enabled": got.Enabled,
+		"attributes": attributes,
 	})
-	if err != nil {
+
+	for reading, attributes := range map[string][]types.AttributeType{
+		"AdminCreateUser": created.User.Attributes, "ListUsers": list().Attributes,
+	} {
+		if other := attributeMap(attributes); sub == "" || other["sub"] != sub || other["email"] != "alice@example.com" {
+			t.Errorf("%s gave attributes %v, want those of AdminGetUser with sub %q", reading, other, sub)
+		}
+	}
+
+	_, err = client.AdminCreateUser(ctx, input)
+	assertAPIErrorCode(t, err, "UsernameExistsException")
+
+	setPassword := func(username, password string, permanent bool) error {
+		_, err := client.AdminSetUserPassword(ctx, &cognitoidentityprovider.AdminSetUserPasswordInput{
+			UserPoolId: aws.String(poolID), Username: aws.String(username),
+			Password: aws.String(password), Permanent: permanent,
+		})
+
+		return err
+	}
+
+	if err := setPassword(*username, "OtherTemp123!", false); err != nil {
 		t.Fatal(err)
 	}
 
-	golden.New(t, golden.WithIgnoreFields("UserCreateDate", "UserLastModifiedDate", "ResultMetadata", "Value")).Assert(t.Name()+"_create", createUserOutput)
+	if status := get().UserStatus; status == types.UserStatusTypeConfirmed {
+		t.Errorf("status after a temporary password = %s", status)
+	}
 
-	// Admin get user.
-	getUserOutput, err := client.AdminGetUser(ctx, &cognitoidentityprovider.AdminGetUserInput{
-		UserPoolId: aws.String(userPoolID),
-		Username:   aws.String("testuser"),
-	})
-	if err != nil {
+	if err := setPassword(*username, cognitoPassword, true); err != nil {
 		t.Fatal(err)
 	}
 
-	golden.New(t, golden.WithIgnoreFields("UserCreateDate", "UserLastModifiedDate", "ResultMetadata", "Value")).Assert(t.Name()+"_get", getUserOutput)
+	if status := list().UserStatus; status != types.UserStatusTypeConfirmed {
+		t.Errorf("status after a permanent password = %s, want CONFIRMED", status)
+	}
+
+	assertAPIErrorCode(t, setPassword(*username, "", true), "InvalidParameterException")
+	assertAPIErrorCode(t, setPassword("nobody", cognitoPassword, true), "UserNotFoundException")
+
+	remove := func() error {
+		_, err := client.AdminDeleteUser(ctx, &cognitoidentityprovider.AdminDeleteUserInput{
+			UserPoolId: aws.String(poolID), Username: username,
+		})
+
+		return err
+	}
+
+	if err := remove(); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = client.AdminGetUser(ctx, &cognitoidentityprovider.AdminGetUserInput{
+		UserPoolId: aws.String(poolID), Username: username,
+	})
+	assertAPIErrorCode(t, err, "UserNotFoundException")
+	assertAPIErrorCode(t, remove(), "UserNotFoundException")
 }
 
-func TestCognito_AdminSetUserPassword(t *testing.T) {
+func TestCognito_SignUp(t *testing.T) {
 	client := newCognitoClient(t)
 	ctx := t.Context()
+	poolID := createCognitoPool(t, client, &cognitoidentityprovider.CreateUserPoolInput{})
+	clientID := createCognitoClientID(t, client, poolID)
 
-	// Create user pool.
-	poolOutput, err := client.CreateUserPool(ctx, &cognitoidentityprovider.CreateUserPoolInput{
-		PoolName: aws.String("test-set-password-pool"),
-	})
+	signedUp, err := signUpCognitoUser(ctx, client, clientID, "bob", "email", "bob@example.com")
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	userPoolID := *poolOutput.UserPool.Id
+	get := func() *cognitoidentityprovider.AdminGetUserOutput {
+		t.Helper()
 
-	// Create user pool client (admin auth flow, as seed.sh uses).
-	clientOutput, err := client.CreateUserPoolClient(ctx, &cognitoidentityprovider.CreateUserPoolClientInput{
-		UserPoolId: aws.String(userPoolID),
-		ClientName: aws.String("set-password-client"),
-		ExplicitAuthFlows: []types.ExplicitAuthFlowsType{
-			types.ExplicitAuthFlowsTypeAllowAdminUserPasswordAuth,
-			types.ExplicitAuthFlowsTypeAllowUserPasswordAuth,
-		},
-	})
-	if err != nil {
+		out, err := client.AdminGetUser(ctx, &cognitoidentityprovider.AdminGetUserInput{
+			UserPoolId: aws.String(poolID), Username: aws.String("bob"),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return out
+	}
+
+	got := get()
+	attributes := attributeMap(got.UserAttributes)
+
+	if signedUp.UserConfirmed || got.UserStatus != types.UserStatusTypeUnconfirmed {
+		t.Errorf("after SignUp, confirmed = %v and status = %s", signedUp.UserConfirmed, got.UserStatus)
+	}
+
+	if sub := aws.ToString(signedUp.UserSub); sub == "" || attributes["sub"] != sub || attributes["email"] != "bob@example.com" {
+		t.Errorf("SignUp gave sub %q, and the user has attributes %v", sub, attributes)
+	}
+
+	if _, err := signInCognitoUser(ctx, client, clientID, "bob", cognitoPassword); err == nil {
+		t.Error("a user signed in before confirming")
+	}
+
+	confirm := func(code string) error {
+		_, err := client.ConfirmSignUp(ctx, &cognitoidentityprovider.ConfirmSignUpInput{
+			ClientId: aws.String(clientID), Username: aws.String("bob"), ConfirmationCode: aws.String(code),
+		})
+
+		return err
+	}
+
+	if err := confirm("000000"); err == nil || get().UserStatus != types.UserStatusTypeUnconfirmed {
+		t.Errorf("ConfirmSignUp with a wrong code: error = %v, status = %s", err, get().UserStatus)
+	}
+
+	if err := confirm("123456"); err != nil {
 		t.Fatal(err)
 	}
 
-	clientID := *clientOutput.UserPoolClient.ClientId
-
-	// Admin create user (starts in FORCE_CHANGE_PASSWORD).
-	_, err = client.AdminCreateUser(ctx, &cognitoidentityprovider.AdminCreateUserInput{
-		UserPoolId:        aws.String(userPoolID),
-		Username:          aws.String("setpwduser"),
-		TemporaryPassword: aws.String("TempPass123!"),
-	})
-	if err != nil {
-		t.Fatal(err)
+	if status := get().UserStatus; status != types.UserStatusTypeConfirmed {
+		t.Errorf("status after ConfirmSignUp = %s, want CONFIRMED", status)
 	}
 
-	// Admin set user password with --permanent (confirms the user).
-	setOutput, err := client.AdminSetUserPassword(ctx, &cognitoidentityprovider.AdminSetUserPasswordInput{
-		UserPoolId: aws.String(userPoolID),
-		Username:   aws.String("setpwduser"),
-		Password:   aws.String("PermPass456!"),
-		Permanent:  true,
-	})
-	if err != nil {
-		t.Fatal(err)
+	_, err = signInCognitoUser(ctx, client, clientID, "bob", "Wrong-passw0rd")
+	assertAPIErrorCode(t, err, "NotAuthorizedException")
+
+	_, err = signInCognitoUser(ctx, client, clientID, "nobody", cognitoPassword)
+	assertAPIErrorCode(t, err, "UserNotFoundException")
+
+	if _, err := signInCognitoUser(ctx, client, "unknown", "bob", cognitoPassword); err == nil {
+		t.Error("a user signed in to an unknown client")
 	}
 
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_set", setOutput)
+	_, err = signUpCognitoUser(ctx, client, clientID, "bob")
+	assertAPIErrorCode(t, err, "UsernameExistsException")
 
-	// Admin get user must report CONFIRMED (UserStatus is asserted, not ignored).
-	getOutput, err := client.AdminGetUser(ctx, &cognitoidentityprovider.AdminGetUserInput{
-		UserPoolId: aws.String(userPoolID),
-		Username:   aws.String("setpwduser"),
-	})
-	if err != nil {
-		t.Fatal(err)
+	if _, err := signUpCognitoUser(ctx, client, "unknown", "carol"); err == nil {
+		t.Error("SignUp took an unknown client")
 	}
 
-	golden.New(t, golden.WithIgnoreFields("UserCreateDate", "UserLastModifiedDate", "ResultMetadata", "Value")).Assert(t.Name()+"_get", getOutput)
-
-	// The set password must authenticate via AdminInitiateAuth (signed JWTs).
-	authOutput, err := client.AdminInitiateAuth(ctx, &cognitoidentityprovider.AdminInitiateAuthInput{
-		UserPoolId: aws.String(userPoolID),
-		ClientId:   aws.String(clientID),
-		AuthFlow:   types.AuthFlowTypeAdminUserPasswordAuth,
-		AuthParameters: map[string]string{
-			"USERNAME": "setpwduser",
-			"PASSWORD": "PermPass456!",
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
+	if _, err := signUpCognitoUser(ctx, client, clientID, "carol", "sub", attributes["sub"]); err == nil {
+		t.Error("SignUp took the sub of another user")
 	}
-
-	golden.New(t, golden.WithIgnoreFields("AccessToken", "IdToken", "RefreshToken", "NewDeviceMetadata", "ResultMetadata")).Assert(t.Name()+"_auth", authOutput)
-}
-
-func TestCognito_ListUsers(t *testing.T) {
-	client := newCognitoClient(t)
-	ctx := t.Context()
-
-	// Create user pool.
-	poolOutput, err := client.CreateUserPool(ctx, &cognitoidentityprovider.CreateUserPoolInput{
-		PoolName: aws.String("test-list-users-pool"),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	userPoolID := *poolOutput.UserPool.Id
-
-	// Create a user.
-	_, err = client.AdminCreateUser(ctx, &cognitoidentityprovider.AdminCreateUserInput{
-		UserPoolId:        aws.String(userPoolID),
-		Username:          aws.String("listuser1"),
-		TemporaryPassword: aws.String("TempPass123!"),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// List users.
-	listOutput, err := client.ListUsers(ctx, &cognitoidentityprovider.ListUsersInput{
-		UserPoolId: aws.String(userPoolID),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	golden.New(t, golden.WithIgnoreFields("UserCreateDate", "UserLastModifiedDate", "ResultMetadata", "Value")).Assert(t.Name(), listOutput)
-}
-
-func TestCognito_SignUpAndConfirm(t *testing.T) {
-	client := newCognitoClient(t)
-	ctx := t.Context()
-
-	// Create user pool.
-	poolOutput, err := client.CreateUserPool(ctx, &cognitoidentityprovider.CreateUserPoolInput{
-		PoolName: aws.String("test-signup-pool"),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	userPoolID := *poolOutput.UserPool.Id
-
-	// Create user pool client.
-	clientOutput, err := client.CreateUserPoolClient(ctx, &cognitoidentityprovider.CreateUserPoolClientInput{
-		UserPoolId: aws.String(userPoolID),
-		ClientName: aws.String("signup-client"),
-		ExplicitAuthFlows: []types.ExplicitAuthFlowsType{
-			types.ExplicitAuthFlowsTypeAllowUserPasswordAuth,
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	clientID := *clientOutput.UserPoolClient.ClientId
-
-	// Sign up.
-	signUpOutput, err := client.SignUp(ctx, &cognitoidentityprovider.SignUpInput{
-		ClientId: aws.String(clientID),
-		Username: aws.String("signupuser"),
-		Password: aws.String("Password123!"),
-		UserAttributes: []types.AttributeType{
-			{
-				Name:  aws.String("email"),
-				Value: aws.String("signupuser@example.com"),
-			},
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	golden.New(t, golden.WithIgnoreFields("UserSub", "ResultMetadata")).Assert(t.Name()+"_signup", signUpOutput)
-
-	// Confirm sign up.
-	_, err = client.ConfirmSignUp(ctx, &cognitoidentityprovider.ConfirmSignUpInput{
-		ClientId:         aws.String(clientID),
-		Username:         aws.String("signupuser"),
-		ConfirmationCode: aws.String("123456"),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-}
-
-func TestCognito_InitiateAuth(t *testing.T) {
-	client := newCognitoClient(t)
-	ctx := t.Context()
-
-	// Create user pool.
-	poolOutput, err := client.CreateUserPool(ctx, &cognitoidentityprovider.CreateUserPoolInput{
-		PoolName: aws.String("test-auth-pool"),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	userPoolID := *poolOutput.UserPool.Id
-
-	// Create user pool client.
-	clientOutput, err := client.CreateUserPoolClient(ctx, &cognitoidentityprovider.CreateUserPoolClientInput{
-		UserPoolId: aws.String(userPoolID),
-		ClientName: aws.String("auth-client"),
-		ExplicitAuthFlows: []types.ExplicitAuthFlowsType{
-			types.ExplicitAuthFlowsTypeAllowUserPasswordAuth,
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	clientID := *clientOutput.UserPoolClient.ClientId
-
-	// Sign up and confirm user.
-	_, err = client.SignUp(ctx, &cognitoidentityprovider.SignUpInput{
-		ClientId: aws.String(clientID),
-		Username: aws.String("authuser"),
-		Password: aws.String("Password123!"),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	_, err = client.ConfirmSignUp(ctx, &cognitoidentityprovider.ConfirmSignUpInput{
-		ClientId:         aws.String(clientID),
-		Username:         aws.String("authuser"),
-		ConfirmationCode: aws.String("123456"),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Initiate auth.
-	authOutput, err := client.InitiateAuth(ctx, &cognitoidentityprovider.InitiateAuthInput{
-		AuthFlow: types.AuthFlowTypeUserPasswordAuth,
-		ClientId: aws.String(clientID),
-		AuthParameters: map[string]string{
-			"USERNAME": "authuser",
-			"PASSWORD": "Password123!",
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	golden.New(t, golden.WithIgnoreFields("AccessToken", "IdToken", "RefreshToken", "NewDeviceMetadata", "ResultMetadata")).Assert(t.Name(), authOutput)
 }
 
 func TestCognito_MfaConfig(t *testing.T) {
 	client := newCognitoClient(t)
 	ctx := t.Context()
+	poolID := createCognitoPool(t, client, &cognitoidentityprovider.CreateUserPoolInput{})
 
-	// Create user pool.
-	createOutput, err := client.CreateUserPool(ctx, &cognitoidentityprovider.CreateUserPoolInput{
-		PoolName: aws.String("test-mfa-config-pool"),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	configGolden := golden.New(t, golden.WithIgnoreFields("ResultMetadata"))
+	get := func() *cognitoidentityprovider.GetUserPoolMfaConfigOutput {
+		t.Helper()
 
-	userPoolID := *createOutput.UserPool.Id
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteUserPool(ctx, &cognitoidentityprovider.DeleteUserPoolInput{
-			UserPoolId: aws.String(userPoolID),
+		out, err := client.GetUserPoolMfaConfig(ctx, &cognitoidentityprovider.GetUserPoolMfaConfigInput{
+			UserPoolId: aws.String(poolID),
 		})
-	})
+		if err != nil {
+			t.Fatal(err)
+		}
 
-	// Get default MFA config (should be OFF).
-	getOutput, err := client.GetUserPoolMfaConfig(ctx, &cognitoidentityprovider.GetUserPoolMfaConfigInput{
-		UserPoolId: aws.String(userPoolID),
-	})
-	if err != nil {
-		t.Fatal(err)
+		return out
 	}
 
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_get_default", getOutput)
+	configGolden.Assert(t.Name()+"_default", get())
 
-	// Set MFA config to OPTIONAL with software token.
-	setOutput, err := client.SetUserPoolMfaConfig(ctx, &cognitoidentityprovider.SetUserPoolMfaConfigInput{
-		UserPoolId:       aws.String(userPoolID),
-		MfaConfiguration: types.UserPoolMfaTypeOptional,
-		SoftwareTokenMfaConfiguration: &types.SoftwareTokenMfaConfigType{
-			Enabled: true,
+	set := &cognitoidentityprovider.SetUserPoolMfaConfigInput{
+		UserPoolId: aws.String(poolID), MfaConfiguration: types.UserPoolMfaTypeOptional,
+		SoftwareTokenMfaConfiguration: &types.SoftwareTokenMfaConfigType{Enabled: true},
+		SmsMfaConfiguration: &types.SmsMfaConfigType{
+			SmsAuthenticationMessage: aws.String("Your code is {####}"),
+			SmsConfiguration: &types.SmsConfigurationType{
+				SnsCallerArn: aws.String("arn:aws:iam::000000000000:role/sms"), ExternalId: aws.String("external"),
+			},
 		},
-	})
+	}
+
+	out, err := client.SetUserPoolMfaConfig(ctx, set)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_set", setOutput)
+	configGolden.Assert(t.Name()+"_set", out)
+	configGolden.Assert(t.Name()+"_after_set", get())
 
-	// Get MFA config after setting it (should reflect the change).
-	getOutput2, err := client.GetUserPoolMfaConfig(ctx, &cognitoidentityprovider.GetUserPoolMfaConfigInput{
-		UserPoolId: aws.String(userPoolID),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_get_after_set", getOutput2)
+	set.UserPoolId = aws.String(testRegion() + "_missing")
+	_, err = client.SetUserPoolMfaConfig(ctx, set)
+	assertAPIErrorCode(t, err, "ResourceNotFoundException")
 }
 
-func TestCognito_UserPoolNotFound(t *testing.T) {
+// How a list pages is the same for all three and tested in the service; this
+// checks that each of them is wired to it.
+func TestCognito_Pagination(t *testing.T) {
 	client := newCognitoClient(t)
 	ctx := t.Context()
+	poolID := createCognitoPool(t, client, &cognitoidentityprovider.CreateUserPoolInput{})
+	otherPoolID := createCognitoPool(t, client, &cognitoidentityprovider.CreateUserPoolInput{})
+	// A client of another pool, which the list of this one leaves out.
+	createCognitoClientID(t, client, otherPoolID)
 
-	// Try to describe a non-existent user pool.
-	_, err := client.DescribeUserPool(ctx, &cognitoidentityprovider.DescribeUserPoolInput{
-		UserPoolId: aws.String("us-east-1_nonexistent"),
-	})
-	if err == nil {
-		t.Fatal("expected error for non-existent user pool")
+	usernames := []string{"c", "a", "d"}
+	pools := make([]string, 0, len(usernames))
+	clients := make([]string, 0, len(usernames))
+
+	for _, username := range usernames {
+		createCognitoUser(t, client, poolID, username)
+		createCognitoUser(t, client, otherPoolID, username)
+		clients = append(clients, createCognitoClientID(t, client, poolID))
+		pools = append(pools, createCognitoPool(t, client, &cognitoidentityprovider.CreateUserPoolInput{}))
+	}
+
+	listPools := func(limit *int32, token *string) ([]string, *string, error) {
+		out, err := client.ListUserPools(ctx, &cognitoidentityprovider.ListUserPoolsInput{MaxResults: limit, NextToken: token})
+		if err != nil {
+			return nil, nil, err
+		}
+
+		page := []string{}
+		for _, pool := range out.UserPools {
+			page = append(page, aws.ToString(pool.Id))
+		}
+
+		return page, out.NextToken, nil
+	}
+	listClients := func(poolID string) cognitoListFunc {
+		return func(limit *int32, token *string) ([]string, *string, error) {
+			out, err := client.ListUserPoolClients(ctx, &cognitoidentityprovider.ListUserPoolClientsInput{
+				UserPoolId: aws.String(poolID), MaxResults: limit, NextToken: token,
+			})
+			if err != nil {
+				return nil, nil, err
+			}
+
+			page := []string{}
+			for _, userPoolClient := range out.UserPoolClients {
+				page = append(page, aws.ToString(userPoolClient.ClientId))
+			}
+
+			return page, out.NextToken, nil
+		}
+	}
+	listUsers := func(poolID string) cognitoListFunc {
+		return func(limit *int32, token *string) ([]string, *string, error) {
+			out, err := client.ListUsers(ctx, &cognitoidentityprovider.ListUsersInput{
+				UserPoolId: aws.String(poolID), Limit: limit, PaginationToken: token,
+			})
+			if err != nil {
+				return nil, nil, err
+			}
+
+			page := []string{}
+			for _, user := range out.Users {
+				page = append(page, aws.ToString(user.Username))
+			}
+
+			return page, out.PaginationToken, nil
+		}
+	}
+
+	// Other tests leave pools behind.
+	listed := readCognitoList(t, listPools)
+	for _, id := range pools {
+		if !slices.Contains(listed, id) {
+			t.Errorf("ListUserPools left out %s", id)
+		}
+	}
+
+	slices.Sort(clients)
+
+	if got := readCognitoList(t, listClients(poolID)); !slices.Equal(got, clients) {
+		t.Errorf("ListUserPoolClients gave %v, want %v", got, clients)
+	}
+
+	if got, want := readCognitoList(t, listUsers(poolID)), []string{"a", "c", "d"}; !slices.Equal(got, want) {
+		t.Errorf("ListUsers gave %v, want %v", got, want)
+	}
+
+	// ListUsers documents 0 as a valid Limit.
+	if all, _, err := listUsers(poolID)(aws.Int32(0), nil); err != nil || len(all) != len(usernames) {
+		t.Errorf("ListUsers with Limit 0 gave %v, %v", all, err)
+	}
+
+	for _, list := range []cognitoListFunc{listPools, listClients(poolID), listUsers(poolID)} {
+		_, _, err := list(aws.Int32(61), nil)
+		assertAPIErrorCode(t, err, "InvalidParameterException")
+
+		_, _, err = list(aws.Int32(1), aws.String("not-a-token"))
+		assertAPIErrorCode(t, err, "InvalidParameterException")
+	}
+
+	for _, list := range []func(string) cognitoListFunc{listClients, listUsers} {
+		_, token, err := list(poolID)(aws.Int32(1), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		_, _, err = list(otherPoolID)(aws.Int32(1), token)
+		assertAPIErrorCode(t, err, "InvalidParameterException")
 	}
 }
 
-func TestCognito_DeleteUserPool(t *testing.T) {
-	client := newCognitoClient(t)
-	ctx := t.Context()
+// readCognitoList reads a list one item at a time and returns its items in the
+// order read.
+func readCognitoList(t *testing.T, list cognitoListFunc) []string {
+	t.Helper()
 
-	// Create user pool.
-	createOutput, err := client.CreateUserPool(ctx, &cognitoidentityprovider.CreateUserPoolInput{
-		PoolName: aws.String("test-delete-pool"),
-	})
-	if err != nil {
-		t.Fatal(err)
+	var (
+		items []string
+		token *string
+	)
+
+	for range maxCognitoPages {
+		page, next, err := list(aws.Int32(1), token)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if len(page) > 1 {
+			t.Fatalf("a page of one has %v", page)
+		}
+
+		items = append(items, page...)
+
+		if token = next; token == nil {
+			return items
+		}
 	}
 
-	userPoolID := *createOutput.UserPool.Id
+	t.Fatalf("the list does not end: %v", items)
 
-	// Delete user pool.
-	_, err = client.DeleteUserPool(ctx, &cognitoidentityprovider.DeleteUserPoolInput{
-		UserPoolId: aws.String(userPoolID),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Verify deletion.
-	_, err = client.DescribeUserPool(ctx, &cognitoidentityprovider.DescribeUserPoolInput{
-		UserPoolId: aws.String(userPoolID),
-	})
-	if err == nil {
-		t.Fatal("expected error for deleted user pool")
-	}
-}
-
-// TestCognito_UpdateUserPool verifies that admin_create_user_config set at
-// create time round-trips, and that UpdateUserPool applies a subsequent change
-// visible on DescribeUserPool. This is the flow that previously made
-// terraform-provider-aws call UpdateUserPool and fail with InvalidAction
-// (docs/idp-parity 14). It is declared last so the pool it creates does not
-// perturb TestCognito_ListUserPools, whose golden enumerates all pools created
-// by earlier cognito tests.
-func TestCognito_UpdateUserPool(t *testing.T) {
-	client := newCognitoClient(t)
-	ctx := t.Context()
-
-	createOutput, err := client.CreateUserPool(ctx, &cognitoidentityprovider.CreateUserPoolInput{
-		PoolName: aws.String("update-user-pool"),
-		AdminCreateUserConfig: &types.AdminCreateUserConfigType{
-			AllowAdminCreateUserOnly: true,
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	userPoolID := *createOutput.UserPool.Id
-
-	// admin_create_user_config set at create time must round-trip, otherwise
-	// the provider sees drift and plans an update.
-	if createOutput.UserPool.AdminCreateUserConfig == nil ||
-		!createOutput.UserPool.AdminCreateUserConfig.AllowAdminCreateUserOnly {
-		t.Fatalf("create AllowAdminCreateUserOnly: got %+v, want true", createOutput.UserPool.AdminCreateUserConfig)
-	}
-
-	// Update flips the flag and sets an auto-verified attribute.
-	if _, err := client.UpdateUserPool(ctx, &cognitoidentityprovider.UpdateUserPoolInput{
-		UserPoolId:             aws.String(userPoolID),
-		AutoVerifiedAttributes: []types.VerifiedAttributeType{types.VerifiedAttributeTypeEmail},
-		AdminCreateUserConfig: &types.AdminCreateUserConfigType{
-			AllowAdminCreateUserOnly: false,
-		},
-	}); err != nil {
-		t.Fatal(err)
-	}
-
-	describeOutput, err := client.DescribeUserPool(ctx, &cognitoidentityprovider.DescribeUserPoolInput{
-		UserPoolId: aws.String(userPoolID),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if describeOutput.UserPool.AdminCreateUserConfig.AllowAdminCreateUserOnly {
-		t.Errorf("after update AllowAdminCreateUserOnly: got true, want false")
-	}
-
-	golden.New(t, golden.WithIgnoreFields("Id", "Arn", "CreationDate", "LastModifiedDate", "ResultMetadata")).Assert(t.Name()+"_describe", describeOutput)
+	return nil
 }

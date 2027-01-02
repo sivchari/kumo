@@ -9,26 +9,32 @@
       ]
     },
     "AdminCreateUserConfig": {
-      "AllowAdminCreateUserOnly": false,
+      "AllowAdminCreateUserOnly": true,
       "InviteMessageTemplate": null,
       "UnusedAccountValidityDays": 0
     },
     "AliasAttributes": [],
-    "Arn": "arn:aws:cognito-idp:us-east-1:000000000000:userpool/us-east-1_55d96b7c3",
+    "Arn": "arn:aws:cognito-idp:us-east-1:000000000000:userpool/us-east-1_435efd192",
     "AutoVerifiedAttributes": [
       "email"
     ],
-    "CreationDate": "2026-06-12T07:05:37Z",
+    "CreationDate": "2027-01-02T06:51:25Z",
     "CustomDomain": null,
     "DeletionProtection": "INACTIVE",
     "DeviceConfiguration": null,
     "Domain": null,
-    "EmailConfiguration": null,
+    "EmailConfiguration": {
+      "ConfigurationSet": null,
+      "EmailSendingAccount": "DEVELOPER",
+      "From": null,
+      "ReplyToEmailAddress": "reply@example.com",
+      "SourceArn": "arn:aws:ses:us-east-1:000000000000:identity/from@example.com"
+    },
     "EmailConfigurationFailure": null,
     "EmailVerificationMessage": null,
     "EmailVerificationSubject": null,
     "EstimatedNumberOfUsers": 0,
-    "Id": "us-east-1_55d96b7c3",
+    "Id": "us-east-1_435efd192",
     "LambdaConfig": {
       "CreateAuthChallenge": null,
       "CustomEmailSender": null,
@@ -38,26 +44,26 @@
       "InboundFederation": null,
       "KMSKeyID": null,
       "PostAuthentication": null,
-      "PostConfirmation": null,
+      "PostConfirmation": "arn:aws:lambda:us-east-1:000000000000:function:post-confirmation",
       "PreAuthentication": null,
-      "PreSignUp": null,
-      "PreTokenGeneration": null,
+      "PreSignUp": "arn:aws:lambda:us-east-1:000000000000:function:pre-sign-up",
+      "PreTokenGeneration": "arn:aws:lambda:us-east-1:000000000000:function:pre-token",
       "PreTokenGenerationConfig": null,
       "UserMigration": null,
       "VerifyAuthChallengeResponse": null
     },
-    "LastModifiedDate": "2026-06-12T07:05:37Z",
-    "MfaConfiguration": "OFF",
-    "Name": "update-user-pool",
+    "LastModifiedDate": "2027-01-02T06:51:25Z",
+    "MfaConfiguration": "OPTIONAL",
+    "Name": "test-configured-pool",
     "Policies": {
       "PasswordPolicy": {
-        "MinimumLength": 8,
+        "MinimumLength": 10,
         "PasswordHistorySize": null,
-        "RequireLowercase": true,
+        "RequireLowercase": false,
         "RequireNumbers": true,
-        "RequireSymbols": true,
+        "RequireSymbols": false,
         "RequireUppercase": true,
-        "TemporaryPasswordValidityDays": 7
+        "TemporaryPasswordValidityDays": 3
       },
       "SignInPolicy": null
     },
@@ -108,7 +114,9 @@
     "UserPoolAddOns": null,
     "UserPoolTags": {},
     "UserPoolTier": "ESSENTIALS",
-    "UsernameAttributes": [],
+    "UsernameAttributes": [
+      "email"
+    ],
     "UsernameConfiguration": null,
     "VerificationMessageTemplate": {
       "DefaultEmailOption": "CONFIRM_WITH_CODE",
