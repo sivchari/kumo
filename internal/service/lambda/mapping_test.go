@@ -2,6 +2,7 @@ package lambda
 
 import (
 	"errors"
+	"strings"
 	"testing"
 )
 
@@ -49,9 +50,12 @@ func TestCreateEventSourceMapping_Conflict(t *testing.T) {
 
 			s := newTestStorageWithFunctions(t, testFunctionName, "other")
 			create := func(function, source string) error {
-				_, err := s.CreateEventSourceMapping(t.Context(), &CreateEventSourceMappingRequest{
-					FunctionName: function, EventSourceArn: source,
-				})
+				req := &CreateEventSourceMappingRequest{FunctionName: function, EventSourceArn: source}
+				if strings.Contains(source, ":kinesis:") {
+					req.StartingPosition = startingLatest
+				}
+
+				_, err := s.CreateEventSourceMapping(t.Context(), req)
 
 				return err
 			}

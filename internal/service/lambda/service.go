@@ -38,18 +38,27 @@ type Service struct {
 	draw func() float64
 	// images holds the container images of kumo's registry, if wired to it.
 	images ImageResolver
+	// streams polls the Kinesis streams of the event source mappings.
+	streams *streamPoller
 }
 
 // New creates a new Lambda service. An empty baseURL resolves to
 // service.BaseURL at use time.
 func New(storage Storage, baseURL string) *Service {
-	return &Service{
+	s := &Service{
 		storage: storage,
 		baseURL: baseURL,
 		broker:  newRuntimeBroker(),
 		async:   newAsyncDispatcher(),
 		draw:    rand.Float64,
 	}
+	s.streams = &streamPoller{functionRole: s.functionRole, invoke: s.invokeAndWait}
+
+	if store, ok := storage.(streamStore); ok {
+		s.streams.store = store
+	}
+
+	return s
 }
 
 // Name returns the service name.
@@ -145,13 +154,17 @@ func (s *Service) registerAPIRoutes(r service.Router) {
 	s.registerFunctionURLRoutes(r)
 }
 
-// Start does nothing: the Runtime API only answers requests.
-func (s *Service) Start() {}
+// Start begins polling the event sources of the mappings.
+func (s *Service) Start() {
+	s.streams.start()
+}
 
-// Stop ends the waits on Runtime API handlers, which cannot reach kumo once it
-// stops listening. The long poll of an idle handler would otherwise keep the
-// server from shutting down, and so from closing its services.
+// Stop ends the polling of event sources and the waits on Runtime API handlers,
+// which cannot reach kumo once it stops listening. The long poll of an idle
+// handler would otherwise keep the server from shutting down, and so from
+// closing its services.
 func (s *Service) Stop() {
+	s.streams.stop()
 	s.broker.stop()
 }
 

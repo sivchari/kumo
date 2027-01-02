@@ -725,3 +725,63 @@ type listTagsResponse struct {
 type tagResourceRequest struct {
 	Tags map[string]string `json:"Tags"`
 }
+
+// kinesisEvent is what a function is given for the records of a Kinesis stream.
+// https://docs.aws.amazon.com/lambda/latest/dg/with-kinesis.html
+type kinesisEvent struct {
+	Records []kinesisEventRecord `json:"Records"`
+}
+
+type kinesisEventRecord struct {
+	Kinesis           kinesisEventData `json:"kinesis"`
+	EventSource       string           `json:"eventSource"`
+	EventVersion      string           `json:"eventVersion"`
+	EventID           string           `json:"eventID"`
+	EventName         string           `json:"eventName"`
+	InvokeIdentityArn string           `json:"invokeIdentityArn"`
+	AWSRegion         string           `json:"awsRegion"`
+	EventSourceARN    string           `json:"eventSourceARN"`
+}
+
+type kinesisEventData struct {
+	KinesisSchemaVersion        string  `json:"kinesisSchemaVersion"`
+	PartitionKey                string  `json:"partitionKey"`
+	SequenceNumber              string  `json:"sequenceNumber"`
+	Data                        []byte  `json:"data"`
+	ApproximateArrivalTimestamp float64 `json:"approximateArrivalTimestamp"`
+}
+
+// failureRecord describes records that a mapping gave up on.
+// https://docs.aws.amazon.com/lambda/latest/dg/kinesis-on-failure-destination.html
+type failureRecord struct {
+	RequestContext  failureRequest   `json:"requestContext"`
+	ResponseContext *failureResponse `json:"responseContext,omitempty"`
+	Version         string           `json:"version"`
+	Timestamp       string           `json:"timestamp"`
+	BatchInfo       failureBatch     `json:"KinesisBatchInfo"`
+	// Payload is the event itself, which only an S3 destination is sent.
+	Payload string `json:"payload,omitempty"`
+}
+
+type failureRequest struct {
+	RequestID              string `json:"requestId"`
+	FunctionArn            string `json:"functionArn"`
+	Condition              string `json:"condition"`
+	ApproximateInvokeCount int    `json:"approximateInvokeCount"`
+}
+
+type failureResponse struct {
+	StatusCode      int    `json:"statusCode"`
+	ExecutedVersion string `json:"executedVersion"`
+	FunctionError   string `json:"functionError,omitempty"`
+}
+
+type failureBatch struct {
+	ShardID                         string `json:"shardId"`
+	StartSequenceNumber             string `json:"startSequenceNumber"`
+	EndSequenceNumber               string `json:"endSequenceNumber"`
+	ApproximateArrivalOfFirstRecord string `json:"approximateArrivalOfFirstRecord"`
+	ApproximateArrivalOfLastRecord  string `json:"approximateArrivalOfLastRecord"`
+	BatchSize                       int    `json:"batchSize"`
+	StreamArn                       string `json:"streamArn"`
+}

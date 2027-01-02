@@ -62,6 +62,10 @@ func newEventSourceMapping(functionARN string, req *CreateEventSourceMappingRequ
 		return nil, err
 	}
 
+	if err := m.checkStartingPosition(); err != nil {
+		return nil, err
+	}
+
 	m.applyStreamDefaults()
 
 	return m, nil
