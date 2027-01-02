@@ -1,13 +1,9 @@
 {
-  "delegate_domain": {
-    "Status": 400,
-    "Code": "InvalidRequestException"
-  },
   "delegate_targets": {
     "Status": 400,
     "Code": "InvalidRequestException"
   },
-  "delegate_without_record": {
+  "delegate_without_either": {
     "Status": 400,
     "Code": "InvalidParameterException"
   },
@@ -30,6 +26,10 @@
   "inbound_endpoint": {
     "Status": 400,
     "Code": "InvalidRequestException"
+  },
+  "long_delegate_domain": {
+    "Status": 400,
+    "Code": "InvalidParameterException"
   },
   "long_delegation_record": {
     "Status": 400,

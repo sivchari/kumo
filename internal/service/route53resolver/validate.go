@@ -196,9 +196,10 @@ func checkRuleType(ruleType string, targets []TargetAddress) error {
 	return nil
 }
 
-// checkRuleDomain checks that a new rule names its domain the way its type does.
-// The API reference marks both parameters optional; the Developer Guide has the
-// delegation record for DELEGATE rules and the domain name for the others.
+// checkRuleDomain checks that a new rule names its domain. The API reference
+// marks DomainName and DelegationRecord optional, and the Developer Guide has
+// the delegation record for DELEGATE rules only. Such a rule is accepted with
+// either, as neither page says which it must have.
 func checkRuleDomain(req *CreateResolverRuleRequest) error {
 	if req.RuleType != ruleTypeDelegate {
 		if req.DelegationRecord != "" {
@@ -208,11 +209,15 @@ func checkRuleDomain(req *CreateResolverRuleRequest) error {
 		return checkLength("DomainName", req.DomainName, 1, maxDomainName)
 	}
 
-	if req.DomainName != "" {
-		return &ResolverError{Code: errInvalidRequest, Message: "Rules of type DELEGATE take a DelegationRecord, not a DomainName"}
+	if req.DomainName == "" && req.DelegationRecord == "" {
+		return invalidParameter("DelegationRecord or DomainName is required")
 	}
 
-	return checkLength("DelegationRecord", req.DelegationRecord, 1, maxDomainName)
+	if err := checkLength("DomainName", req.DomainName, 0, maxDomainName); err != nil {
+		return err
+	}
+
+	return checkLength("DelegationRecord", req.DelegationRecord, 0, maxDomainName)
 }
 
 // checkRuleUpdate checks the values of an UpdateResolverRule request.
