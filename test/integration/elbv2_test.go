@@ -411,7 +411,7 @@ type elbv2ListenerFixture struct {
 	app, net           *string
 	weighted, plain    *string
 	datagram           *string
-	blue, green        *string
+	blue, green, dns   *string
 	actionsOfListeners *string
 	labels             map[string]string
 }
@@ -422,6 +422,10 @@ func newELBv2ListenerFixture(t *testing.T, client *elasticloadbalancingv2.Client
 	fixture := elbv2ListenerFixture{
 		blue:  createELBv2TargetGroup(t, client, elbv2HTTPGroup("elb-ln-blue")),
 		green: createELBv2TargetGroup(t, client, elbv2HTTPGroup("elb-ln-green")),
+		dns: createELBv2TargetGroup(t, client, &elasticloadbalancingv2.CreateTargetGroupInput{
+			Name: aws.String("elb-ln-dns"), Protocol: types.ProtocolEnumTcpUdp, Port: aws.Int32(53),
+			VpcId: aws.String("vpc-12345678"),
+		}),
 		app: createELBv2LoadBalancer(t, client, &elasticloadbalancingv2.CreateLoadBalancerInput{
 			Name: aws.String("elb-ln-app"), Subnets: []string{"subnet-one", "subnet-two"},
 		}),
@@ -430,11 +434,11 @@ func newELBv2ListenerFixture(t *testing.T, client *elasticloadbalancingv2.Client
 		}),
 	}
 
-	listen := func(lb *string, protocol types.ProtocolEnum, port int32, actions []types.Action) *string {
+	listen := func(lb *string, protocol types.ProtocolEnum, port int32, actions []types.Action, certificates ...types.Certificate) *string {
 		t.Helper()
 
 		out, err := client.CreateListener(t.Context(), &elasticloadbalancingv2.CreateListenerInput{
-			LoadBalancerArn: lb, Protocol: protocol, Port: aws.Int32(port), DefaultActions: actions,
+			LoadBalancerArn: lb, Protocol: protocol, Port: aws.Int32(port), DefaultActions: actions, Certificates: certificates,
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -448,7 +452,7 @@ func newELBv2ListenerFixture(t *testing.T, client *elasticloadbalancingv2.Client
 		Order: aws.Int32(5),
 		ForwardConfig: &types.ForwardActionConfig{
 			TargetGroups: []types.TargetGroupTuple{
-				{TargetGroupArn: fixture.blue, Weight: aws.Int32(1000)},
+				{TargetGroupArn: fixture.blue, Weight: aws.Int32(999)},
 				{TargetGroupArn: fixture.green, Weight: aws.Int32(0)},
 			},
 			TargetGroupStickinessConfig: &types.TargetGroupStickinessConfig{
@@ -457,8 +461,9 @@ func newELBv2ListenerFixture(t *testing.T, client *elasticloadbalancingv2.Client
 		},
 	}})
 	fixture.plain = listen(fixture.app, types.ProtocolEnumHttp, 81, elbv2Forward(fixture.blue))
-	fixture.datagram = listen(fixture.net, types.ProtocolEnumTcpUdp, 53, elbv2Forward(fixture.green))
-	fixture.actionsOfListeners = listen(fixture.app, types.ProtocolEnumHttp, 82, []types.Action{
+	fixture.datagram = listen(fixture.net, types.ProtocolEnumTcpUdp, 53, elbv2Forward(fixture.dns))
+	// Authenticate actions need an HTTPS listener.
+	fixture.actionsOfListeners = listen(fixture.app, types.ProtocolEnumHttps, 82, []types.Action{
 		{
 			Type:  types.ActionTypeEnumAuthenticateOidc,
 			Order: aws.Int32(1),
@@ -472,11 +477,11 @@ func newELBv2ListenerFixture(t *testing.T, client *elasticloadbalancingv2.Client
 			},
 		},
 		{Type: types.ActionTypeEnumForward, Order: aws.Int32(2), TargetGroupArn: fixture.blue},
-	})
+	}, types.Certificate{CertificateArn: aws.String("arn:aws:acm:us-east-1:000000000000:certificate/elb-ln")})
 
 	fixture.labels = map[string]string{
 		aws.ToString(fixture.app): "app", aws.ToString(fixture.net): "net",
-		aws.ToString(fixture.blue): "blue", aws.ToString(fixture.green): "green",
+		aws.ToString(fixture.blue): "blue", aws.ToString(fixture.green): "green", aws.ToString(fixture.dns): "dns",
 		aws.ToString(fixture.weighted): "port80", aws.ToString(fixture.plain): "port81",
 		aws.ToString(fixture.datagram): "port53", aws.ToString(fixture.actionsOfListeners): "port82",
 	}
