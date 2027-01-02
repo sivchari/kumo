@@ -8,6 +8,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/cognitoidentityprovider"
 	"github.com/aws/aws-sdk-go-v2/service/cognitoidentityprovider/types"
+	"github.com/sivchari/golden"
 )
 
 // cognitoCode is the code that kumo takes wherever Cognito would send one.
@@ -45,6 +46,48 @@ func signUpConfirmed(t *testing.T, client *cognitoidentityprovider.Client, clien
 	}); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// TestCognito_UpdateUserPoolClient checks that an update keeps the ID, secret
+// and name of a client and resets the settings that it leaves out.
+func TestCognito_UpdateUserPoolClient(t *testing.T) {
+	t.Parallel()
+
+	client := newCognitoClient(t)
+	ctx := t.Context()
+	poolID := createCognitoPool(t, client, &cognitoidentityprovider.CreateUserPoolInput{})
+
+	created, err := client.CreateUserPoolClient(ctx, &cognitoidentityprovider.CreateUserPoolClientInput{
+		UserPoolId: aws.String(poolID), ClientName: aws.String("web"), GenerateSecret: true,
+		ExplicitAuthFlows: []types.ExplicitAuthFlowsType{types.ExplicitAuthFlowsTypeAllowUserPasswordAuth},
+		LogoutURLs:        []string{"https://example.com/out"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	updated, err := client.UpdateUserPoolClient(ctx, &cognitoidentityprovider.UpdateUserPoolClientInput{
+		UserPoolId: aws.String(poolID), ClientId: created.UserPoolClient.ClientId,
+		CallbackURLs: []string{"https://example.com/in"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	golden.New(t, golden.WithIgnoreFields(
+		"ClientId", "UserPoolId", "ClientSecret", "CreationDate", "LastModifiedDate", "ResultMetadata",
+	)).Assert(t.Name(), updated)
+
+	got := updated.UserPoolClient
+	if aws.ToString(got.ClientId) != aws.ToString(created.UserPoolClient.ClientId) ||
+		aws.ToString(got.ClientSecret) != aws.ToString(created.UserPoolClient.ClientSecret) {
+		t.Errorf("client = %s with secret %s, want the one created", aws.ToString(got.ClientId), aws.ToString(got.ClientSecret))
+	}
+
+	_, err = client.UpdateUserPoolClient(ctx, &cognitoidentityprovider.UpdateUserPoolClientInput{
+		UserPoolId: aws.String(poolID), ClientId: aws.String("nobody"),
+	})
+	assertAPIErrorCode(t, err, "ResourceNotFoundException")
 }
 
 // TestCognito_ConfirmSignUpVerifies checks that confirming a sign-up verifies
