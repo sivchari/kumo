@@ -2,15 +2,12 @@ package ses
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"sort"
-	"sync"
-	"time"
+	"slices"
+	"strings"
 
-	"github.com/google/uuid"
-
-	"github.com/sivchari/kumo/internal/storage"
+	"github.com/sivchari/kumo/internal/mailparse"
+	"github.com/sivchari/kumo/internal/service/sesv2"
 )
 
 // Storage defines the interface for SES v1 storage operations.
@@ -33,149 +30,69 @@ func WithDataDir(dir string) Option {
 	}
 }
 
-// Compile-time interface checks.
-var (
-	_ json.Marshaler   = (*MemoryStorage)(nil)
-	_ json.Unmarshaler = (*MemoryStorage)(nil)
-)
-
-// MemoryStorage implements Storage with in-memory data structures.
-type MemoryStorage struct {
-	mu         sync.RWMutex         `json:"-"`
-	Identities map[string]*Identity `json:"identities"`
-	Emails     []*SentEmail         `json:"emails"`
-	dataDir    string
+// WithAccount makes the storage a view of account, the store of SES v2.
+func WithAccount(account *sesv2.MemoryStorage) Option {
+	return func(s *MemoryStorage) {
+		s.account = account
+	}
 }
 
-// NewMemoryStorage creates a new in-memory SES storage.
+// MemoryStorage is the SES v1 view of the store it shares with SES v2, as both
+// APIs act on one account: identities and sent mail are the same in both.
+type MemoryStorage struct {
+	account *sesv2.MemoryStorage
+	dataDir string
+}
+
+// NewMemoryStorage creates a new in-memory SES storage. Without WithAccount it
+// has a store of its own.
 func NewMemoryStorage(opts ...Option) *MemoryStorage {
-	s := &MemoryStorage{
-		Identities: make(map[string]*Identity),
-		Emails:     make([]*SentEmail, 0),
-	}
+	s := &MemoryStorage{}
 	for _, o := range opts {
 		o(s)
 	}
 
-	if s.dataDir != "" {
-		_ = storage.Load(s.dataDir, "ses", s)
+	if s.account == nil {
+		s.account = sesv2.NewMemoryStorage(sesv2.WithDataDir(s.dataDir))
 	}
 
 	return s
 }
 
-// MarshalJSON serializes the storage state to JSON.
-func (m *MemoryStorage) MarshalJSON() ([]byte, error) {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-
-	type Alias MemoryStorage
-
-	data, err := json.Marshal(&struct{ *Alias }{Alias: (*Alias)(m)})
-	if err != nil {
-		return nil, fmt.Errorf("failed to marshal: %w", err)
-	}
-
-	return data, nil
-}
-
-// UnmarshalJSON restores the storage state from JSON.
-func (m *MemoryStorage) UnmarshalJSON(data []byte) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	type Alias MemoryStorage
-
-	aux := &struct{ *Alias }{Alias: (*Alias)(m)}
-
-	if err := json.Unmarshal(data, aux); err != nil {
-		return fmt.Errorf("failed to unmarshal: %w", err)
-	}
-
-	if m.Identities == nil {
-		m.Identities = make(map[string]*Identity)
-	}
-
-	if m.Emails == nil {
-		m.Emails = make([]*SentEmail, 0)
-	}
-
-	return nil
-}
-
-// saveLocked persists the current state to disk while the caller holds the lock.
-func (m *MemoryStorage) saveLocked() {
-	if m.dataDir == "" {
-		return
-	}
-
-	storage.ScheduleSave(m.dataDir, "ses", m.MarshalJSON)
-}
-
 // Close saves the storage state to disk if persistence is enabled.
 func (m *MemoryStorage) Close() error {
-	if m.dataDir == "" {
-		return nil
-	}
-
-	if err := storage.Save(m.dataDir, "ses", m); err != nil {
-		return fmt.Errorf("failed to save: %w", err)
+	if err := m.account.Close(); err != nil {
+		return fmt.Errorf("failed to close the account store: %w", err)
 	}
 
 	return nil
 }
 
 // VerifyEmailIdentity stores an email address as verified.
-func (m *MemoryStorage) VerifyEmailIdentity(_ context.Context, email string) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	m.Identities[email] = &Identity{
-		Email:      email,
-		VerifiedAt: time.Now(),
-	}
-
-	m.saveLocked()
+func (m *MemoryStorage) VerifyEmailIdentity(ctx context.Context, email string) error {
+	m.account.VerifyEmailIdentity(ctx, email)
 
 	return nil
 }
 
 // ListIdentities returns all verified identities sorted alphabetically.
-func (m *MemoryStorage) ListIdentities(_ context.Context) ([]string, error) {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-
-	identities := make([]string, 0, len(m.Identities))
-	for email := range m.Identities {
-		identities = append(identities, email)
-	}
-
-	sort.Strings(identities)
-
-	return identities, nil
+func (m *MemoryStorage) ListIdentities(ctx context.Context) ([]string, error) {
+	return m.account.EmailIdentityNames(ctx), nil
 }
 
 // DeleteIdentity removes a verified identity.
-func (m *MemoryStorage) DeleteIdentity(_ context.Context, identity string) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	delete(m.Identities, identity)
-
-	m.saveLocked()
+func (m *MemoryStorage) DeleteIdentity(ctx context.Context, identity string) error {
+	m.account.RemoveEmailIdentity(ctx, identity)
 
 	return nil
 }
 
 // GetIdentityVerificationAttributes returns verification status for the given identities.
-func (m *MemoryStorage) GetIdentityVerificationAttributes(_ context.Context, identities []string) (map[string]string, error) {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-
+func (m *MemoryStorage) GetIdentityVerificationAttributes(ctx context.Context, identities []string) (map[string]string, error) {
 	result := make(map[string]string, len(identities))
 
 	for _, identity := range identities {
-		if _, exists := m.Identities[identity]; exists {
+		if _, err := m.account.GetEmailIdentity(ctx, identity); err == nil {
 			result[identity] = "Success"
 		}
 	}
@@ -184,31 +101,76 @@ func (m *MemoryStorage) GetIdentityVerificationAttributes(_ context.Context, ide
 }
 
 // SendEmail stores an email and returns the message ID.
-func (m *MemoryStorage) SendEmail(_ context.Context, email *SentEmail) (string, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
+func (m *MemoryStorage) SendEmail(ctx context.Context, email *SentEmail) (string, error) {
+	recipients := email.Recipients
+	if recipients == nil {
+		recipients = &sesv2.Destination{ToAddresses: email.Destination}
+	}
 
-	email.MessageID = uuid.New().String()
-	email.SentAt = time.Now()
-	m.Emails = append(m.Emails, email)
+	sent := &sesv2.SentEmail{
+		FromEmailAddress: email.Source,
+		Destination:      recipients,
+		Subject:          email.Subject,
+		Body:             email.Body,
+		HTMLBody:         email.HTMLBody,
+		RawData:          []byte(email.RawData),
+	}
 
-	m.saveLocked()
+	id, err := m.account.RecordEmail(ctx, sent)
+	if err != nil {
+		return "", fmt.Errorf("failed to record the message: %w", err)
+	}
 
-	return email.MessageID, nil
+	return id, nil
 }
 
-// GetMailbox returns all sent emails for the given sender email address.
-func (m *MemoryStorage) GetMailbox(_ context.Context, email string) ([]*SentEmail, error) {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
+// GetMailbox returns the messages sent from the given address through either
+// API.
+func (m *MemoryStorage) GetMailbox(ctx context.Context, email string) ([]*SentEmail, error) {
+	sent, err := m.account.GetSentEmails(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read the sent messages: %w", err)
+	}
 
-	var result []*SentEmail
+	result := []*SentEmail{}
 
-	for _, e := range m.Emails {
-		if e.Source == email {
-			result = append(result, e)
+	for _, e := range sent {
+		if sentBy(e.FromEmailAddress, email) {
+			result = append(result, mailboxEmail(e))
 		}
 	}
 
 	return result, nil
+}
+
+// mailboxEmail returns a message as the mailbox shows it.
+func mailboxEmail(e *sesv2.SentEmail) *SentEmail {
+	destination := []string{}
+	if d := e.Destination; d != nil {
+		destination = append(destination, slices.Concat(d.ToAddresses, d.CcAddresses, d.BccAddresses)...)
+	}
+
+	return &SentEmail{
+		MessageID:   e.MessageID,
+		Source:      e.FromEmailAddress,
+		Subject:     e.Subject,
+		Body:        e.Body,
+		HTMLBody:    e.HTMLBody,
+		RawData:     string(e.RawData),
+		Destination: destination,
+		SentAt:      e.SentAt,
+	}
+}
+
+// sentBy reports whether query names the sender, with or without display names.
+// The domain of an address is not case sensitive, the part before it is.
+func sentBy(sender, query string) bool {
+	if sender == query {
+		return true
+	}
+
+	localA, domainA, _ := strings.Cut(mailparse.Address(sender), "@")
+	localB, domainB, _ := strings.Cut(mailparse.Address(query), "@")
+
+	return localA == localB && strings.EqualFold(domainA, domainB)
 }

@@ -11,13 +11,22 @@ import (
 // Compile-time check that Service implements io.Closer.
 var _ io.Closer = (*Service)(nil)
 
+var shared *MemoryStorage
+
 func init() {
 	var opts []Option
 	if dir := os.Getenv("KUMO_DATA_DIR"); dir != "" {
 		opts = append(opts, WithDataDir(dir))
 	}
 
-	service.Register(New(NewMemoryStorage(opts...)))
+	shared = NewMemoryStorage(opts...)
+	service.Register(New(shared))
+}
+
+// Shared returns the store of the registered service, which SES v1 uses as
+// well: both APIs act on one account.
+func Shared() *MemoryStorage {
+	return shared
 }
 
 // Service implements the SES v2 service.

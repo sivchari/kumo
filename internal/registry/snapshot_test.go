@@ -33,8 +33,9 @@ func TestSnapshots_LoadWhatTheySave(t *testing.T) {
 func forEachStorage(t *testing.T, check func(t *testing.T, name string, storageType reflect.Type)) {
 	t.Helper()
 
-	// These services keep nothing in a snapshot.
-	stateless := map[string]bool{"cloudcontrol": true, "comprehend": true, "dynamodbstreams": true}
+	// These services keep nothing in a snapshot of their own: SES v1 keeps its
+	// state in the store of SES v2.
+	stateless := map[string]bool{"cloudcontrol": true, "comprehend": true, "dynamodbstreams": true, "ses": true}
 
 	for _, svc := range service.Services() {
 		t.Run(svc.Name(), func(t *testing.T) {
