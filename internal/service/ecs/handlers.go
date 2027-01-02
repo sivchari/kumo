@@ -370,10 +370,7 @@ func (s *Service) CreateService(w http.ResponseWriter, r *http.Request) {
 	defer s.scheduling.Unlock()
 
 	// The response is the service as it was accepted; its tasks start next.
-	svc, err := s.storage.CreateService(r.Context(), &req)
-	if err == nil {
-		err = s.schedule(r.Context(), svc)
-	}
+	svc, err := s.createAndSchedule(r.Context(), &req)
 
 	if err != nil {
 		var ecsErr *Error
@@ -458,10 +455,7 @@ func (s *Service) UpdateService(w http.ResponseWriter, r *http.Request) {
 	s.scheduling.Lock()
 	defer s.scheduling.Unlock()
 
-	svc, err := s.storage.UpdateService(r.Context(), &req)
-	if err == nil {
-		err = s.schedule(r.Context(), svc)
-	}
+	svc, err := s.updateAndSchedule(r.Context(), &req)
 
 	if err != nil {
 		var ecsErr *Error
