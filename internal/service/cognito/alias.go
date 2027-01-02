@@ -49,6 +49,11 @@ func (p *UserPool) checkAliasForm(username string) error {
 // alias, or nil. Of several, as data saved by earlier versions can have, the
 // oldest is returned. The caller must hold s.mu.
 func (s *MemoryStorage) aliasHolderLocked(pool *UserPool, value string) *User {
+	// Looking through every user is for the pools that have aliases only.
+	if len(pool.AliasAttributes) == 0 {
+		return nil
+	}
+
 	var holder *User
 
 	for _, user := range s.Users[pool.ID] {
