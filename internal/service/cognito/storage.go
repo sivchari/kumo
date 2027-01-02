@@ -544,13 +544,14 @@ func (s *MemoryStorage) AdminCreateUser(_ context.Context, req *AdminCreateUserR
 		Password:         cmp.Or(req.TemporaryPassword, temporaryPassword(int(pool.passwordPolicy().MinimumLength))),
 	}
 
+	// This sees an address or number that the username is about to replace.
 	if s.usernameTakenLocked(user) {
-		return nil, &ServiceError{Code: errUsernameExists, Message: "User already exists"}
+		return nil, usernameExists()
 	}
 
-	s.Users[req.UserPoolID][req.Username] = user
-
-	s.saveLocked()
+	if err := s.addUserLocked(pool, user); err != nil {
+		return nil, err
+	}
 
 	return user, nil
 }
@@ -714,17 +715,9 @@ func (s *MemoryStorage) SignUp(_ context.Context, req *SignUpRequest) (*User, er
 		Password:         req.Password,
 	}
 
-	if err := user.storeUsernameAttribute(s.UserPools[userPoolID]); err != nil {
+	if err := s.addUserLocked(s.UserPools[userPoolID], user); err != nil {
 		return nil, err
 	}
-
-	if s.usernameTakenLocked(user) {
-		return nil, &ServiceError{Code: errUsernameExists, Message: "User already exists"}
-	}
-
-	s.Users[userPoolID][req.Username] = user
-
-	s.saveLocked()
 
 	return user, nil
 }

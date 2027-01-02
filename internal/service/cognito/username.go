@@ -108,6 +108,35 @@ func (s *MemoryStorage) takenLocked(userPoolID, value string, self *User) bool {
 	return (stored != nil && stored != self) || (holder != nil && holder != self)
 }
 
+// addUserLocked stores a new user, whose Username is the one the request gave.
+// In a pool that signs users in by attributes that is the value of one, and
+// Cognito names the user by their sub. The caller must hold s.mu.
+func (s *MemoryStorage) addUserLocked(pool *UserPool, user *User) error {
+	if err := user.storeUsernameAttribute(pool); err != nil {
+		return err
+	}
+
+	if s.usernameTakenLocked(user) {
+		return usernameExists()
+	}
+
+	if len(pool.UsernameAttributes) > 0 {
+		user.Username = user.Sub
+	}
+
+	s.Users[user.UserPoolID][user.Username] = user
+
+	s.saveLocked()
+
+	return nil
+}
+
+// usernameExists returns the error of a request for a user whom the pool has
+// already.
+func usernameExists() error {
+	return &ServiceError{Code: errUsernameExists, Message: "User already exists"}
+}
+
 // usernameTakenLocked reports whether the username of a new user, or one of the
 // attributes they would sign in with, is taken. The caller must hold s.mu.
 func (s *MemoryStorage) usernameTakenLocked(user *User) bool {
