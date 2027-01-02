@@ -197,17 +197,10 @@ func TestCLI_KMS_SignVerify(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// --message passes the bytes of the argument, which cannot hold a zero.
-	var digest [sha256.Size]byte
+	// --message is base64, so it carries any digest.
+	digest := sha256.Sum256([]byte("message"))
 
-	for i := 0; ; i++ {
-		digest = sha256.Sum256(fmt.Appendf(nil, "message %d", i))
-		if !bytes.Contains(digest[:], []byte{0}) {
-			break
-		}
-	}
-
-	args := []string{"--key-id", keyID, "--message", string(digest[:]), "--message-type", "DIGEST", "--signing-algorithm", "ECDSA_SHA_256"}
+	args := []string{"--key-id", keyID, "--message", base64.StdEncoding.EncodeToString(digest[:]), "--message-type", "DIGEST", "--signing-algorithm", "ECDSA_SHA_256"}
 
 	signed := decodeCLIJSON(t, runCLI(t, append([]string{"kms", "sign"}, args...)...))
 	signatureB64, _ := signed["Signature"].(string)
@@ -939,7 +932,7 @@ func TestCLI_Lambda_InvokeWithEndpoint(t *testing.T) {
 
 	metadataOut := runCLI(t, "lambda", "invoke",
 		"--function-name", functionName,
-		"--payload", `{"key":"value"}`,
+		"--payload", base64.StdEncoding.EncodeToString([]byte(`{"key":"value"}`)),
 		outfile,
 	)
 
