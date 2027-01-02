@@ -29,6 +29,7 @@ const (
 	errInvalidParameter       = "InvalidParameterException"
 	errCodeMismatch           = "CodeMismatchException"
 	errUserNotConfirmed       = "UserNotConfirmedException"
+	errPasswordResetRequired  = "PasswordResetRequiredException"
 
 	msgUserPoolNotFound = "User pool not found"
 	msgUserNotFound     = "User not found"
@@ -73,6 +74,7 @@ type Storage interface {
 	ChangePassword(ctx context.Context, accessToken, previous, proposed string) error
 	GlobalSignOut(ctx context.Context, accessToken string) error
 	AdminUserGlobalSignOut(ctx context.Context, userPoolID, username string) error
+	AdminResetUserPassword(ctx context.Context, userPoolID, username string, send bool) error
 	AdminConfirmSignUp(ctx context.Context, userPoolID, username string) error
 	AdminSetUserEnabled(ctx context.Context, userPoolID, username string, enabled bool) error
 	RevokeToken(ctx context.Context, clientID, clientSecret, token string) error
@@ -776,6 +778,10 @@ func (s *MemoryStorage) Authenticate(_ context.Context, clientID, username, pass
 		return nil, err
 	}
 
+	if err := user.checkPasswordSet(); err != nil {
+		return nil, err
+	}
+
 	// Earlier versions saved users without a password, whom none signs in as.
 	if password == "" || user.Password != password {
 		return nil, &ServiceError{Code: errNotAuthorized, Message: msgWrongPassword}
@@ -820,6 +826,11 @@ func (s *MemoryStorage) signInLocked(client *UserPoolClient, pool *UserPool, use
 
 	if user.UserStatus == UserStatusUnconfirmed {
 		return nil, &ServiceError{Code: errUserNotConfirmed, Message: "User is not confirmed."}
+	}
+
+	// The password may have been reset between the two steps of SRP.
+	if err := user.checkPasswordSet(); err != nil {
+		return nil, err
 	}
 
 	// A temporary password signs a user in only to choose their own.
@@ -1003,7 +1014,7 @@ func newUserAttributes(inputs []UserAttributeInput) ([]UserAttribute, error) {
 // marked a temporary password RESET_REQUIRED, and kept among the attributes a
 // sub that a request chose, which was not always the one of the user.
 func (u *User) adoptEarlierRecord() {
-	if u.UserStatus == UserStatusResetRequired {
+	if u.UserStatus == UserStatusResetRequired && !u.ResetDemanded {
 		u.UserStatus = UserStatusForceChangePassword
 	}
 

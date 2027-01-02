@@ -218,6 +218,9 @@ type User struct {
 	// ResetExpires is when the code of a password reset that the user asked for
 	// stops being good, and zero when they have none.
 	ResetExpires time.Time
+	// ResetDemanded is set when an administrator reset the password, which
+	// tells the status RESET_REQUIRED from what earlier versions saved as it.
+	ResetDemanded bool
 	// Groups are the names of the groups of the user, in order.
 	Groups []string
 }
@@ -754,6 +757,13 @@ type ChangePasswordRequest struct {
 // GlobalSignOutRequest is the request for GlobalSignOut.
 type GlobalSignOutRequest struct {
 	AccessToken string `json:"AccessToken"`
+}
+
+// AdminResetUserPasswordRequest is the request for AdminResetUserPassword.
+type AdminResetUserPasswordRequest struct {
+	UserPoolID    string `json:"UserPoolId"`
+	Username      string `json:"Username"`
+	MessageAction string `json:"MessageAction,omitempty"`
 }
 
 // DeleteUserRequest is the request for DeleteUser.

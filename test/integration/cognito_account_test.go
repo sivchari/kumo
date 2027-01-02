@@ -226,6 +226,59 @@ func TestCognito_ForgotPassword(t *testing.T) {
 	assertAPIErrorCode(t, err, "NotAuthorizedException")
 }
 
+// TestCognito_AdminResetUserPassword checks that a user whose password an
+// administrator reset signs in only after choosing one with the code, and that
+// a user to whom no code can go keeps theirs.
+func TestCognito_AdminResetUserPassword(t *testing.T) {
+	t.Parallel()
+
+	client := newCognitoClient(t)
+	ctx := t.Context()
+	poolID := createCognitoPool(t, client, &cognitoidentityprovider.CreateUserPoolInput{})
+	clientID := createCognitoClientID(t, client, poolID)
+
+	createCognitoUser(t, client, poolID, "reset", "email", "reset@example.com", "email_verified", "true")
+	confirmCognitoUser(t, client, poolID, "reset")
+	createCognitoUser(t, client, poolID, "unreachable", "email", "unreachable@example.com")
+	confirmCognitoUser(t, client, poolID, "unreachable")
+
+	reset := func(username string) error {
+		_, err := client.AdminResetUserPassword(ctx, &cognitoidentityprovider.AdminResetUserPasswordInput{
+			UserPoolId: aws.String(poolID), Username: aws.String(username),
+		})
+
+		return err
+	}
+
+	assertAPIErrorCode(t, reset("unreachable"), "InvalidParameterException")
+	cognitoTokens(t, client, clientID, "unreachable", cognitoPassword)
+
+	if err := reset("reset"); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := signInCognitoUser(ctx, client, clientID, "reset", cognitoPassword)
+	assertAPIErrorCode(t, err, "PasswordResetRequiredException")
+
+	user, err := client.AdminGetUser(ctx, &cognitoidentityprovider.AdminGetUserInput{
+		UserPoolId: aws.String(poolID), Username: aws.String("reset"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	golden.New(t).Assert(t.Name(), user.UserStatus)
+
+	if _, err := client.ConfirmForgotPassword(ctx, &cognitoidentityprovider.ConfirmForgotPasswordInput{
+		ClientId: aws.String(clientID), Username: aws.String("reset"),
+		ConfirmationCode: aws.String(cognitoCode), Password: aws.String("Chosen123!"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	cognitoTokens(t, client, clientID, "reset", "Chosen123!")
+}
+
 // TestCognito_GlobalSignOut checks that signing out everywhere, by the user or
 // by an administrator, ends every session of the user and no later one.
 func TestCognito_GlobalSignOut(t *testing.T) {

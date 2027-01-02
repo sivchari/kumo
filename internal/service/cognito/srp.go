@@ -135,6 +135,10 @@ func (s *MemoryStorage) StartSRP(_ context.Context, clientID, username, clientVa
 		return nil, err
 	}
 
+	if err := user.checkPasswordSet(); err != nil {
+		return nil, err
+	}
+
 	// Earlier versions saved users without a password, whom none signs in as.
 	if user.Password == "" {
 		return nil, &ServiceError{Code: errNotAuthorized, Message: msgWrongPassword}

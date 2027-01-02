@@ -69,6 +69,7 @@ func (s *Service) getActionHandlers() map[string]handlerFunc {
 		"AdminConfirmSignUp":     s.AdminConfirmSignUp,
 		"AdminEnableUser":        s.AdminEnableUser,
 		"AdminDisableUser":       s.AdminDisableUser,
+		"AdminResetUserPassword": s.AdminResetUserPassword,
 		// Domain operations.
 		"CreateUserPoolDomain":   s.CreateUserPoolDomain,
 		"DescribeUserPoolDomain": s.DescribeUserPoolDomain,
