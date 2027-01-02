@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -118,15 +117,20 @@ func TestCloudWatch_GetMetricData(t *testing.T) {
 	namespace := uniqueName("Kumo/MetricData")
 	at := time.Now().Add(-time.Hour).Truncate(time.Minute)
 
-	// kumo refuses a Timestamp in the protocol of this SDK, so the datapoints
-	// of another time go in as AWS JSON.
-	postCloudWatchJSON(t.Context(), t, "PutMetricData", fmt.Sprintf(`{"Namespace": %q, "MetricData": [
-		{"MetricName": "Latency", "Value": 7, "Timestamp": %d},
-		{"MetricName": "Latency", "Value": 500, "Timestamp": %d},
-		{"MetricName": "Latency", "Value": 1000, "Timestamp": %d, "Dimensions": [{"Name": "Host", "Value": "a"}]}
-	]}`, namespace, at.Unix(), at.Add(-2*time.Hour).Unix(), at.Unix()))
-	// A datapoint without a timestamp is of now.
-	putMetricData(t, client, namespace, metricDatum("Untimed", 3))
+	datumAt := func(timestamp time.Time, name string, value float64, dims ...string) types.MetricDatum {
+		datum := metricDatum(name, value, dims...)
+		datum.Timestamp = aws.Time(timestamp)
+
+		return datum
+	}
+
+	putMetricData(t, client, namespace,
+		datumAt(at, "Latency", 7),
+		datumAt(at.Add(-2*time.Hour), "Latency", 500),
+		datumAt(at, "Latency", 1000, "Host", "a"),
+		// A datapoint without a timestamp is of now.
+		metricDatum("Untimed", 3),
+	)
 
 	query := func(id, metric string) types.MetricDataQuery {
 		return types.MetricDataQuery{
