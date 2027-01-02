@@ -79,6 +79,28 @@
       "SubnetId": "subnet-1"
     }
   ],
+  "ipv6": [
+    {
+      "CreationTime": "2027-01-02T07:29:48Z",
+      "Ip": null,
+      "IpId": "rslvr-ip-00000001",
+      "Ipv6": "2001:db8::1",
+      "ModificationTime": "2027-01-02T07:29:48Z",
+      "Status": "ATTACHED",
+      "StatusMessage": null,
+      "SubnetId": "subnet-1"
+    },
+    {
+      "CreationTime": "2027-01-02T07:29:48Z",
+      "Ip": null,
+      "IpId": "rslvr-ip-00000002",
+      "Ipv6": "2001:db8::2",
+      "ModificationTime": "2027-01-02T07:29:48Z",
+      "Status": "ATTACHED",
+      "StatusMessage": null,
+      "SubnetId": "subnet-1"
+    }
+  ],
   "left": [
     {
       "CreationTime": "2027-01-02T07:29:48Z",

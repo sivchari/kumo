@@ -120,12 +120,15 @@ func TestRoute53Resolver_EndpointIpAddresses(t *testing.T) {
 	dualstack := create(types.ResolverEndpointTypeDualstack, resolverSubnets(2))
 	count(associate(dualstack, subnetC))
 
+	ipv6 := create(types.ResolverEndpointTypeIpv6, resolverSubnets(2))
+
 	golden.New(t, golden.WithIgnoreFields("ResultMetadata", "IpId", "CreationTime", "ModificationTime")).
 		Assert(t.Name(), map[string]any{
 			"counts":    counts,
 			"added":     added,
 			"left":      addresses(endpoint),
 			"dualstack": addresses(dualstack),
+			"ipv6":      addresses(ipv6),
 			"refusals":  refusals,
 		})
 }
