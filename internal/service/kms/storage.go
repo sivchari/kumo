@@ -138,6 +138,10 @@ type Storage interface {
 	GenerateDataKey(ctx context.Context, keyID string, keySpec string, numberOfBytes int32, encryptionContext map[string]string) ([]byte, []byte, error)
 	GenerateDataKeyWithoutPlaintext(ctx context.Context, keyID string, keySpec string, numberOfBytes int32, encryptionContext map[string]string) ([]byte, *Key, error)
 	ReEncrypt(ctx context.Context, ciphertextBlob []byte, sourceKeyID, destinationKeyID string, sourceContext, destinationContext map[string]string) ([]byte, *Key, *Key, error)
+	// EncryptWithKeyPair and DecryptWithKeyPair are Encrypt and Decrypt for an
+	// RSA key and one of its OAEP algorithms.
+	EncryptWithKeyPair(ctx context.Context, keyID string, plaintext []byte, algorithm string) ([]byte, *Key, error)
+	DecryptWithKeyPair(ctx context.Context, keyID string, ciphertext []byte, algorithm string) ([]byte, *Key, error)
 
 	// Imported key material operations.
 	GetParametersForImport(ctx context.Context, keyID, wrappingAlgorithm, wrappingKeySpec string) (*ImportParameters, error)
@@ -812,7 +816,7 @@ func (s *MemoryStorage) ReEncrypt(_ context.Context, ciphertextBlob []byte, sour
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	source, err := s.sourceKeyFromCiphertextLocked(ciphertextBlob, "ReEncrypt")
+	source, err := s.sourceKeyFromCiphertextLocked(ciphertextBlob, opReEncrypt)
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -841,12 +845,14 @@ func (s *MemoryStorage) ReEncrypt(_ context.Context, ciphertextBlob []byte, sour
 		return nil, nil, nil, err
 	}
 
-	if err := requireKeyUsage(destination, KeyUsageEncryptDecrypt, "ReEncrypt"); err != nil {
+	if err := requireKeyUsage(destination, KeyUsageEncryptDecrypt, opReEncrypt); err != nil {
 		return nil, nil, nil, err
 	}
 
-	if !destination.usesMaterials() {
-		return nil, nil, nil, &ServiceError{Code: errUnsupported, Message: destination.Arn + " is an asymmetric KMS key; ReEncrypt is only supported for symmetric encryption KMS keys."}
+	// A destination that is a key pair needs one of its algorithms, and a
+	// request naming one does not come here.
+	if err := checkEncryptionAlgorithm(destination, ""); err != nil {
+		return nil, nil, nil, err
 	}
 
 	plaintext, err := openWithKey(source, ciphertextBlob, sourceContext)
