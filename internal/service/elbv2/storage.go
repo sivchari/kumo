@@ -94,6 +94,7 @@ type Storage interface {
 	AddListenerCertificates(ctx context.Context, listenerArn string, certificates []string) error
 	RemoveListenerCertificates(ctx context.Context, listenerArn string, certificates []string) error
 	DescribeListenerCertificates(ctx context.Context, listenerArn string) ([]ListenerCertificate, error)
+	SetCapacityReservation(ctx context.Context, arn string, units int) (*LoadBalancer, error)
 	DescribeListenerAttributes(ctx context.Context, listenerArn string) (map[string]string, error)
 	ModifyListenerAttributes(ctx context.Context, listenerArn string, attrs map[string]string) (map[string]string, error)
 	DescribeTargetHealth(ctx context.Context, targetGroupArn string, targets []Target) ([]TargetDescription, error)

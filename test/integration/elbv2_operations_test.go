@@ -202,6 +202,70 @@ func TestELBv2_DescribeAccountLimits(t *testing.T) {
 	golden.New(t).Assert(t.Name(), limits)
 }
 
+// The minimum_load_balancer_capacity of Terraform is read back until the
+// reservation is provisioned in every zone.
+func TestELBv2_CapacityReservation(t *testing.T) {
+	client := newELBv2Client(t)
+	ctx := t.Context()
+	lb := createELBv2LoadBalancer(t, client, &elasticloadbalancingv2.CreateLoadBalancerInput{
+		Name: aws.String("reserved"), Subnets: []string{"subnet-one", "subnet-two"},
+	})
+	got := map[string]any{}
+	describe := func(state string) {
+		t.Helper()
+
+		out, err := client.DescribeCapacityReservation(ctx, &elasticloadbalancingv2.DescribeCapacityReservationInput{
+			LoadBalancerArn: lb,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		var zones []string
+		for _, z := range out.CapacityReservationState {
+			zones = append(zones, fmt.Sprintf("%s %s %v",
+				aws.ToString(z.AvailabilityZone), z.State.Code, aws.ToFloat64(z.EffectiveCapacityUnits)))
+		}
+
+		var units int32
+		if out.MinimumLoadBalancerCapacity != nil {
+			units = aws.ToInt32(out.MinimumLoadBalancerCapacity.CapacityUnits)
+		}
+
+		got[state] = map[string]any{"units": units, "zones": zones, "modified": out.LastModifiedTime != nil}
+	}
+	modify := func(state string, input elasticloadbalancingv2.ModifyCapacityReservationInput) {
+		t.Helper()
+
+		input.LoadBalancerArn = lb
+
+		out, err := client.ModifyCapacityReservation(ctx, &input)
+		if err != nil {
+			got[state] = elbv2CodeOf(t, err)
+
+			return
+		}
+
+		got[state] = fmt.Sprintf("ok, %d zones", len(out.CapacityReservationState))
+	}
+	reserve := func(units int32) elasticloadbalancingv2.ModifyCapacityReservationInput {
+		return elasticloadbalancingv2.ModifyCapacityReservationInput{
+			MinimumLoadBalancerCapacity: &types.MinimumLoadBalancerCapacity{CapacityUnits: aws.Int32(units)},
+		}
+	}
+
+	describe("1 before")
+	modify("2 reserve", reserve(101))
+	describe("3 reserved")
+	modify("4 nothing to change", elasticloadbalancingv2.ModifyCapacityReservationInput{})
+	modify("5 no units", reserve(0))
+	describe("6 kept")
+	modify("7 reset", elasticloadbalancingv2.ModifyCapacityReservationInput{ResetCapacityReservation: aws.Bool(true)})
+	describe("8 after")
+
+	golden.New(t, golden.WithIgnoreOrder(false)).Assert(t.Name(), got)
+}
+
 // elbv2Described returns what DescribeLoadBalancers reports of the load
 // balancer that an operation changes.
 func elbv2Described(t *testing.T, client *elasticloadbalancingv2.Client, arn *string) types.LoadBalancer {

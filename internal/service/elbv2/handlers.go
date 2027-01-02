@@ -545,6 +545,7 @@ func (s *Service) getActionHandler(action string) func(http.ResponseWriter, *htt
 		"AddTags":                        s.AddTags,
 		"RemoveTags":                     s.RemoveTags,
 		"DescribeCapacityReservation":    s.DescribeCapacityReservation,
+		"ModifyCapacityReservation":      s.ModifyCapacityReservation,
 		"DescribeListenerAttributes":     s.DescribeListenerAttributes,
 		"ModifyListenerAttributes":       s.ModifyListenerAttributes,
 	}
@@ -573,23 +574,6 @@ func (s *Service) DescribeTags(w http.ResponseWriter, r *http.Request) {
 		Xmlns:              elbXMLNS,
 		DescribeTagsResult: XMLDescribeTagsResult{TagDescriptions: XMLTagDescriptions{Members: descs}},
 		ResponseMetadata:   XMLResponseMetadata{RequestID: uuid.New().String()},
-	})
-}
-
-// DescribeCapacityReservation returns an empty capacity reservation block.
-// The AWS provider reads this on every load balancer read; we don't model
-// reserved capacity, so we omit MinimumLoadBalancerCapacity entirely (a
-// CapacityUnits=0 child block triggers perpetual drift).
-func (s *Service) DescribeCapacityReservation(w http.ResponseWriter, r *http.Request) {
-	if err := s.requireLoadBalancer(r.Context(), r.Form.Get("LoadBalancerArn")); err != nil {
-		handleELBError(w, err)
-
-		return
-	}
-
-	writeELBXMLResponse(w, XMLDescribeCapacityReservationResponse{
-		Xmlns:            elbXMLNS,
-		ResponseMetadata: XMLResponseMetadata{RequestID: uuid.New().String()},
 	})
 }
 

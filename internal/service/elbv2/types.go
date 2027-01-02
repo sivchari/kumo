@@ -31,6 +31,10 @@ type LoadBalancer struct {
 	// security group rules to PrivateLink traffic, "on" when it is not set.
 	PrivateLinkInboundRules      string `json:",omitempty"`
 	EnablePrefixForIpv6SourceNat string `json:",omitempty"`
+	// MinimumCapacityUnits is the reserved capacity, zero without a
+	// reservation.
+	MinimumCapacityUnits int       `json:",omitempty"`
+	CapacityModified     time.Time `json:",omitzero"`
 }
 
 // LoadBalancerState represents the state of a load balancer.
@@ -971,26 +975,6 @@ type XMLTagList struct {
 type XMLTagMember struct {
 	Key   string `xml:"Key"`
 	Value string `xml:"Value"`
-}
-
-// XMLEmptyMembers represents an empty AWS Query member list.
-type XMLEmptyMembers struct {
-	Members []struct{} `xml:"member"`
-}
-
-// XMLDescribeCapacityReservationResponse is the XML response for DescribeCapacityReservation.
-type XMLDescribeCapacityReservationResponse struct {
-	XMLName                           xml.Name                     `xml:"DescribeCapacityReservationResponse"`
-	Xmlns                             string                       `xml:"xmlns,attr"`
-	DescribeCapacityReservationResult XMLCapacityReservationResult `xml:"DescribeCapacityReservationResult"`
-	ResponseMetadata                  XMLResponseMetadata          `xml:"ResponseMetadata"`
-}
-
-// XMLCapacityReservationResult contains capacity reservation metadata.
-type XMLCapacityReservationResult struct {
-	LastModifiedTime          string          `xml:"LastModifiedTime,omitempty"`
-	DecreaseRequestsRemaining int             `xml:"DecreaseRequestsRemaining"`
-	CapacityReservationState  XMLEmptyMembers `xml:"CapacityReservationState"`
 }
 
 // XMLDescribeListenerAttributesResponse is the XML response for DescribeListenerAttributes.
