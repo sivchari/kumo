@@ -52,19 +52,17 @@ func (m *MemoryStorage) BatchGetSecretValue(_ context.Context, req *BatchGetSecr
 
 	matched := m.matchingLocked(req.Filters, false)
 
-	sortSecrets(matched, "", "")
-
 	pageSize := batchPageSize
 	if req.MaxResults != nil {
 		pageSize = *req.MaxResults
 	}
 
-	start, end, next, err := paginate(len(matched), pageSize, req.NextToken)
+	page, next, err := paginate(matched, secretOrder("", ""), pageSize, req.NextToken)
 	if err != nil {
 		return nil, err
 	}
 
-	for _, secret := range matched[start:end] {
+	for _, secret := range page {
 		m.readCurrentLocked(result, secret.Name, secret)
 	}
 

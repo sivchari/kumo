@@ -2,13 +2,11 @@ package secretsmanager
 
 import (
 	"context"
-	"encoding/base64"
 	"net/http"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 	"unicode"
 )
 
@@ -19,8 +17,6 @@ const (
 	maxFilterValues    = 10
 	maxFilterValueLen  = 512
 	maxNextTokenLength = 4096
-
-	pageOffsetPrefix = "kumo-offset:"
 
 	errInvalidNextToken = "InvalidNextTokenException"
 
@@ -52,47 +48,6 @@ type SecretQuery struct {
 	SortBy                 string
 	SortOrder              string
 	IncludePlannedDeletion bool
-}
-
-// encodePageToken returns the opaque token that resumes a listing at offset.
-func encodePageToken(offset int) string {
-	return base64.RawURLEncoding.EncodeToString([]byte(pageOffsetPrefix + strconv.Itoa(offset)))
-}
-
-// decodePageToken returns the offset a token resumes at.
-func decodePageToken(token string, total int) (int, error) {
-	if token == "" {
-		return 0, nil
-	}
-
-	raw, err := base64.RawURLEncoding.DecodeString(token)
-	if err != nil {
-		return 0, newError(errInvalidNextToken, "The NextToken value is invalid.")
-	}
-
-	offset, err := strconv.Atoi(strings.TrimPrefix(string(raw), pageOffsetPrefix))
-	if err != nil || !strings.HasPrefix(string(raw), pageOffsetPrefix) || offset < 0 || offset > total {
-		return 0, newError(errInvalidNextToken, "The NextToken value is invalid.")
-	}
-
-	return offset, nil
-}
-
-// paginate returns the half-open range of items for one page and the token for
-// the next page, which is empty on the last page.
-func paginate(total, maxResults int, token string) (start, end int, next string, err error) {
-	start, err = decodePageToken(token, total)
-	if err != nil {
-		return 0, 0, "", err
-	}
-
-	end = min(start+maxResults, total)
-
-	if end < total {
-		next = encodePageToken(end)
-	}
-
-	return start, end, next, nil
 }
 
 // validateQuery checks the filter and sort parameters of a listing.
@@ -221,45 +176,27 @@ func hasPrefixFold(s, prefix string) bool {
 	return len(s) >= len(prefix) && strings.EqualFold(s[:len(prefix)], prefix)
 }
 
-// sortSecrets orders secrets by the requested attribute, ties broken by name.
-func sortSecrets(secrets []*Secret, sortBy, sortOrder string) {
-	if sortBy == "" {
-		sortBy = sortByCreatedDate
-	}
+// secretOrder orders secrets by the requested attribute, ties broken by name.
+func secretOrder(sortBy, sortOrder string) pageOrder[*Secret] {
+	cursor := func(s *Secret) pageCursor {
+		c := pageCursor{name: s.Name}
 
-	key := func(s *Secret) time.Time {
 		switch sortBy {
+		case sortByName:
 		case sortByLastAccessedDate:
 			if s.LastAccessedDate != nil {
-				return *s.LastAccessedDate
+				c.at = *s.LastAccessedDate
 			}
-
-			return time.Time{}
 		case sortByLastChangedDate:
-			return s.LastChangedDate
+			c.at = s.LastChangedDate
 		default:
-			return s.CreatedDate
-		}
-	}
-
-	slices.SortFunc(secrets, func(a, b *Secret) int {
-		var c int
-		if sortBy == sortByName {
-			c = strings.Compare(a.Name, b.Name)
-		} else {
-			c = key(a).Compare(key(b))
-		}
-
-		if c == 0 {
-			c = strings.Compare(a.Name, b.Name)
-		}
-
-		if sortOrder == sortDesc {
-			return -c
+			c.at = s.CreatedDate
 		}
 
 		return c
-	})
+	}
+
+	return pageOrder[*Secret]{cursor: cursor, descending: sortOrder == sortDesc}
 }
 
 // SearchSecrets returns one page of the secrets matching the query.
@@ -273,20 +210,18 @@ func (m *MemoryStorage) SearchSecrets(_ context.Context, q *SecretQuery) ([]*Sec
 
 	matched := m.matchingLocked(q.Filters, q.IncludePlannedDeletion)
 
-	sortSecrets(matched, q.SortBy, q.SortOrder)
-
 	maxResults := q.MaxResults
 	if maxResults <= 0 {
 		maxResults = defaultListSecrets
 	}
 
-	start, end, next, err := paginate(len(matched), maxResults, q.NextToken)
+	found, next, err := paginate(matched, secretOrder(q.SortBy, q.SortOrder), maxResults, q.NextToken)
 	if err != nil {
 		return nil, "", err
 	}
 
-	page := make([]*Secret, 0, end-start)
-	for _, secret := range matched[start:end] {
+	page := make([]*Secret, 0, len(found))
+	for _, secret := range found {
 		page = append(page, secret.clone())
 	}
 
