@@ -1008,6 +1008,8 @@ type ConfirmSignUpRequest struct {
 	Username         string `json:"Username"`
 	ConfirmationCode string `json:"ConfirmationCode"`
 	SecretHash       string `json:"SecretHash,omitempty"`
+	// ForceAliasCreation takes an alias that another user has.
+	ForceAliasCreation bool `json:"ForceAliasCreation,omitempty"`
 }
 
 // ConfirmSignUpResponse is the response for ConfirmSignUp.

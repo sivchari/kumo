@@ -160,9 +160,13 @@ func (s *MemoryStorage) changeAttributesLocked(user *User, changes []UserAttribu
 	updated := *user
 	updated.Attributes = changedAttributes(user.Attributes, changes)
 	updated.UserLastModified = time.Now()
-	updated.VerificationExpires = s.UserPools[user.UserPoolID].codesAfterChange(
-		user.VerificationExpires, user.Attributes, updated.Attributes,
-	)
+
+	pool := s.UserPools[user.UserPoolID]
+	if err := s.claimAliasesLocked(pool, user, user.Attributes, updated.Attributes, false); err != nil {
+		return err
+	}
+
+	updated.VerificationExpires = pool.codesAfterChange(user.VerificationExpires, user.Attributes, updated.Attributes)
 
 	own := usernameAttributeName(user.Username)
 	if value := userAttributeValue(updated.Attributes, own); value != userAttributeValue(user.Attributes, own) {

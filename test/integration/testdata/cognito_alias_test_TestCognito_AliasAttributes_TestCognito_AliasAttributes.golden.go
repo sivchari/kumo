@@ -1,0 +1,6 @@
+[
+  "alice",
+  "bob",
+  "alice",
+  "alice"
+]

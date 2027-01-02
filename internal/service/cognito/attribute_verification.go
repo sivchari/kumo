@@ -87,10 +87,18 @@ func (s *MemoryStorage) VerifyAttribute(_ context.Context, accessToken, name, co
 		return &ServiceError{Code: errCodeMismatch, Message: msgCodeMismatch}
 	}
 
+	// Cognito moves an alias to whoever verifies it last.
+	pool := s.UserPools[user.UserPoolID]
+	proven := setAttribute(slices.Clone(user.Attributes), name+verifiedSuffix, verified)
+
+	if err := s.claimAliasesLocked(pool, user, user.Attributes, proven, true); err != nil {
+		return err
+	}
+
 	user = s.editUserLocked(user)
 	user.VerificationExpires = maps.Clone(user.VerificationExpires)
 	delete(user.VerificationExpires, name)
-	user.verify(name)
+	user.Attributes = proven
 	user.UserLastModified = time.Now()
 
 	s.saveLocked()

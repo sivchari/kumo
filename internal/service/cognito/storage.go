@@ -101,7 +101,7 @@ type Storage interface {
 
 	// Authentication operations.
 	SignUp(ctx context.Context, req *SignUpRequest) (*User, error)
-	ConfirmSignUp(ctx context.Context, clientID, username, code string) error
+	ConfirmSignUp(ctx context.Context, clientID, username, code string, takeAlias ...bool) error
 	ResendConfirmationCode(ctx context.Context, clientID, username string) (*CodeDeliveryDetails, error)
 	ForgotPassword(ctx context.Context, clientID, username string) (*CodeDeliveryDetails, error)
 	ConfirmForgotPassword(ctx context.Context, clientID, username, code, password string) error
@@ -533,7 +533,7 @@ func (s *MemoryStorage) AdminCreateUser(_ context.Context, req *AdminCreateUserR
 		return nil, usernameExists()
 	}
 
-	if err := s.addUserLocked(pool, user); err != nil {
+	if err := s.addUserLocked(pool, user, req.ForceAliasCreation); err != nil {
 		return nil, err
 	}
 
@@ -708,15 +708,16 @@ func (s *MemoryStorage) SignUp(_ context.Context, req *SignUpRequest) (*User, er
 		return nil, err
 	}
 
-	if err := s.addUserLocked(s.UserPools[userPoolID], user); err != nil {
+	if err := s.addUserLocked(s.UserPools[userPoolID], user, false); err != nil {
 		return nil, err
 	}
 
 	return user, nil
 }
 
-// ConfirmSignUp confirms a user registration.
-func (s *MemoryStorage) ConfirmSignUp(_ context.Context, clientID, username, code string) error {
+// ConfirmSignUp confirms a user registration. An alias that it verifies and
+// another user has is refused, unless takeAlias is set.
+func (s *MemoryStorage) ConfirmSignUp(_ context.Context, clientID, username, code string, takeAlias ...bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -750,15 +751,28 @@ func (s *MemoryStorage) ConfirmSignUp(_ context.Context, clientID, username, cod
 		return &ServiceError{Code: errCodeMismatch, Message: msgCodeMismatch}
 	}
 
+	return s.confirmLocked(user, slices.Contains(takeAlias, true))
+}
+
+// confirmLocked confirms a user who gave the code of their sign-up, which shows
+// that the address or number it went to is theirs. The caller must hold s.mu.
+func (s *MemoryStorage) confirmLocked(user *User, takeAlias bool) error {
+	attributes := user.Attributes
+
+	if pool := s.UserPools[user.UserPoolID]; pool != nil {
+		if name := pool.codeAttribute(attributes); name != "" {
+			attributes = setAttribute(slices.Clone(attributes), name+verifiedSuffix, verified)
+		}
+
+		if err := s.claimAliasesLocked(pool, user, user.Attributes, attributes, takeAlias); err != nil {
+			return err
+		}
+	}
+
 	user = s.editUserLocked(user)
 	user.UserStatus = UserStatusConfirmed
 	user.UserLastModified = time.Now()
-
-	if pool := s.UserPools[userPoolID]; pool != nil {
-		if name := pool.codeAttribute(user.Attributes); name != "" {
-			user.verify(name)
-		}
-	}
+	user.Attributes = attributes
 
 	s.saveLocked()
 

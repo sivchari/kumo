@@ -310,9 +310,3 @@ func (p *UserPool) codeAttribute(attributes []UserAttribute) string {
 
 	return ""
 }
-
-// verify marks the attribute called name as verified. It replaces the
-// attributes of the user rather than writing to them, which others may read.
-func (u *User) verify(name string) {
-	u.Attributes = setAttribute(slices.Clone(u.Attributes), name+verifiedSuffix, verified)
-}

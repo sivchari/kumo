@@ -512,7 +512,8 @@ func (s *Service) ConfirmSignUp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := s.storage.ConfirmSignUp(r.Context(), req.ClientID, req.Username, req.ConfirmationCode); err != nil {
+	err := s.storage.ConfirmSignUp(r.Context(), req.ClientID, req.Username, req.ConfirmationCode, req.ForceAliasCreation)
+	if err != nil {
 		handleError(w, err)
 
 		return
