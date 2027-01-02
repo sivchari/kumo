@@ -236,6 +236,9 @@ type MemoryStorage struct {
 	// deletions holds the timer that removes each key pending deletion, by key
 	// ID. Guarded by mu.
 	deletions map[string]*time.Timer
+	// rotations holds the timer that rotates each key with automatic rotation,
+	// by key ID. Guarded by mu.
+	rotations map[string]*time.Timer
 }
 
 // NewMemoryStorage creates a new in-memory storage.
@@ -252,6 +255,7 @@ func NewMemoryStorage(opts ...Option) *MemoryStorage {
 		region:       region,
 		expiry:       make(map[expiryKey]*time.Timer),
 		deletions:    make(map[string]*time.Timer),
+		rotations:    make(map[string]*time.Timer),
 	}
 	for _, o := range opts {
 		o(s)
@@ -263,6 +267,7 @@ func NewMemoryStorage(opts ...Option) *MemoryStorage {
 
 	s.armLoadedDeletions()
 	s.armLoadedExpiries()
+	s.armLoadedRotations()
 
 	return s
 }
@@ -635,6 +640,7 @@ func (s *MemoryStorage) EnableKey(_ context.Context, keyID string) error {
 	key.KeyState = KeyStateEnabled
 	key.Enabled = true
 
+	s.rotateIfDueLocked(key)
 	s.saveLocked()
 
 	return nil
@@ -1367,6 +1373,7 @@ func (s *MemoryStorage) EnableKeyRotation(_ context.Context, keyID string, rotat
 	key.RotationPeriodInDays = period
 	key.NextRotationDate = &next
 
+	s.rotateIfDueLocked(key)
 	s.saveLocked()
 
 	return nil

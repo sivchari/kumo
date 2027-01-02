@@ -106,6 +106,7 @@ func (s *MemoryStorage) deleteScheduledKey(keyID string, at time.Time) {
 // timers.
 func (s *MemoryStorage) deleteKeyLocked(keyID string) {
 	s.stopDeletionLocked(keyID)
+	s.stopRotationLocked(keyID)
 
 	for id := range s.expiry {
 		if id.keyID == keyID {
