@@ -238,6 +238,34 @@ func TestSecretsManager_Metadata(t *testing.T) {
 	}
 }
 
+// A partial ARN, one without the random suffix, names a secret only in its own
+// region and account.
+func TestSecretsManager_PartialARN(t *testing.T) {
+	client := newSecretsManagerClient(t)
+	// Without a hyphen, a partial ARN cannot pass for a full one.
+	name := "smpartialarn"
+	smCreateSecret(t, client, name, "value")
+
+	outcomes := map[string]any{}
+
+	for label, prefix := range map[string]string{
+		"own":             "arn:aws:secretsmanager:us-east-1:000000000000:secret:",
+		"another_region":  "arn:aws:secretsmanager:eu-west-1:000000000000:secret:",
+		"another_account": "arn:aws:secretsmanager:us-east-1:111111111111:secret:",
+	} {
+		out, err := client.GetSecretValue(t.Context(), &secretsmanager.GetSecretValueInput{SecretId: aws.String(prefix + name)})
+		if err != nil {
+			outcomes[label] = smErrorOf(t, err)
+
+			continue
+		}
+
+		outcomes[label] = aws.ToString(out.SecretString)
+	}
+
+	golden.New(t).Assert(t.Name()+"_outcomes", outcomes)
+}
+
 func TestSecretsManager_GetRandomPassword(t *testing.T) {
 	client := newSecretsManagerClient(t)
 
