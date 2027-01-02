@@ -22,6 +22,7 @@ import (
 // another.
 const (
 	queryAutoScaling      = "autoscaling"
+	queryCloudFormation   = "cloudformation"
 	queryCloudWatch       = "cloudwatch"
 	queryDocumentDB       = "docdb"
 	queryEC2              = "ec2"
@@ -183,6 +184,7 @@ var unnamedOwners = map[string]string{
 	"DeletePolicy":               queryIAM,
 	"DeleteTags":                 queryEC2,
 	"DescribeDBClusterSnapshots": queryRDS,
+	"GetTemplate":                queryCloudFormation,
 	"ModifyDBInstance":           queryRDS,
 	"RemoveTagsFromResource":     queryRDS,
 }

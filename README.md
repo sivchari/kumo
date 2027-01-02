@@ -513,6 +513,11 @@ of the set that ask for `SEND`: an SNS topic, an EventBridge bus, a Firehose
 delivery stream or CloudWatch metrics. No other event happens, as no mail is
 delivered, and a Pinpoint destination is only stored.
 
+SES v1 manages the same templates and configuration sets, verifies domains and
+their DKIM keys, reports the send quota and statistics, and sends stored
+templates with `SendTemplatedEmail`. `SendBulkTemplatedEmail`, custom MAIL FROM
+domains and receipt rules are not supported.
+
 SES v2 `SendEmail` and `SendBulkEmail` render stored templates (`TemplateName`)
 and templates written into the request (`TemplateContent`) in the captured
 subject, text, and HTML bodies. Both substitute `{{name}}` and `{{{name}}}`, with
