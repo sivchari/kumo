@@ -746,6 +746,13 @@ type GlobalSignOutRequest struct {
 	AccessToken string `json:"AccessToken"`
 }
 
+// RevokeTokenRequest is the request for RevokeToken.
+type RevokeTokenRequest struct {
+	ClientID     string `json:"ClientId"`
+	ClientSecret string `json:"ClientSecret,omitempty"`
+	Token        string `json:"Token"`
+}
+
 // AdminUserRequest is the request of an administrator's operation that takes
 // only the user it is about.
 type AdminUserRequest struct {
