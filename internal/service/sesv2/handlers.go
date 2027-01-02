@@ -12,7 +12,7 @@ import (
 func (s *Service) CreateEmailIdentity(w http.ResponseWriter, r *http.Request) {
 	var req CreateEmailIdentityRequest
 	if err := service.ReadJSONRequest(r, &req); err != nil {
-		writeError(w, errInvalidParameter, "Invalid request body", http.StatusBadRequest)
+		writeError(w, errBadRequest, "Invalid request body", http.StatusBadRequest)
 
 		return
 	}
@@ -47,7 +47,7 @@ func (s *Service) CreateEmailIdentity(w http.ResponseWriter, r *http.Request) {
 func (s *Service) GetEmailIdentity(w http.ResponseWriter, r *http.Request) {
 	emailIdentity := r.PathValue("emailIdentity")
 	if emailIdentity == "" {
-		writeError(w, errInvalidParameter, "EmailIdentity is required", http.StatusBadRequest)
+		writeError(w, errBadRequest, "EmailIdentity is required", http.StatusBadRequest)
 
 		return
 	}
@@ -110,7 +110,7 @@ func (s *Service) ListEmailIdentities(w http.ResponseWriter, r *http.Request) {
 func (s *Service) DeleteEmailIdentity(w http.ResponseWriter, r *http.Request) {
 	emailIdentity := r.PathValue("emailIdentity")
 	if emailIdentity == "" {
-		writeError(w, errInvalidParameter, "EmailIdentity is required", http.StatusBadRequest)
+		writeError(w, errBadRequest, "EmailIdentity is required", http.StatusBadRequest)
 
 		return
 	}
@@ -140,7 +140,7 @@ func (s *Service) DeleteEmailIdentity(w http.ResponseWriter, r *http.Request) {
 func (s *Service) CreateConfigurationSet(w http.ResponseWriter, r *http.Request) {
 	var req CreateConfigurationSetRequest
 	if err := service.ReadJSONRequest(r, &req); err != nil {
-		writeError(w, errInvalidParameter, "Invalid request body", http.StatusBadRequest)
+		writeError(w, errBadRequest, "Invalid request body", http.StatusBadRequest)
 
 		return
 	}
@@ -171,7 +171,7 @@ func (s *Service) CreateConfigurationSet(w http.ResponseWriter, r *http.Request)
 func (s *Service) GetConfigurationSet(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("configurationSetName")
 	if name == "" {
-		writeError(w, errInvalidParameter, "ConfigurationSetName is required", http.StatusBadRequest)
+		writeError(w, errBadRequest, "ConfigurationSetName is required", http.StatusBadRequest)
 
 		return
 	}
@@ -227,7 +227,7 @@ func (s *Service) ListConfigurationSets(w http.ResponseWriter, r *http.Request) 
 func (s *Service) DeleteConfigurationSet(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("configurationSetName")
 	if name == "" {
-		writeError(w, errInvalidParameter, "ConfigurationSetName is required", http.StatusBadRequest)
+		writeError(w, errBadRequest, "ConfigurationSetName is required", http.StatusBadRequest)
 
 		return
 	}
@@ -257,7 +257,7 @@ func (s *Service) DeleteConfigurationSet(w http.ResponseWriter, r *http.Request)
 func (s *Service) CreateEmailTemplate(w http.ResponseWriter, r *http.Request) {
 	var req CreateEmailTemplateRequest
 	if err := service.ReadJSONRequest(r, &req); err != nil {
-		writeError(w, errInvalidParameter, "Invalid request body", http.StatusBadRequest)
+		writeError(w, errBadRequest, "Invalid request body", http.StatusBadRequest)
 
 		return
 	}
@@ -288,7 +288,7 @@ func (s *Service) CreateEmailTemplate(w http.ResponseWriter, r *http.Request) {
 func (s *Service) GetEmailTemplate(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("templateName")
 	if name == "" {
-		writeError(w, errInvalidParameter, "TemplateName is required", http.StatusBadRequest)
+		writeError(w, errBadRequest, "TemplateName is required", http.StatusBadRequest)
 
 		return
 	}
@@ -322,14 +322,14 @@ func (s *Service) GetEmailTemplate(w http.ResponseWriter, r *http.Request) {
 func (s *Service) UpdateEmailTemplate(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("templateName")
 	if name == "" {
-		writeError(w, errInvalidParameter, "TemplateName is required", http.StatusBadRequest)
+		writeError(w, errBadRequest, "TemplateName is required", http.StatusBadRequest)
 
 		return
 	}
 
 	var req UpdateEmailTemplateRequest
 	if err := service.ReadJSONRequest(r, &req); err != nil {
-		writeError(w, errInvalidParameter, "Invalid request body", http.StatusBadRequest)
+		writeError(w, errBadRequest, "Invalid request body", http.StatusBadRequest)
 
 		return
 	}
@@ -360,7 +360,7 @@ func (s *Service) UpdateEmailTemplate(w http.ResponseWriter, r *http.Request) {
 func (s *Service) DeleteEmailTemplate(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("templateName")
 	if name == "" {
-		writeError(w, errInvalidParameter, "TemplateName is required", http.StatusBadRequest)
+		writeError(w, errBadRequest, "TemplateName is required", http.StatusBadRequest)
 
 		return
 	}
@@ -416,7 +416,7 @@ func (s *Service) ListEmailTemplates(w http.ResponseWriter, r *http.Request) {
 func (s *Service) SendBulkEmail(w http.ResponseWriter, r *http.Request) {
 	var req SendBulkEmailRequest
 	if err := service.ReadJSONRequest(r, &req); err != nil {
-		writeError(w, errInvalidParameter, "Invalid request body", http.StatusBadRequest)
+		writeError(w, errBadRequest, "Invalid request body", http.StatusBadRequest)
 
 		return
 	}
@@ -447,7 +447,7 @@ func (s *Service) SendBulkEmail(w http.ResponseWriter, r *http.Request) {
 func (s *Service) SendEmail(w http.ResponseWriter, r *http.Request) {
 	var req SendEmailRequest
 	if err := service.ReadJSONRequest(r, &req); err != nil {
-		writeError(w, errInvalidParameter, "Invalid request body", http.StatusBadRequest)
+		writeError(w, errBadRequest, "Invalid request body", http.StatusBadRequest)
 
 		return
 	}

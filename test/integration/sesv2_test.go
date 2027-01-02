@@ -270,9 +270,8 @@ func TestSESv2_ConfigurationSets(t *testing.T) {
 	_, err := client.CreateConfigurationSet(ctx, &sesv2.CreateConfigurationSetInput{ConfigurationSetName: aws.String(full)})
 	assertAPIErrorCode(t, err, "AlreadyExistsException")
 
-	if _, err := client.CreateConfigurationSet(ctx, &sesv2.CreateConfigurationSetInput{ConfigurationSetName: aws.String("")}); err == nil {
-		t.Error("a configuration set without a name was created")
-	}
+	_, err = client.CreateConfigurationSet(ctx, &sesv2.CreateConfigurationSetInput{ConfigurationSetName: aws.String("")})
+	assertAPIErrorCode(t, err, "BadRequestException")
 
 	get := func(name string) (*sesv2.GetConfigurationSetOutput, error) {
 		return client.GetConfigurationSet(ctx, &sesv2.GetConfigurationSetInput{ConfigurationSetName: aws.String(name)})
