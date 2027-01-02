@@ -212,6 +212,8 @@ type User struct {
 	// ResetExpires is when the code of a password reset that the user asked for
 	// stops being good, and zero when they have none.
 	ResetExpires time.Time
+	// Groups are the names of the groups of the user, in order.
+	Groups []string
 }
 
 // UserAttribute represents a user attribute.
@@ -758,6 +760,87 @@ type RevokeTokenRequest struct {
 type AdminUserRequest struct {
 	UserPoolID string `json:"UserPoolId"`
 	Username   string `json:"Username"`
+}
+
+// Group is a group of users of a pool, which their tokens name.
+type Group struct {
+	GroupName   string
+	UserPoolID  string
+	Description string
+	RoleArn     string
+	// Precedence orders the roles of groups, of which 0 is the highest, and is
+	// nil for a group that has none.
+	Precedence       *int32
+	CreationDate     time.Time
+	LastModifiedDate time.Time
+}
+
+// GroupRequest is the request of the operations on one group. What it leaves out
+// of an update stays as it is.
+type GroupRequest struct {
+	UserPoolID  string  `json:"UserPoolId"`
+	GroupName   string  `json:"GroupName"`
+	Description *string `json:"Description,omitempty"`
+	RoleArn     *string `json:"RoleArn,omitempty"`
+	Precedence  *int32  `json:"Precedence,omitempty"`
+}
+
+// GroupOutput is a group in a response.
+type GroupOutput struct {
+	GroupName        string  `json:"GroupName"`
+	UserPoolID       string  `json:"UserPoolId"`
+	Description      string  `json:"Description,omitempty"`
+	RoleArn          string  `json:"RoleArn,omitempty"`
+	Precedence       *int32  `json:"Precedence,omitempty"`
+	CreationDate     float64 `json:"CreationDate"`
+	LastModifiedDate float64 `json:"LastModifiedDate"`
+}
+
+// GroupResponse is the response about one group.
+type GroupResponse struct {
+	Group *GroupOutput `json:"Group"`
+}
+
+// ListGroupsRequest is the request for ListGroups.
+type ListGroupsRequest struct {
+	UserPoolID string `json:"UserPoolId"`
+	Limit      *int32 `json:"Limit,omitempty"`
+	NextToken  string `json:"NextToken,omitempty"`
+}
+
+// ListGroupsResponse is a page of groups.
+type ListGroupsResponse struct {
+	Groups    []*GroupOutput `json:"Groups"`
+	NextToken string         `json:"NextToken,omitempty"`
+}
+
+// GroupMembershipRequest names a user and the group that they join or leave.
+type GroupMembershipRequest struct {
+	UserPoolID string `json:"UserPoolId"`
+	Username   string `json:"Username"`
+	GroupName  string `json:"GroupName"`
+}
+
+// AdminListGroupsForUserRequest is the request for AdminListGroupsForUser.
+type AdminListGroupsForUserRequest struct {
+	UserPoolID string `json:"UserPoolId"`
+	Username   string `json:"Username"`
+	Limit      *int32 `json:"Limit,omitempty"`
+	NextToken  string `json:"NextToken,omitempty"`
+}
+
+// ListUsersInGroupRequest is the request for ListUsersInGroup.
+type ListUsersInGroupRequest struct {
+	UserPoolID string `json:"UserPoolId"`
+	GroupName  string `json:"GroupName"`
+	Limit      *int32 `json:"Limit,omitempty"`
+	NextToken  string `json:"NextToken,omitempty"`
+}
+
+// ListUsersInGroupResponse is a page of the members of a group.
+type ListUsersInGroupResponse struct {
+	Users     []*UserOutput `json:"Users"`
+	NextToken string        `json:"NextToken,omitempty"`
 }
 
 // AdminDeleteUserRequest is the request for AdminDeleteUser.

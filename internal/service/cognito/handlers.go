@@ -65,6 +65,16 @@ func (s *Service) getActionHandlers() map[string]handlerFunc {
 		"AdminConfirmSignUp":     s.AdminConfirmSignUp,
 		"AdminEnableUser":        s.AdminEnableUser,
 		"AdminDisableUser":       s.AdminDisableUser,
+		// Group operations.
+		"CreateGroup":              s.CreateGroup,
+		"GetGroup":                 s.GetGroup,
+		"UpdateGroup":              s.UpdateGroup,
+		"DeleteGroup":              s.DeleteGroup,
+		"ListGroups":               s.ListGroups,
+		"AdminAddUserToGroup":      s.AdminAddUserToGroup,
+		"AdminRemoveUserFromGroup": s.AdminRemoveUserFromGroup,
+		"AdminListGroupsForUser":   s.AdminListGroupsForUser,
+		"ListUsersInGroup":         s.ListUsersInGroup,
 		// Attribute operations.
 		"AdminUpdateUserAttributes":   s.AdminUpdateUserAttributes,
 		"AdminDeleteUserAttributes":   s.AdminDeleteUserAttributes,

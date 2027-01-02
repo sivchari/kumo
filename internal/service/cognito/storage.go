@@ -74,6 +74,16 @@ type Storage interface {
 	RevokeToken(ctx context.Context, clientID, clientSecret, token string) error
 	ListUsers(ctx context.Context, userPoolID string, limit int32, paginationToken string, filter ...string) ([]*User, string, error)
 
+	// Group operations.
+	CreateGroup(ctx context.Context, req *GroupRequest) (*Group, error)
+	GetGroup(ctx context.Context, userPoolID, name string) (*Group, error)
+	UpdateGroup(ctx context.Context, req *GroupRequest) (*Group, error)
+	DeleteGroup(ctx context.Context, userPoolID, name string) error
+	ListGroups(ctx context.Context, userPoolID string, limit int32, nextToken string) ([]*Group, string, error)
+	SetGroupMembership(ctx context.Context, req *GroupMembershipRequest, member bool) error
+	ListGroupsForUser(ctx context.Context, userPoolID, username string, limit int32, nextToken string) ([]*Group, string, error)
+	ListUsersInGroup(ctx context.Context, userPoolID, name string, limit int32, nextToken string) ([]*User, string, error)
+
 	// Authentication operations.
 	SignUp(ctx context.Context, req *SignUpRequest) (*User, error)
 	ConfirmSignUp(ctx context.Context, clientID, username, code string) error
@@ -132,8 +142,10 @@ type MemoryStorage struct {
 	Users           map[string]map[string]*User `json:"users"`         // userPoolID -> username -> User
 	MfaConfigs      map[string]*MfaConfig       `json:"mfaConfigs"`    // userPoolID -> MfaConfig
 	RefreshTokens   map[string]refreshGrant     `json:"refreshTokens"` // token -> refreshGrant
-	challenges      map[string]*pendingChallenge
-	dataDir         string
+	// Groups holds the groups of each pool by name.
+	Groups     map[string]map[string]*Group `json:"groups"`
+	challenges map[string]*pendingChallenge
+	dataDir    string
 }
 
 // NewMemoryStorage creates a new MemoryStorage.
@@ -144,6 +156,7 @@ func NewMemoryStorage(opts ...Option) *MemoryStorage {
 		Users:           make(map[string]map[string]*User),
 		MfaConfigs:      make(map[string]*MfaConfig),
 		RefreshTokens:   make(map[string]refreshGrant),
+		Groups:          make(map[string]map[string]*Group),
 		challenges:      make(map[string]*pendingChallenge),
 	}
 	for _, o := range opts {
@@ -203,6 +216,10 @@ func (s *MemoryStorage) UnmarshalJSON(data []byte) error {
 
 	if s.RefreshTokens == nil {
 		s.RefreshTokens = make(map[string]refreshGrant)
+	}
+
+	if s.Groups == nil {
+		s.Groups = make(map[string]map[string]*Group)
 	}
 
 	for poolID := range s.UserPools {
@@ -359,6 +376,7 @@ func (s *MemoryStorage) DeleteUserPool(_ context.Context, userPoolID string) err
 	}
 
 	delete(s.Users, userPoolID)
+	delete(s.Groups, userPoolID)
 	delete(s.UserPools, userPoolID)
 
 	s.saveLocked()
