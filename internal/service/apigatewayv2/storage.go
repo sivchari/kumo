@@ -464,30 +464,15 @@ func (s *MemoryStorage) UpdateRoute(_ context.Context, apiID, routeID string, re
 		return nil, err
 	}
 
-	if req.RouteKey != "" {
-		route.RouteKey = req.RouteKey
-	}
-
-	if req.Target != "" {
-		route.Target = req.Target
-	}
-
-	if req.AuthorizationType != "" {
-		route.AuthorizationType = req.AuthorizationType
-	}
-
-	if req.AuthorizerID != "" {
-		route.AuthorizerID = req.AuthorizerID
-	}
+	mergeStr(&route.RouteKey, req.RouteKey)
+	merge(req.patched, "target", &route.Target, req.Target)
+	merge(req.patched, "authorizationType", &route.AuthorizationType, req.AuthorizationType)
+	merge(req.patched, "authorizerId", &route.AuthorizerID, req.AuthorizerID)
+	merge(req.patched, "apiKeyRequired", &route.APIKeyRequired, req.APIKeyRequired)
+	merge(req.patched, "operationName", &route.OperationName, req.OperationName)
 
 	if req.AuthorizationScopes != nil {
 		route.AuthorizationScopes = req.AuthorizationScopes
-	}
-
-	route.APIKeyRequired = req.APIKeyRequired
-
-	if req.OperationName != "" {
-		route.OperationName = req.OperationName
 	}
 
 	if req.RequestModels != nil {
@@ -616,10 +601,14 @@ func (s *MemoryStorage) UpdateAuthorizer(_ context.Context, apiID, authorizerID 
 
 	mergeStr(&authorizer.Name, req.Name)
 	mergeStr(&authorizer.AuthorizerType, req.AuthorizerType)
-	mergeStr(&authorizer.AuthorizerCredentialsArn, req.AuthorizerCredentialsArn)
 	mergeStr(&authorizer.AuthorizerPayloadFormatVersion, req.AuthorizerPayloadFormatVersion)
 	mergeStr(&authorizer.AuthorizerURI, req.AuthorizerURI)
-	mergeStr(&authorizer.IdentityValidationExpression, req.IdentityValidationExpression)
+	merge(req.patched, "authorizerCredentialsArn", &authorizer.AuthorizerCredentialsArn, req.AuthorizerCredentialsArn)
+	merge(req.patched, "identityValidationExpression", &authorizer.IdentityValidationExpression,
+		req.IdentityValidationExpression)
+	merge(req.patched, "authorizerResultTtlInSeconds", &authorizer.AuthorizerResultTTLInSeconds,
+		req.AuthorizerResultTTLInSeconds)
+	merge(req.patched, "enableSimpleResponses", &authorizer.EnableSimpleResponses, req.EnableSimpleResponses)
 
 	if req.IdentitySource != nil {
 		authorizer.IdentitySource = req.IdentitySource
@@ -628,12 +617,6 @@ func (s *MemoryStorage) UpdateAuthorizer(_ context.Context, apiID, authorizerID 
 	if req.JWTConfiguration != nil {
 		authorizer.JWTConfiguration = req.JWTConfiguration
 	}
-
-	if req.AuthorizerResultTTLInSeconds != 0 {
-		authorizer.AuthorizerResultTTLInSeconds = req.AuthorizerResultTTLInSeconds
-	}
-
-	authorizer.EnableSimpleResponses = req.EnableSimpleResponses
 
 	s.saveLocked()
 
@@ -752,18 +735,19 @@ func (s *MemoryStorage) UpdateIntegration(_ context.Context, apiID, integrationI
 		return nil, &ServiceError{Code: errNotFound, Message: msgInvalidIntegrationID}
 	}
 
-	mergeStr(&integration.Description, req.Description)
 	mergeStr(&integration.IntegrationType, req.IntegrationType)
 	mergeStr(&integration.IntegrationMethod, req.IntegrationMethod)
 	mergeStr(&integration.IntegrationURI, req.IntegrationURI)
 	mergeStr(&integration.ConnectionType, req.ConnectionType)
-	mergeStr(&integration.ConnectionID, req.ConnectionID)
 	mergeStr(&integration.PayloadFormatVersion, req.PayloadFormatVersion)
-	mergeStr(&integration.PassthroughBehavior, req.PassthroughBehavior)
-
-	if req.TimeoutInMillis != 0 {
-		integration.TimeoutInMillis = req.TimeoutInMillis
-	}
+	merge(req.patched, "description", &integration.Description, req.Description)
+	merge(req.patched, "connectionId", &integration.ConnectionID, req.ConnectionID)
+	merge(req.patched, "credentialsArn", &integration.CredentialsArn, req.CredentialsArn)
+	merge(req.patched, "passthroughBehavior", &integration.PassthroughBehavior, req.PassthroughBehavior)
+	merge(req.patched, "templateSelectionExpression", &integration.TemplateSelectionExpression,
+		req.TemplateSelectionExpression)
+	merge(req.patched, "contentHandlingStrategy", &integration.ContentHandlingStrategy, req.ContentHandlingStrategy)
+	merge(req.patched, "timeoutInMillis", &integration.TimeoutInMillis, req.TimeoutInMillis)
 
 	if req.RequestParameters != nil {
 		integration.RequestParameters = req.RequestParameters
@@ -912,13 +896,14 @@ func (s *MemoryStorage) UpdateStage(_ context.Context, apiID, stageName string, 
 		return nil, &ServiceError{Code: errNotFound, Message: msgInvalidStageID}
 	}
 
-	if req.Description != "" {
-		stage.Description = req.Description
+	if req.DeploymentID != "" && data.Deployments[req.DeploymentID] == nil {
+		return nil, badRequest("Deployment " + req.DeploymentID + " does not exist")
 	}
 
-	if req.DeploymentID != "" {
-		stage.DeploymentID = req.DeploymentID
-	}
+	merge(req.patched, "description", &stage.Description, req.Description)
+	merge(req.patched, "clientCertificateId", &stage.ClientCertificateID, req.ClientCertificateID)
+	merge(req.patched, "autoDeploy", &stage.AutoDeploy, req.AutoDeploy)
+	mergeStr(&stage.DeploymentID, req.DeploymentID)
 
 	if req.DefaultRouteSettings != nil {
 		stage.DefaultRouteSettings = req.DefaultRouteSettings
@@ -936,7 +921,6 @@ func (s *MemoryStorage) UpdateStage(_ context.Context, apiID, stageName string, 
 		stage.AccessLogSettings = req.AccessLogSettings
 	}
 
-	stage.AutoDeploy = req.AutoDeploy
 	stage.LastUpdatedDate = time.Now().UTC()
 
 	s.saveLocked()

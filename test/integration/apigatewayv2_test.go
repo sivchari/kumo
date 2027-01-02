@@ -214,6 +214,61 @@ func TestAPIGatewayV2_QuickCreate(t *testing.T) {
 	}
 }
 
+// An update changes what it names, to nothing and to false as well, and keeps
+// what it leaves out.
+func TestAPIGatewayV2_Patch(t *testing.T) {
+	client := executeAPIV2Client(t)
+	ctx := t.Context()
+	apiID := createHTTPAPI(t, client, "apigwv2-patch")
+
+	if _, err := client.CreateStage(ctx, &apigatewayv2.CreateStageInput{
+		ApiId: apiID, StageName: aws.String("dev"), AutoDeploy: aws.Bool(true), Description: aws.String("development"),
+	}); err != nil {
+		t.Fatalf("CreateStage: %v", err)
+	}
+
+	stage := func(input apigatewayv2.UpdateStageInput) (bool, string) {
+		input.ApiId, input.StageName = apiID, aws.String("dev")
+
+		out, err := client.UpdateStage(ctx, &input)
+		if err != nil {
+			t.Fatalf("UpdateStage: %v", err)
+		}
+
+		return aws.ToBool(out.AutoDeploy), aws.ToString(out.Description)
+	}
+
+	if auto, description := stage(apigatewayv2.UpdateStageInput{
+		StageVariables: map[string]string{"a": "1"},
+	}); !auto || description != "development" {
+		t.Errorf("after updating the variables: autoDeploy %t, description %q", auto, description)
+	}
+
+	if auto, description := stage(apigatewayv2.UpdateStageInput{
+		AutoDeploy: aws.Bool(false), Description: aws.String(""),
+	}); auto || description != "" {
+		t.Errorf("after clearing: autoDeploy %t, description %q", auto, description)
+	}
+
+	route, err := client.CreateRoute(ctx, &apigatewayv2.CreateRouteInput{
+		ApiId: apiID, RouteKey: aws.String("GET /a"), ApiKeyRequired: aws.Bool(true),
+	})
+	if err != nil {
+		t.Fatalf("CreateRoute: %v", err)
+	}
+
+	updated, err := client.UpdateRoute(ctx, &apigatewayv2.UpdateRouteInput{
+		ApiId: apiID, RouteId: route.RouteId, OperationName: aws.String("list"),
+	})
+	if err != nil {
+		t.Fatalf("UpdateRoute: %v", err)
+	}
+
+	if !aws.ToBool(updated.ApiKeyRequired) {
+		t.Error("UpdateRoute without apiKeyRequired cleared it")
+	}
+}
+
 // requireHTTPNotFound fails the test unless err is API Gateway v2's
 // NotFoundException.
 func requireHTTPNotFound(t *testing.T, err error) {
