@@ -15,14 +15,16 @@
       "DoH"
     ],
     "ResolverEndpointType": "DUALSTACK",
-    "RniEnhancedMetricsEnabled": null,
+    "Dns64Enabled": false,
+    "Ipv6InternetAccessEnabled": false,
+    "RniEnhancedMetricsEnabled": false,
     "SecurityGroupIds": [
       "sg-1",
       "sg-2"
     ],
     "Status": "OPERATIONAL",
     "StatusMessage": null,
-    "TargetNameServerMetricsEnabled": null
+    "TargetNameServerMetricsEnabled": false
   },
   "delete": "DELETING",
   "get": {
@@ -41,14 +43,16 @@
       "DoH"
     ],
     "ResolverEndpointType": "DUALSTACK",
-    "RniEnhancedMetricsEnabled": null,
+    "Dns64Enabled": false,
+    "Ipv6InternetAccessEnabled": false,
+    "RniEnhancedMetricsEnabled": false,
     "SecurityGroupIds": [
       "sg-1",
       "sg-2"
     ],
     "Status": "OPERATIONAL",
     "StatusMessage": null,
-    "TargetNameServerMetricsEnabled": null
+    "TargetNameServerMetricsEnabled": false
   },
   "listed": [
     {
@@ -67,14 +71,16 @@
         "DoH"
       ],
       "ResolverEndpointType": "DUALSTACK",
-      "RniEnhancedMetricsEnabled": null,
+      "Dns64Enabled": false,
+      "Ipv6InternetAccessEnabled": false,
+      "RniEnhancedMetricsEnabled": false,
       "SecurityGroupIds": [
         "sg-1",
         "sg-2"
       ],
       "Status": "OPERATIONAL",
       "StatusMessage": null,
-      "TargetNameServerMetricsEnabled": null
+      "TargetNameServerMetricsEnabled": false
     },
     {
       "Arn": "arn:aws:route53resolver:us-east-1:000000000000:resolver-endpoint/rslvr-IN-3cda5d93",
@@ -92,13 +98,15 @@
         "Do53"
       ],
       "ResolverEndpointType": "IPV4",
-      "RniEnhancedMetricsEnabled": null,
+      "Dns64Enabled": false,
+      "Ipv6InternetAccessEnabled": false,
+      "RniEnhancedMetricsEnabled": false,
       "SecurityGroupIds": [
         "sg-1"
       ],
       "Status": "OPERATIONAL",
       "StatusMessage": null,
-      "TargetNameServerMetricsEnabled": null
+      "TargetNameServerMetricsEnabled": false
     }
   ],
   "refusal_delete_again": {

@@ -23,6 +23,20 @@ type ResolverEndpoint struct {
 	Protocols             []string
 	IPAddresses           []*IPAddressResponse
 	Tags                  []Tag
+
+	DNS64Enabled                   bool
+	Ipv6InternetAccessEnabled      bool
+	RniEnhancedMetricsEnabled      bool
+	TargetNameServerMetricsEnabled bool
+}
+
+// EndpointSettings are the settings of an endpoint that a request can turn on or
+// off. A setting left out keeps its value.
+type EndpointSettings struct {
+	DNS64Enabled                   *bool `json:"Dns64Enabled,omitempty"`
+	Ipv6InternetAccessEnabled      *bool `json:"Ipv6InternetAccessEnabled,omitempty"`
+	RniEnhancedMetricsEnabled      *bool `json:"RniEnhancedMetricsEnabled,omitempty"`
+	TargetNameServerMetricsEnabled *bool `json:"TargetNameServerMetricsEnabled,omitempty"`
 }
 
 // IPAddressRequest represents an IP address request.
@@ -100,6 +114,29 @@ type CreateResolverEndpointRequest struct {
 	ResolverEndpointType  string             `json:"ResolverEndpointType,omitempty"`
 	Protocols             []string           `json:"Protocols,omitempty"`
 	Tags                  []Tag              `json:"Tags,omitempty"`
+	EndpointSettings
+}
+
+// UpdateResolverEndpointRequest is the request for UpdateResolverEndpoint. The
+// settings it leaves out keep their values.
+type UpdateResolverEndpointRequest struct {
+	ResolverEndpointID   string            `json:"ResolverEndpointId"`
+	Name                 *string           `json:"Name,omitempty"`
+	Protocols            []string          `json:"Protocols,omitempty"`
+	ResolverEndpointType string            `json:"ResolverEndpointType,omitempty"`
+	UpdateIPAddresses    []UpdateIPAddress `json:"UpdateIpAddresses,omitempty"`
+	EndpointSettings
+}
+
+// UpdateIPAddress sets the IPv6 address of one address of an endpoint.
+type UpdateIPAddress struct {
+	IPAddressID string `json:"IpId"`
+	IPv6        string `json:"Ipv6"`
+}
+
+// UpdateResolverEndpointResponse is the response for UpdateResolverEndpoint.
+type UpdateResolverEndpointResponse struct {
+	ResolverEndpoint *ResolverEndpointOutput `json:"ResolverEndpoint"`
 }
 
 // CreateResolverEndpointResponse is the response for CreateResolverEndpoint.
@@ -125,6 +162,11 @@ type ResolverEndpointOutput struct {
 	PreferredInstanceType string   `json:"PreferredInstanceType,omitempty"`
 	ResolverEndpointType  string   `json:"ResolverEndpointType,omitempty"`
 	Protocols             []string `json:"Protocols,omitempty"`
+
+	DNS64Enabled                   bool `json:"Dns64Enabled"`
+	Ipv6InternetAccessEnabled      bool `json:"Ipv6InternetAccessEnabled"`
+	RniEnhancedMetricsEnabled      bool `json:"RniEnhancedMetricsEnabled"`
+	TargetNameServerMetricsEnabled bool `json:"TargetNameServerMetricsEnabled"`
 }
 
 // GetResolverEndpointRequest is the request for GetResolverEndpoint.

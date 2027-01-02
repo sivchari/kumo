@@ -493,6 +493,18 @@ func (s *Service) UpdateResolverRule(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// UpdateResolverEndpoint handles the UpdateResolverEndpoint action.
+func (s *Service) UpdateResolverEndpoint(w http.ResponseWriter, r *http.Request) {
+	serveAction(w, r, checkEndpointUpdateRequest, func(ctx context.Context, req *UpdateResolverEndpointRequest) (any, error) {
+		endpoint, err := s.storage.UpdateResolverEndpoint(ctx, req)
+		if err != nil {
+			return nil, fmt.Errorf("update-resolver-endpoint failed: %w", err)
+		}
+
+		return UpdateResolverEndpointResponse{ResolverEndpoint: toResolverEndpointOutput(endpoint)}, nil
+	})
+}
+
 // serveAction reads the request of an action, checks it and writes what do
 // answers.
 func serveAction[Req any](
@@ -540,6 +552,7 @@ var actionHandlers = map[string]func(*Service, http.ResponseWriter, *http.Reques
 	"TagResource":                     (*Service).TagResource,
 	"UntagResource":                   (*Service).UntagResource,
 	"UpdateResolverRule":              (*Service).UpdateResolverRule,
+	"UpdateResolverEndpoint":          (*Service).UpdateResolverEndpoint,
 }
 
 // DispatchAction routes the request to the appropriate handler based on X-Amz-Target header.
@@ -575,6 +588,11 @@ func toResolverEndpointOutput(e *ResolverEndpoint) *ResolverEndpointOutput {
 		PreferredInstanceType: e.PreferredInstanceType,
 		ResolverEndpointType:  e.ResolverEndpointType,
 		Protocols:             e.Protocols,
+
+		DNS64Enabled:                   e.DNS64Enabled,
+		Ipv6InternetAccessEnabled:      e.Ipv6InternetAccessEnabled,
+		RniEnhancedMetricsEnabled:      e.RniEnhancedMetricsEnabled,
+		TargetNameServerMetricsEnabled: e.TargetNameServerMetricsEnabled,
 	}
 }
 

@@ -32,6 +32,7 @@ type Storage interface {
 	CreateResolverEndpoint(ctx context.Context, req *CreateResolverEndpointRequest) (*ResolverEndpoint, error)
 	GetResolverEndpoint(ctx context.Context, id string) (*ResolverEndpoint, error)
 	DeleteResolverEndpoint(ctx context.Context, id string) (*ResolverEndpoint, error)
+	UpdateResolverEndpoint(ctx context.Context, req *UpdateResolverEndpointRequest) (*ResolverEndpoint, error)
 	ListResolverEndpoints(ctx context.Context, maxResults int, nextToken string, filters ...Filter) ([]*ResolverEndpoint, string, error)
 
 	// Resolver Rules
@@ -244,6 +245,8 @@ func (s *MemoryStorage) CreateResolverEndpoint(_ context.Context, req *CreateRes
 	if len(endpoint.Protocols) == 0 {
 		endpoint.Protocols = []string{protocolDo53}
 	}
+
+	endpoint.apply(&req.EndpointSettings)
 
 	s.Endpoints[id] = endpoint
 

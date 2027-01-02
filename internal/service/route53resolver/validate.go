@@ -129,7 +129,7 @@ func checkSecurityGroups(ids []string) error {
 }
 
 // checkProtocols checks the Protocols of an endpoint. DoH-FIPS is for inbound
-// endpoints only.
+// endpoints only, and delegation inbound endpoints take Do53 only.
 func checkProtocols(direction string, requested []string) error {
 	if len(requested) > maxProtocols {
 		return invalidParameter("Protocols must have at most %d items", maxProtocols)
@@ -142,6 +142,10 @@ func checkProtocols(direction string, requested []string) error {
 
 		if protocol == protocolDoHFIPS && direction != directionInbound {
 			return invalidParameter("%s is for inbound endpoints only", protocolDoHFIPS)
+		}
+
+		if protocol != protocolDo53 && direction == directionInboundDelegation {
+			return invalidParameter("Delegation inbound endpoints take %s only", protocolDo53)
 		}
 	}
 
@@ -163,6 +167,7 @@ func checkEndpointRequest(req *CreateResolverEndpointRequest) error {
 		checkSecurityGroups(req.SecurityGroupIDs),
 		checkOneOf("ResolverEndpointType", endpointType, endpointTypes),
 		checkProtocols(req.Direction, req.Protocols),
+		checkEndpointSettings(req.Direction, &req.EndpointSettings),
 		checkTags(req.Tags),
 	} {
 		if err != nil {
