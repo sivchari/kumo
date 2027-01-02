@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"path"
+	"slices"
 	"strings"
 	"time"
 
@@ -33,16 +34,17 @@ type executeAPIDispatch func(w http.ResponseWriter, r *http.Request, apiID, invo
 // handler. It returns false when the service does not own urlID.
 type functionURLDispatch func(w http.ResponseWriter, r *http.Request, urlID string) bool
 
-// wellKnownJWKSSuffix is the fixed tail of a per-pool JWKS path
-// (/{id}/.well-known/jwks.json). Such routes go on a dedicated mux because
-// their pattern formally collides with S3's wildcard routes in the main mux:
-// GET implies HEAD, so GET /{id}/.well-known/jwks.json overlaps S3's explicit
-// HEAD /{bucket}/{key...} with neither pattern more specific — which makes the
-// shared http.ServeMux panic at registration.
+// wellKnownSuffixes are the fixed tails of the documents that a token verifier
+// gets per pool, as in /{id}/.well-known/jwks.json. Such routes go on a
+// dedicated mux because their patterns formally collide with S3's wildcard
+// routes in the main mux: GET implies HEAD, so GET
+// /{id}/.well-known/jwks.json overlaps S3's explicit HEAD /{bucket}/{key...}
+// with neither pattern more specific — which makes the shared http.ServeMux
+// panic at registration.
 //
-// JWKS is published unsigned, so it cannot live on a SigV4 scope router: a
-// token verifier fetches it with a plain GET and never signs.
-const wellKnownJWKSSuffix = "/.well-known/jwks.json"
+// They are published unsigned, so they cannot live on a SigV4 scope router: a
+// token verifier fetches them with a plain GET and never signs.
+var wellKnownSuffixes = []string{"/.well-known/jwks.json", "/.well-known/openid-configuration"}
 
 // Router is the HTTP router for kumo.
 type Router struct {
@@ -50,7 +52,7 @@ type Router struct {
 	routes              []Route
 	prefixRouters       map[string]*http.ServeMux // Separate routers for services with prefixes
 	scopeRouters        map[string]*http.ServeMux // Routers keyed by SigV4 signing name
-	wellKnownMux        *http.ServeMux            // Dedicated mux for /{id}/.well-known/jwks.json
+	wellKnownMux        *http.ServeMux            // Dedicated mux for wellKnownSuffixes
 	executeAPIHandlers  []executeAPIDispatch
 	functionURLHandlers []functionURLDispatch
 	linkActions         map[string]http.HandlerFunc // GET /?Action=<name> links, by action
@@ -145,9 +147,9 @@ func (r *Router) Handle(method, pattern string, handler http.HandlerFunc) {
 		Handler: handler,
 	})
 
-	// Well-known JWKS routes go on a dedicated mux, isolated from the S3
+	// Well-known routes go on a dedicated mux, isolated from the S3
 	// wildcard routes they would otherwise conflict with in the main mux.
-	if isWellKnownJWKSPath(pattern) {
+	if isWellKnownPath(pattern) {
 		if r.wellKnownMux == nil {
 			r.wellKnownMux = http.NewServeMux()
 		}
@@ -201,19 +203,17 @@ func extractRoutePrefix(pattern string) string {
 	return ""
 }
 
-// isWellKnownJWKSPath reports whether path (or a route pattern) has the exact
-// shape /{id}/.well-known/jwks.json — three segments, the last two literal.
-// Deeper paths such as /{bucket}/key/.well-known/jwks.json are not matched, so
-// only an object stored at a bucket's literal .well-known/jwks.json key is an
-// (irreducible) collision with a real JWKS request.
-func isWellKnownJWKSPath(path string) bool {
-	if !strings.HasSuffix(path, wellKnownJWKSSuffix) {
-		return false
-	}
+// isWellKnownPath reports whether path (or a route pattern) has the exact shape
+// of /{id} followed by one of wellKnownSuffixes. Deeper paths such as
+// /{bucket}/key/.well-known/jwks.json are not matched, so only an object stored
+// at a bucket's literal .well-known key of one of them is an (irreducible)
+// collision with a real request for it.
+func isWellKnownPath(path string) bool {
+	return slices.ContainsFunc(wellKnownSuffixes, func(suffix string) bool {
+		id, ok := strings.CutSuffix(path, suffix)
 
-	id := strings.TrimSuffix(path, wellKnownJWKSSuffix)
-
-	return len(id) > 1 && id[0] == '/' && !strings.Contains(id[1:], "/")
+		return ok && len(id) > 1 && id[0] == '/' && !strings.Contains(id[1:], "/")
+	})
 }
 
 // hasPathPrefix reports whether path starts with prefix on a path
@@ -314,10 +314,10 @@ func (r *Router) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 
-	// Per-pool JWKS lives on a dedicated mux (see wellKnownJWKSSuffix). It is
-	// dispatched here, before S3 virtual-host rewriting, because a JWKS request
-	// arrives on the plain host rather than a bucket vhost.
-	if r.wellKnownMux != nil && isWellKnownJWKSPath(req.URL.Path) {
+	// Per-pool documents live on a dedicated mux (see wellKnownSuffixes). They
+	// are dispatched here, before S3 virtual-host rewriting, because such a
+	// request arrives on the plain host rather than a bucket vhost.
+	if r.wellKnownMux != nil && isWellKnownPath(req.URL.Path) {
 		r.wellKnownMux.ServeHTTP(w, req)
 
 		return

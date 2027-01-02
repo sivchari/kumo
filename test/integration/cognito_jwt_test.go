@@ -66,6 +66,30 @@ func fetchJWKS(t *testing.T, userPoolID string) (cognitoJWK, *rsa.PublicKey, boo
 	return key, &rsa.PublicKey{N: new(big.Int).SetBytes(n), E: int(new(big.Int).SetBytes(e).Int64())}, true
 }
 
+// fetchDiscovery gets the OpenID Connect discovery document of an issuer, and
+// returns nil when it serves none.
+func fetchDiscovery(t *testing.T, issuer string) map[string]any {
+	t.Helper()
+
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, issuer+"/.well-known/openid-configuration", http.NoBody)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	var document map[string]any
+	if resp.StatusCode != http.StatusOK || json.NewDecoder(resp.Body).Decode(&document) != nil {
+		return nil
+	}
+
+	return document
+}
+
 // verifyJWT checks a token against the published key as an authorizer does, and
 // returns its claims.
 func verifyJWT(t *testing.T, token, kid string, public *rsa.PublicKey) map[string]any {
@@ -196,6 +220,17 @@ func TestCognito_Tokens(t *testing.T) {
 	}
 
 	issuer := testEndpoint() + "/" + poolID
+
+	// A library that knows only the issuer of a token finds the key from it.
+	discovery := fetchDiscovery(t, issuer)
+	if discovery["issuer"] != issuer || discovery["jwks_uri"] != issuer+"/.well-known/jwks.json" {
+		t.Errorf("openid-configuration = %v, want the issuer %s and its JWKS", discovery, issuer)
+	}
+
+	// Cognito's client IDs are letters and digits only.
+	if strings.Trim(clientID, "abcdefghijklmnopqrstuvwxyz0123456789") != "" {
+		t.Errorf("client ID %s has more than letters and digits", clientID)
+	}
 
 	for flow, result := range map[string]*types.AuthenticationResultType{
 		"InitiateAuth": signedIn.AuthenticationResult, "AdminInitiateAuth": asAdmin(clientID),

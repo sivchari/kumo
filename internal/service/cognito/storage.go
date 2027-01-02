@@ -363,7 +363,8 @@ func (s *MemoryStorage) CreateUserPoolClient(_ context.Context, req *CreateUserP
 		return nil, &ServiceError{Code: errUserPoolNotFound, Message: msgUserPoolNotFound}
 	}
 
-	clientID := uuid.New().String()[:26]
+	// A client ID of Cognito is letters and digits.
+	clientID := strings.ToLower(rand.Text())
 	now := time.Now()
 
 	client := &UserPoolClient{
