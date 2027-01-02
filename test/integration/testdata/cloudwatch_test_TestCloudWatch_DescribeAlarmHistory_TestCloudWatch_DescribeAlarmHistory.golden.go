@@ -5,7 +5,7 @@
     2
   ],
   "counts": {
-    "afterDelete": 5,
+    "afterDelete": 6,
     "aroundNow": 4,
     "composite": 0,
     "contributor": 0,

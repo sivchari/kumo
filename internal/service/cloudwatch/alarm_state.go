@@ -33,10 +33,12 @@ func WithStateReasonData(data string) SetAlarmStateOption {
 
 // alarmDelivery is what the actions of an alarm are told about its new state.
 type alarmDelivery struct {
+	alarm        *Alarm
 	publisher    SNSPublisher
 	arns         []string
 	subject      string
 	notification *alarmNotification
+	changedAt    time.Time
 }
 
 // SetAlarmState sets the state of an alarm. When the state value changes, it
@@ -107,7 +109,7 @@ func (s *MemoryStorage) setStateLocked(alarm *Alarm, state alarmState) *alarmDel
 		return nil
 	}
 
-	s.recordStateUpdate(alarm, previous.value, previous.reason)
+	s.recordStateUpdate(alarm, previous)
 
 	if !alarm.ActionsEnabled || s.snsPublisher == nil {
 		return nil
@@ -120,6 +122,8 @@ func (s *MemoryStorage) setStateLocked(alarm *Alarm, state alarmState) *alarmDel
 	}
 
 	return &alarmDelivery{
+		alarm:        alarm,
+		changedAt:    alarm.StateUpdatedAt,
 		publisher:    s.snsPublisher,
 		arns:         slices.Clone(actions[state.value]),
 		subject:      fmt.Sprintf("%s: %q in %s", state.value, alarm.AlarmName, s.region),
@@ -140,6 +144,31 @@ func (s *MemoryStorage) deliver(ctx context.Context, delivery *alarmDelivery) {
 	}
 
 	for _, arn := range delivery.arns {
-		_ = delivery.publisher.Publish(ctx, arn, string(body), delivery.subject)
+		err := delivery.publisher.Publish(ctx, arn, string(body), delivery.subject)
+		s.recordAction(delivery, arn, string(body), err)
 	}
+}
+
+// recordAction appends the history item for one action, which failed with err
+// unless it is nil.
+func (s *MemoryStorage) recordAction(delivery *alarmDelivery, arn, message string, err error) {
+	data := alarmActionHistoryData{
+		Version:              alarmHistoryDataVersion,
+		ActionState:          actionSucceeded,
+		StateUpdateTimestamp: delivery.changedAt.UnixMilli(),
+		NotificationResource: arn,
+		PublishedMessage:     message,
+	}
+	summary := "Successfully executed action " + arn
+
+	if err != nil {
+		data.ActionState, data.Error = actionFailed, err.Error()
+		summary = "Failed to execute action " + arn
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.appendHistory(delivery.alarm, historyItemAction, summary, data)
+	s.saveLocked()
 }

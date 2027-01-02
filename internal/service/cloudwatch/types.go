@@ -573,6 +573,9 @@ const (
 	alarmTypeMetricAlarm           = "MetricAlarm"
 	historyItemConfigurationUpdate = "ConfigurationUpdate"
 	historyItemStateUpdate         = "StateUpdate"
+	historyItemAction              = "Action"
+	actionSucceeded                = "Succeeded"
+	actionFailed                   = "Failed"
 	scanByTimestampAscending       = "TimestampAscending"
 	scanByTimestampDescending      = "TimestampDescending"
 	maxAlarmHistoryRecords         = 100
@@ -589,7 +592,7 @@ var (
 	validAlarmTypes       = []string{"CompositeAlarm", alarmTypeMetricAlarm, "LogAlarm"}
 	validStateValues      = []string{stateOK, stateAlarm, stateInsufficientData}
 	validHistoryItemTypes = []string{
-		historyItemConfigurationUpdate, historyItemStateUpdate, "Action",
+		historyItemConfigurationUpdate, historyItemStateUpdate, historyItemAction,
 		"AlarmContributorStateUpdate", "AlarmContributorAction",
 	}
 )
@@ -741,6 +744,17 @@ type alarmStateHistoryData struct {
 }
 
 type alarmHistoryState struct {
-	StateValue  string `json:"stateValue"`
-	StateReason string `json:"stateReason"`
+	StateValue      string          `json:"stateValue"`
+	StateReason     string          `json:"stateReason"`
+	StateReasonData json.RawMessage `json:"stateReasonData,omitempty"`
+}
+
+// alarmActionHistoryData is the HistoryData of an action of an alarm.
+type alarmActionHistoryData struct {
+	Version              string `json:"version"`
+	ActionState          string `json:"actionState"` // Succeeded or Failed
+	StateUpdateTimestamp int64  `json:"stateUpdateTimestamp"`
+	NotificationResource string `json:"notificationResource"`
+	PublishedMessage     string `json:"publishedMessage"`
+	Error                string `json:"error,omitempty"`
 }
