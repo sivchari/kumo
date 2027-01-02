@@ -234,6 +234,8 @@ func TestIAM_UserLifecycle(t *testing.T) {
 	_, err = client.UpdateUser(ctx, &iam.UpdateUserInput{UserName: aws.String(iamMissing), NewUserName: aws.String("x")})
 	refused.add(t, "rename_missing_user", err)
 
+	// An update that names nothing new succeeds.
+	iamOK[*iam.UpdateUserOutput](t)(client.UpdateUser(ctx, &iam.UpdateUserInput{UserName: old}))
 	iamOK[*iam.UpdateUserOutput](t)(client.UpdateUser(ctx, &iam.UpdateUserInput{
 		UserName: old, NewUserName: renamed, NewPath: aws.String("/iam-user-renamed/"),
 	}))
@@ -356,6 +358,13 @@ func TestIAM_RoleLifecycle(t *testing.T) {
 		RoleName: role, PolicyDocument: aws.String(strings.ReplaceAll(iamTrustPolicy, "ec2", "lambda")),
 	}))
 	golden.New(t, iamIgnore).Assert(t.Name()+"_trust_updated", get())
+
+	// A listing encodes the trust policy as GetRole does.
+	listed := iamOK[*iam.ListRolesOutput](t)(client.ListRoles(ctx, &iam.ListRolesInput{PathPrefix: aws.String("/iam-role/")}))
+	if len(listed.Roles) != 1 ||
+		aws.ToString(listed.Roles[0].AssumeRolePolicyDocument) != aws.ToString(get().Role.AssumeRolePolicyDocument) {
+		t.Errorf("listed roles = %+v", listed.Roles)
+	}
 
 	iamOK[*iam.DeleteRoleOutput](t)(client.DeleteRole(ctx, &iam.DeleteRoleInput{RoleName: role}))
 

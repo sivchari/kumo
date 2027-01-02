@@ -423,6 +423,25 @@ func TestIAM_InlinePolicies(t *testing.T) {
 	}
 
 	golden.New(t).Assert(t.Name()+"_refused", refused)
+
+	// Nothing is read from or written to an entity that does not exist, and an
+	// empty document is no document.
+	absent := aws.String(iamMissing)
+	unusable := iamRefusals{}
+
+	for _, e := range []iamEntity{iamUserEntity(t, client, absent), iamGroupEntity(t, client, absent)} {
+		unusable.add(t, e.kind+"_put", e.put("inline-a", iamS3ReadPolicy))
+
+		_, err := e.get("inline-a")
+		unusable.add(t, e.kind+"_get", err)
+		_, err = e.list()
+		unusable.add(t, e.kind+"_list", err)
+		_, err = e.attached(nil)
+		unusable.add(t, e.kind+"_list_attached", err)
+		unusable.add(t, e.kind+"_put_empty_document", e.put("inline-a", ""))
+	}
+
+	golden.New(t).Assert(t.Name()+"_missing", unusable)
 }
 
 func TestIAM_PolicyVersions(t *testing.T) {
@@ -608,6 +627,17 @@ func TestIAM_Tags(t *testing.T) {
 	// One tag is left, so 49 more reach the quota of 50.
 	iamOK[*iam.TagUserOutput](t)(client.TagUser(ctx, &iam.TagUserInput{UserName: user, Tags: many}))
 	tagUser("fifty_first_tag", tag("extra", "v"))
+
+	// A refused request changes nothing, not even a tag it would have replaced.
+	tagUser("replacement_over_quota", tag("name", "changed"), tag("extra", "v"))
+
+	kept := iamOK[*iam.ListUserTagsOutput](t)(client.ListUserTags(ctx, &iam.ListUserTagsInput{UserName: user}))
+	if !slices.ContainsFunc(kept.Tags, func(k types.Tag) bool {
+		return aws.ToString(k.Key) == "name" && aws.ToString(k.Value) == "second"
+	}) {
+		t.Errorf("a refused request changed the tags: %+v", kept.Tags)
+	}
+
 	tagUser("duplicate_keys", tag("Dup", "1"), tag("dup", "2"))
 	tagUser("too_many_in_a_request", append(many, tag("a", "1"), tag("b", "2"))...)
 	tagUser("no_tags", []types.Tag{}...)

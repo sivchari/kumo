@@ -60,6 +60,19 @@ func TestIAM_Groups(t *testing.T) {
 
 	golden.New(t, iamIgnore).Assert(t.Name()+"_member", membership())
 
+	// A policy read by another spelling of the group names it as it was created.
+	inline := aws.String("inline")
+	iamOK[*iam.PutGroupPolicyOutput](t)(client.PutGroupPolicy(ctx, &iam.PutGroupPolicyInput{
+		GroupName: group, PolicyName: inline, PolicyDocument: aws.String(iamS3ReadPolicy),
+	}))
+	read := iamOK[*iam.GetGroupPolicyOutput](t)(client.GetGroupPolicy(ctx, &iam.GetGroupPolicyInput{GroupName: other, PolicyName: inline}))
+
+	if got := aws.ToString(read.GroupName); got != *group {
+		t.Errorf("group of the policy = %q, want %s", got, *group)
+	}
+
+	iamOK[*iam.DeleteGroupPolicyOutput](t)(client.DeleteGroupPolicy(ctx, &iam.DeleteGroupPolicyInput{GroupName: group, PolicyName: inline}))
+
 	_, err := client.CreateGroup(ctx, &iam.CreateGroupInput{GroupName: other})
 	refused.add(t, "create_duplicate_by_another_case", err)
 	_, err = client.DeleteGroup(ctx, &iam.DeleteGroupInput{GroupName: group})

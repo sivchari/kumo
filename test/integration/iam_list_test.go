@@ -350,6 +350,7 @@ func TestIAM_Lists(t *testing.T) {
 	// A marker belongs to the list, and the parent, that issued it.
 	invalid("marker of another list", lists["ListRoles"], nil, markers["ListUsers"])
 	invalid("garbage marker", lists["ListUsers"], nil, aws.String("not-a-marker"))
+	invalid("marker that is not base64", lists["ListUsers"], nil, aws.String("%%%"))
 	invalid("marker of another user", iamLists(t, client, b, arn)["ListUserPolicies"], nil, markers["ListUserPolicies"])
 	invalid("marker of another group", iamLists(t, client, b, arn)["GetGroup"], nil, markers["GetGroup"])
 	invalid("MaxItems 0", lists["ListUsers"], aws.Int32(0), nil)

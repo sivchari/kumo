@@ -44,6 +44,11 @@
     "HTTPStatus": 400,
     "Message": "1 validation error detected: Value null at 'tags' failed to satisfy constraint: Member must not be null"
   },
+  "replacement_over_quota": {
+    "Code": "LimitExceeded",
+    "HTTPStatus": 409,
+    "Message": "Cannot exceed quota for UserTags: 50"
+  },
   "tag_missing_role": {
     "Code": "NoSuchEntity",
     "HTTPStatus": 404,
