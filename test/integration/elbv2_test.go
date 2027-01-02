@@ -322,8 +322,13 @@ func elbv2Health(t *testing.T, client *elasticloadbalancingv2.Client, group *str
 
 	lines := make([]string, 0, len(out.TargetHealthDescriptions))
 	for _, d := range out.TargetHealthDescriptions {
-		lines = append(lines, fmt.Sprintf("%s port=%d zone=%s %s", aws.ToString(d.Target.Id),
-			aws.ToInt32(d.Target.Port), aws.ToString(d.Target.AvailabilityZone), d.TargetHealth.State))
+		line := fmt.Sprintf("%s port=%d zone=%s %s", aws.ToString(d.Target.Id),
+			aws.ToInt32(d.Target.Port), aws.ToString(d.Target.AvailabilityZone), d.TargetHealth.State)
+		if d.TargetHealth.Reason != "" {
+			line += fmt.Sprintf(" %s: %s", d.TargetHealth.Reason, aws.ToString(d.TargetHealth.Description))
+		}
+
+		lines = append(lines, line)
 	}
 
 	return lines
@@ -338,9 +343,10 @@ func TestELBv2_TargetHealth(t *testing.T) {
 	})
 
 	// A target of a group that no load balancer uses is not checked.
-	if _, err := client.CreateListener(ctx, &elasticloadbalancingv2.CreateListenerInput{
+	listener, err := client.CreateListener(ctx, &elasticloadbalancingv2.CreateListenerInput{
 		LoadBalancerArn: lb, Protocol: types.ProtocolEnumHttp, Port: aws.Int32(80), DefaultActions: elbv2Forward(group),
-	}); err != nil {
+	})
+	if err != nil {
 		t.Fatal(err)
 	}
 
@@ -374,6 +380,28 @@ func TestELBv2_TargetHealth(t *testing.T) {
 	}
 
 	states["4 one deregistered"] = elbv2Health(t, client, group)
+
+	// The same ID on another port is another target, and one registered without a
+	// port has that of the group.
+	register(types.TargetDescription{Id: second.Id}, first)
+
+	states["5 same ID twice"] = elbv2Health(t, client, group)
+
+	if _, err := client.DeregisterTargets(ctx, &elasticloadbalancingv2.DeregisterTargetsInput{
+		TargetGroupArn: group, Targets: []types.TargetDescription{second},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	states["6 one port deregistered"] = elbv2Health(t, client, group)
+
+	if _, err := client.DeleteListener(ctx, &elasticloadbalancingv2.DeleteListenerInput{
+		ListenerArn: listener.Listeners[0].ListenerArn,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	states["7 group out of use"] = elbv2Health(t, client, group)
 
 	golden.New(t, golden.WithIgnoreOrder(false)).Assert(t.Name(), states)
 

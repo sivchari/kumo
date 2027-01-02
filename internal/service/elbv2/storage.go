@@ -181,7 +181,19 @@ func (m *MemoryStorage) UnmarshalJSON(data []byte) error {
 		m.Targets = make(map[string][]Target)
 	}
 
+	m.upgradeLocked()
+
 	return nil
+}
+
+// upgradeLocked completes state that an earlier version saved.
+func (m *MemoryStorage) upgradeLocked() {
+	// Targets registered without a port were stored without one.
+	for arn, targets := range m.Targets {
+		if group, ok := m.TargetGroups[arn]; ok {
+			m.Targets[arn] = withDefaultPort(targets, group.Port)
+		}
+	}
 }
 
 // saveLocked persists the current state to disk while the caller holds the lock.
@@ -713,69 +725,71 @@ func (m *MemoryStorage) DescribeTargetGroups(_ context.Context, arns, names []st
 	return result, nil
 }
 
-// RegisterTargets registers targets with a target group.
+// RegisterTargets registers targets with a target group. A target is an ID and
+// a port, which is that of the group when the request names none.
 func (m *MemoryStorage) RegisterTargets(_ context.Context, targetGroupArn string, targets []Target) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if _, ok := m.TargetGroups[targetGroupArn]; !ok {
+	group, ok := m.TargetGroups[targetGroupArn]
+	if !ok {
 		return &Error{
 			Code:    errTargetGroupNotFound,
 			Message: fmt.Sprintf("Target group '%s' not found", targetGroupArn),
 		}
 	}
 
-	existingTargets := m.Targets[targetGroupArn]
-	existingSet := make(map[string]bool)
+	registered := m.Targets[targetGroupArn]
 
-	for _, t := range existingTargets {
-		existingSet[t.ID] = true
-	}
-
-	for _, t := range targets {
-		if !existingSet[t.ID] {
-			existingTargets = append(existingTargets, t)
+	for _, t := range withDefaultPort(targets, group.Port) {
+		if !containsTarget(registered, t) {
+			registered = append(registered, t)
 		}
 	}
 
-	m.Targets[targetGroupArn] = existingTargets
+	m.Targets[targetGroupArn] = registered
 
 	m.saveLocked()
 
 	return nil
 }
 
-// DeregisterTargets deregisters targets from a target group.
+// DeregisterTargets deregisters targets from a target group, each identified as
+// in RegisterTargets.
 func (m *MemoryStorage) DeregisterTargets(_ context.Context, targetGroupArn string, targets []Target) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if _, ok := m.TargetGroups[targetGroupArn]; !ok {
+	group, ok := m.TargetGroups[targetGroupArn]
+	if !ok {
 		return &Error{
 			Code:    errTargetGroupNotFound,
 			Message: fmt.Sprintf("Target group '%s' not found", targetGroupArn),
 		}
 	}
 
-	removeSet := make(map[string]bool)
-	for _, t := range targets {
-		removeSet[t.ID] = true
-	}
-
-	existingTargets := m.Targets[targetGroupArn]
-	newTargets := make([]Target, 0, len(existingTargets))
-
-	for _, t := range existingTargets {
-		if !removeSet[t.ID] {
-			newTargets = append(newTargets, t)
-		}
-	}
-
-	m.Targets[targetGroupArn] = newTargets
+	gone := withDefaultPort(targets, group.Port)
+	m.Targets[targetGroupArn] = slices.DeleteFunc(slices.Clone(m.Targets[targetGroupArn]), func(t Target) bool {
+		return containsTarget(gone, t)
+	})
 
 	m.saveLocked()
 
 	return nil
+}
+
+// withDefaultPort returns targets with port given to those that name none.
+func withDefaultPort(targets []Target, port int) []Target {
+	out := slices.Clone(targets)
+	for i := range out {
+		out[i].Port = cmp.Or(out[i].Port, port)
+	}
+
+	return out
+}
+
+func containsTarget(targets []Target, want Target) bool {
+	return slices.ContainsFunc(targets, func(t Target) bool { return t.ID == want.ID && t.Port == want.Port })
 }
 
 // CreateListener creates a new listener.
@@ -1433,44 +1447,42 @@ func (l *Listener) completeSecurity() {
 	}
 }
 
-// DescribeTargetHealth returns the health of registered targets in a target
-// group. kumo does not run real health checks, so every registered target is
-// reported as "healthy". An empty Targets request returns the full set; a
-// non-empty Targets request filters to those exact targets and reports
-// "unused" for any target not currently registered.
+// DescribeTargetHealth returns the health of the targets asked for, and of the
+// registered ones when targets is empty. kumo runs no health checks: a target is
+// healthy when it is registered in a group that a load balancer uses, and
+// unused otherwise.
 func (m *MemoryStorage) DescribeTargetHealth(_ context.Context, targetGroupArn string, targets []Target) ([]TargetDescription, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	if _, ok := m.TargetGroups[targetGroupArn]; !ok {
+	group, ok := m.TargetGroups[targetGroupArn]
+	if !ok {
 		return nil, &Error{Code: errTargetGroupNotFound, Message: "Target group '" + targetGroupArn + "' not found"}
 	}
 
 	registered := m.Targets[targetGroupArn]
+	inUse := len(m.loadBalancersByTargetGroupLocked()[targetGroupArn]) > 0
 
-	if len(targets) == 0 {
-		out := make([]TargetDescription, 0, len(registered))
-		for _, t := range registered {
-			out = append(out, TargetDescription{Target: t, HealthState: "healthy"})
-		}
-
-		return out, nil
+	wanted := withDefaultPort(targets, group.Port)
+	if len(wanted) == 0 {
+		wanted = registered
 	}
 
-	out := make([]TargetDescription, 0, len(targets))
+	out := make([]TargetDescription, 0, len(wanted))
 
-	for _, want := range targets {
-		state := "unused"
+	for _, t := range wanted {
+		d := TargetDescription{Target: t, HealthState: "healthy"}
 
-		for _, t := range registered {
-			if t.ID == want.ID && (want.Port == 0 || t.Port == want.Port) {
-				state = "healthy"
-
-				break
-			}
+		switch {
+		case !containsTarget(registered, t):
+			d.HealthState, d.Reason = "unused", "Target.NotRegistered"
+			d.Description = "The target is not registered with the target group."
+		case !inUse:
+			d.HealthState, d.Reason = "unused", "Target.NotInUse"
+			d.Description = "The target group is not used by any load balancer."
 		}
 
-		out = append(out, TargetDescription{Target: want, HealthState: state})
+		out = append(out, d)
 	}
 
 	return out, nil

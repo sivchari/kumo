@@ -32,9 +32,23 @@ func (s *Service) RegisterInstance(ctx context.Context, targetGroupARN, instance
 	return nil
 }
 
-// DeregisterInstance removes an instance from a target group.
+// DeregisterInstance removes an instance from a target group, on every port it
+// is registered on.
 func (s *Service) DeregisterInstance(ctx context.Context, targetGroupARN, instanceID string) error {
-	if err := s.storage.DeregisterTargets(ctx, targetGroupARN, []Target{{ID: instanceID}}); err != nil {
+	registered, err := s.storage.DescribeTargetHealth(ctx, targetGroupARN, nil)
+	if err != nil {
+		return fmt.Errorf("failed to list the targets of %s: %w", targetGroupARN, err)
+	}
+
+	var targets []Target
+
+	for i := range registered {
+		if registered[i].Target.ID == instanceID {
+			targets = append(targets, registered[i].Target)
+		}
+	}
+
+	if err := s.storage.DeregisterTargets(ctx, targetGroupARN, targets); err != nil {
 		return fmt.Errorf("failed to deregister %s: %w", instanceID, err)
 	}
 
