@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 	"sync"
 	"time"
 
@@ -27,6 +29,7 @@ const (
 	msgInvalidMethodID     = "Invalid method identifier specified"
 	msgInvalidDeploymentID = "Invalid deployment identifier specified"
 	msgInvalidAuthorizerID = "Invalid authorizer identifier specified"
+	msgInvalidLimit        = "Invalid limit"
 )
 
 // Storage defines the API Gateway storage interface.
@@ -274,25 +277,16 @@ func (s *MemoryStorage) GetRestAPI(_ context.Context, restAPIID string) (*RestAP
 }
 
 // GetRestAPIs returns all REST APIs.
-func (s *MemoryStorage) GetRestAPIs(_ context.Context, limit int32, _ string) ([]*RestAPI, string, error) {
+func (s *MemoryStorage) GetRestAPIs(_ context.Context, limit int32, position string) ([]*RestAPI, string, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	if limit <= 0 {
-		limit = 25
-	}
-
-	var apis []*RestAPI
-
+	apis := make([]*RestAPI, 0, len(s.RestAPIs))
 	for _, data := range s.RestAPIs {
 		apis = append(apis, data.API.clone())
-
-		if int32(len(apis)) >= limit { //nolint:gosec // slice length bounded by limit parameter
-			break
-		}
 	}
 
-	return apis, "", nil
+	return pageOf(apis, func(api *RestAPI) string { return createdKey(api.CreatedDate, api.ID) }, limit, position)
 }
 
 // DeleteRestAPI deletes a REST API.
@@ -363,7 +357,7 @@ func (s *MemoryStorage) GetResource(_ context.Context, restAPIID, resourceID str
 }
 
 // GetResources returns all resources for a REST API.
-func (s *MemoryStorage) GetResources(_ context.Context, restAPIID string, limit int32, _ string) ([]*Resource, string, error) {
+func (s *MemoryStorage) GetResources(_ context.Context, restAPIID string, limit int32, position string) ([]*Resource, string, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -372,21 +366,13 @@ func (s *MemoryStorage) GetResources(_ context.Context, restAPIID string, limit 
 		return nil, "", &ServiceError{Code: errRestAPINotFound, Message: msgInvalidRestAPIID}
 	}
 
-	if limit <= 0 {
-		limit = 25
-	}
-
-	var resources []*Resource
-
+	resources := make([]*Resource, 0, len(data.Resources))
 	for _, r := range data.Resources {
 		resources = append(resources, r.clone())
-
-		if int32(len(resources)) >= limit { //nolint:gosec // slice length bounded by limit parameter
-			break
-		}
 	}
 
-	return resources, "", nil
+	// Two resources can share a path in snapshots of earlier versions.
+	return pageOf(resources, func(r *Resource) string { return r.Path + "\x00" + r.ID }, limit, position)
 }
 
 // DeleteResource deletes a resource.
@@ -640,7 +626,7 @@ func (s *MemoryStorage) GetDeployment(_ context.Context, restAPIID, deploymentID
 }
 
 // GetDeployments returns all deployments.
-func (s *MemoryStorage) GetDeployments(_ context.Context, restAPIID string, limit int32, _ string) ([]*Deployment, string, error) {
+func (s *MemoryStorage) GetDeployments(_ context.Context, restAPIID string, limit int32, position string) ([]*Deployment, string, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -649,21 +635,12 @@ func (s *MemoryStorage) GetDeployments(_ context.Context, restAPIID string, limi
 		return nil, "", &ServiceError{Code: errRestAPINotFound, Message: msgInvalidRestAPIID}
 	}
 
-	if limit <= 0 {
-		limit = 25
-	}
-
-	var deployments []*Deployment
-
+	deployments := make([]*Deployment, 0, len(data.Deployments))
 	for _, d := range data.Deployments {
 		deployments = append(deployments, d.clone())
-
-		if int32(len(deployments)) >= limit { //nolint:gosec // slice length bounded by limit parameter
-			break
-		}
 	}
 
-	return deployments, "", nil
+	return pageOf(deployments, func(d *Deployment) string { return createdKey(d.CreatedDate, d.ID) }, limit, position)
 }
 
 // DeleteDeployment deletes a deployment.
@@ -752,8 +729,8 @@ func (s *MemoryStorage) GetStages(_ context.Context, restAPIID string) ([]*Stage
 
 	var stages []*Stage
 
-	for _, stage := range data.Stages {
-		stages = append(stages, stage.clone())
+	for _, name := range slices.Sorted(maps.Keys(data.Stages)) {
+		stages = append(stages, data.Stages[name].clone())
 	}
 
 	return stages, nil

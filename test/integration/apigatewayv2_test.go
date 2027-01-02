@@ -34,6 +34,47 @@ func createHTTPAPI(t *testing.T, client *apigatewayv2.Client, name string) *stri
 	return out.ApiId
 }
 
+// A list is read in pages of maxResults items, each from where the one before
+// ended.
+// https://docs.aws.amazon.com/apigatewayv2/latest/api-reference/apis-apiid-routes.html
+func TestAPIGatewayV2_Paging(t *testing.T) {
+	client := executeAPIV2Client(t)
+	apiID := createHTTPAPI(t, client, "apigwv2-paging")
+
+	for _, key := range []string{"GET /c", "GET /a", "GET /b"} {
+		httpRoute(t, client, &apigatewayv2.CreateRouteInput{ApiId: apiID, RouteKey: aws.String(key)})
+	}
+
+	var (
+		pages []string
+		token *string
+	)
+
+	for {
+		out, err := client.GetRoutes(t.Context(), &apigatewayv2.GetRoutesInput{
+			ApiId: apiID, MaxResults: aws.String("2"), NextToken: token,
+		})
+		if err != nil {
+			t.Fatalf("GetRoutes: %v", err)
+		}
+
+		keys := make([]string, 0, len(out.Items))
+		for _, route := range out.Items {
+			keys = append(keys, aws.ToString(route.RouteKey))
+		}
+
+		pages = append(pages, strings.Join(keys, ", "))
+
+		if token = out.NextToken; token == nil || len(pages) > 2 {
+			break
+		}
+	}
+
+	if want := []string{"GET /a, GET /b", "GET /c"}; !slices.Equal(pages, want) {
+		t.Errorf("pages = %q, want %q", pages, want)
+	}
+}
+
 // requireHTTPNotFound fails the test unless err is API Gateway v2's
 // NotFoundException.
 func requireHTTPNotFound(t *testing.T, err error) {

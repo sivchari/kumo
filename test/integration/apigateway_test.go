@@ -5,6 +5,7 @@ package integration
 import (
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"net/http"
 	"slices"
@@ -282,6 +283,63 @@ func TestAPIGateway_Redeploy(t *testing.T) {
 	_, replaced := deploy(apigateway.CreateDeploymentInput{Variables: map[string]string{"b": "2"}})
 	if !maps.Equal(replaced.Variables, map[string]string{"b": "2"}) {
 		t.Errorf("variables = %v, want only b", replaced.Variables)
+	}
+}
+
+// A list is read in pages of limit items, 25 unless the request says, each from
+// where the one before ended.
+// https://docs.aws.amazon.com/apigateway/latest/api/API_GetResources.html
+func TestAPIGateway_Paging(t *testing.T) {
+	client := executeAPIClient(t)
+	api := createRestAPI(t, client, "apigw-paging")
+	root := rootResourceID(t, client, api.Id)
+
+	want := []string{"/"}
+
+	for i := range 26 {
+		part := fmt.Sprintf("r%02d", i)
+		childResource(t, client, api.Id, root, part)
+
+		want = append(want, "/"+part)
+	}
+
+	first, err := client.GetResources(t.Context(), &apigateway.GetResourcesInput{RestApiId: api.Id})
+	if err != nil || len(first.Items) != 25 || first.Position == nil {
+		t.Fatalf("first page = %d resources, position %v, %v; want 25 and one", len(first.Items), first.Position, err)
+	}
+
+	var (
+		got   []string
+		sizes []int
+	)
+
+	pages := apigateway.NewGetResourcesPaginator(client, &apigateway.GetResourcesInput{
+		RestApiId: api.Id, Limit: aws.Int32(10),
+	})
+	for pages.HasMorePages() {
+		page, err := pages.NextPage(t.Context())
+		if err != nil {
+			t.Fatalf("GetResources: %v", err)
+		}
+
+		sizes = append(sizes, len(page.Items))
+
+		for _, resource := range page.Items {
+			got = append(got, aws.ToString(resource.Path))
+		}
+	}
+
+	if !slices.Equal(got, want) || !slices.Equal(sizes, []int{10, 10, 7}) {
+		t.Errorf("pages of %v hold %q, want 10, 10 and 7 of %q", sizes, got, want)
+	}
+
+	var badRequest *types.BadRequestException
+
+	_, err = client.GetResources(t.Context(), &apigateway.GetResourcesInput{
+		RestApiId: api.Id, Position: aws.String("not a position"),
+	})
+	if !errors.As(err, &badRequest) {
+		t.Errorf("a position nobody gave: %v, want a BadRequestException", err)
 	}
 }
 

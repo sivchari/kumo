@@ -66,12 +66,17 @@ func (s *Service) GetAPIs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	apis, next, ok := listPage(w, r, apis, func(a *API) string { return createdKey(a.CreatedDate, a.APIID) })
+	if !ok {
+		return
+	}
+
 	items := make([]APIResponse, 0, len(apis))
 	for _, api := range apis {
 		items = append(items, *toAPIResponse(api))
 	}
 
-	writeResponse(w, &APIsResponse{Items: items}, http.StatusOK)
+	writeResponse(w, &APIsResponse{Items: items, NextToken: next}, http.StatusOK)
 }
 
 // UpdateAPI handles the UpdateApi API.
@@ -162,12 +167,17 @@ func (s *Service) GetRoutes(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	routes, next, ok := listPage(w, r, routes, func(route *Route) string { return route.RouteKey + "\x00" + route.RouteID })
+	if !ok {
+		return
+	}
+
 	items := make([]Route, 0, len(routes))
 	for _, route := range routes {
 		items = append(items, *route)
 	}
 
-	writeResponse(w, &RoutesResponse{Items: items}, http.StatusOK)
+	writeResponse(w, &RoutesResponse{Items: items, NextToken: next}, http.StatusOK)
 }
 
 // UpdateRoute handles the UpdateRoute API.
@@ -264,12 +274,17 @@ func (s *Service) GetAuthorizers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	authorizers, next, ok := listPage(w, r, authorizers, func(a *Authorizer) string { return a.Name + "\x00" + a.AuthorizerID })
+	if !ok {
+		return
+	}
+
 	items := make([]Authorizer, 0, len(authorizers))
 	for _, authorizer := range authorizers {
 		items = append(items, *authorizer)
 	}
 
-	writeResponse(w, &AuthorizersResponse{Items: items}, http.StatusOK)
+	writeResponse(w, &AuthorizersResponse{Items: items, NextToken: next}, http.StatusOK)
 }
 
 // UpdateAuthorizer handles the UpdateAuthorizer API.
@@ -360,12 +375,17 @@ func (s *Service) GetIntegrations(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	integrations, next, ok := listPage(w, r, integrations, func(i *Integration) string { return i.IntegrationID })
+	if !ok {
+		return
+	}
+
 	items := make([]Integration, 0, len(integrations))
 	for _, integration := range integrations {
 		items = append(items, *integration)
 	}
 
-	writeResponse(w, &IntegrationsResponse{Items: items}, http.StatusOK)
+	writeResponse(w, &IntegrationsResponse{Items: items, NextToken: next}, http.StatusOK)
 }
 
 // UpdateIntegration handles the UpdateIntegration API.
@@ -456,12 +476,17 @@ func (s *Service) GetStages(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	stages, next, ok := listPage(w, r, stages, func(stage *Stage) string { return stage.StageName })
+	if !ok {
+		return
+	}
+
 	items := make([]StageResponse, 0, len(stages))
 	for _, stage := range stages {
 		items = append(items, *toStageResponse(stage))
 	}
 
-	writeResponse(w, &StagesResponse{Items: items}, http.StatusOK)
+	writeResponse(w, &StagesResponse{Items: items, NextToken: next}, http.StatusOK)
 }
 
 // UpdateStage handles the UpdateStage API.
@@ -546,12 +571,19 @@ func (s *Service) GetDeployments(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	deployments, next, ok := listPage(w, r, deployments, func(d *Deployment) string {
+		return createdKey(d.CreatedDate, d.DeploymentID)
+	})
+	if !ok {
+		return
+	}
+
 	items := make([]DeploymentResponse, 0, len(deployments))
 	for _, deployment := range deployments {
 		items = append(items, *toDeploymentResponse(deployment))
 	}
 
-	writeResponse(w, &DeploymentsResponse{Items: items}, http.StatusOK)
+	writeResponse(w, &DeploymentsResponse{Items: items, NextToken: next}, http.StatusOK)
 }
 
 // DeleteDeployment handles the DeleteDeployment API.

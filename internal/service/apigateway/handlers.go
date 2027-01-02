@@ -53,7 +53,14 @@ func (s *Service) GetRestAPI(w http.ResponseWriter, r *http.Request) {
 
 // GetRestAPIs handles the GetRestApis API.
 func (s *Service) GetRestAPIs(w http.ResponseWriter, r *http.Request) {
-	apis, nextPosition, err := s.storage.GetRestAPIs(r.Context(), 25, "")
+	limit, position, ok := pageRequest(r)
+	if !ok {
+		writeError(w, errBadRequest, msgInvalidLimit, http.StatusBadRequest)
+
+		return
+	}
+
+	apis, nextPosition, err := s.storage.GetRestAPIs(r.Context(), limit, position)
 	if err != nil {
 		handleError(w, err)
 
@@ -133,7 +140,14 @@ func (s *Service) GetResources(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	resources, nextPosition, err := s.storage.GetResources(r.Context(), parts[0], 25, "")
+	limit, position, ok := pageRequest(r)
+	if !ok {
+		writeError(w, errBadRequest, msgInvalidLimit, http.StatusBadRequest)
+
+		return
+	}
+
+	resources, nextPosition, err := s.storage.GetResources(r.Context(), parts[0], limit, position)
 	if err != nil {
 		handleError(w, err)
 
@@ -295,7 +309,14 @@ func (s *Service) GetDeployment(w http.ResponseWriter, r *http.Request) {
 func (s *Service) GetDeployments(w http.ResponseWriter, r *http.Request) {
 	restAPIID := extractDeploymentRestAPIID(r.URL.Path)
 
-	deployments, nextPosition, err := s.storage.GetDeployments(r.Context(), restAPIID, 25, "")
+	limit, position, ok := pageRequest(r)
+	if !ok {
+		writeError(w, errBadRequest, msgInvalidLimit, http.StatusBadRequest)
+
+		return
+	}
+
+	deployments, nextPosition, err := s.storage.GetDeployments(r.Context(), restAPIID, limit, position)
 	if err != nil {
 		handleError(w, err)
 
@@ -456,7 +477,21 @@ func (s *Service) GetAuthorizer(w http.ResponseWriter, r *http.Request) {
 func (s *Service) GetAuthorizers(w http.ResponseWriter, r *http.Request) {
 	restAPIID := extractAuthorizerRestAPIID(r.URL.Path)
 
-	authorizers, err := s.storage.GetAuthorizers(r.Context(), restAPIID)
+	limit, position, ok := pageRequest(r)
+	if !ok {
+		writeError(w, errBadRequest, msgInvalidLimit, http.StatusBadRequest)
+
+		return
+	}
+
+	all, err := s.storage.GetAuthorizers(r.Context(), restAPIID)
+	if err != nil {
+		handleError(w, err)
+
+		return
+	}
+
+	authorizers, nextPosition, err := pageOf(all, func(a *Authorizer) string { return a.Name + "\x00" + a.ID }, limit, position)
 	if err != nil {
 		handleError(w, err)
 
@@ -469,7 +504,7 @@ func (s *Service) GetAuthorizers(w http.ResponseWriter, r *http.Request) {
 		items[i] = *toAuthorizerResponse(a)
 	}
 
-	resp := &GetAuthorizersResponse{Items: items}
+	resp := &GetAuthorizersResponse{Items: items, Position: nextPosition}
 	writeResponse(w, resp, http.StatusOK)
 }
 
