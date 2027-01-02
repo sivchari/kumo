@@ -4,7 +4,7 @@
     "traffic-port",
     "/ready",
     30,
-    6,
+    5,
     5,
     2,
     {

@@ -113,7 +113,7 @@
       "traffic-port",
       "/",
       30,
-      6,
+      5,
       5,
       2,
       {
@@ -185,7 +185,7 @@
       "traffic-port",
       "/",
       30,
-      10,
+      5,
       5,
       2,
       {
@@ -279,6 +279,74 @@
       null
     ]
   },
+  "tcp-http": {
+    "attributes": [
+      {
+        "Key": "deregistration_delay.connection_termination.enabled",
+        "Value": "false"
+      },
+      {
+        "Key": "deregistration_delay.timeout_seconds",
+        "Value": "300"
+      },
+      {
+        "Key": "load_balancing.cross_zone.enabled",
+        "Value": "use_load_balancer_configuration"
+      },
+      {
+        "Key": "preserve_client_ip.enabled",
+        "Value": "true"
+      },
+      {
+        "Key": "proxy_protocol_v2.enabled",
+        "Value": "false"
+      },
+      {
+        "Key": "stickiness.enabled",
+        "Value": "false"
+      },
+      {
+        "Key": "stickiness.type",
+        "Value": "source_ip"
+      },
+      {
+        "Key": "target_group_health.dns_failover.minimum_healthy_targets.count",
+        "Value": "1"
+      },
+      {
+        "Key": "target_group_health.dns_failover.minimum_healthy_targets.percentage",
+        "Value": "off"
+      },
+      {
+        "Key": "target_group_health.unhealthy_state_routing.minimum_healthy_targets.count",
+        "Value": "1"
+      },
+      {
+        "Key": "target_group_health.unhealthy_state_routing.minimum_healthy_targets.percentage",
+        "Value": "off"
+      },
+      {
+        "Key": "target_health_state.unhealthy.connection_termination.enabled",
+        "Value": "true"
+      },
+      {
+        "Key": "target_health_state.unhealthy.draining_interval_seconds",
+        "Value": "0"
+      }
+    ],
+    "healthCheck": [
+      "HTTP",
+      "traffic-port",
+      "/",
+      30,
+      6,
+      5,
+      2,
+      {
+        "HttpCode": "200-399"
+      }
+    ]
+  },
   "tcp-ip": {
     "attributes": [
       {
@@ -343,6 +411,74 @@
       5,
       2,
       null
+    ]
+  },
+  "tls-https": {
+    "attributes": [
+      {
+        "Key": "deregistration_delay.connection_termination.enabled",
+        "Value": "false"
+      },
+      {
+        "Key": "deregistration_delay.timeout_seconds",
+        "Value": "300"
+      },
+      {
+        "Key": "load_balancing.cross_zone.enabled",
+        "Value": "use_load_balancer_configuration"
+      },
+      {
+        "Key": "preserve_client_ip.enabled",
+        "Value": "true"
+      },
+      {
+        "Key": "proxy_protocol_v2.enabled",
+        "Value": "false"
+      },
+      {
+        "Key": "stickiness.enabled",
+        "Value": "false"
+      },
+      {
+        "Key": "stickiness.type",
+        "Value": "source_ip"
+      },
+      {
+        "Key": "target_group_health.dns_failover.minimum_healthy_targets.count",
+        "Value": "1"
+      },
+      {
+        "Key": "target_group_health.dns_failover.minimum_healthy_targets.percentage",
+        "Value": "off"
+      },
+      {
+        "Key": "target_group_health.unhealthy_state_routing.minimum_healthy_targets.count",
+        "Value": "1"
+      },
+      {
+        "Key": "target_group_health.unhealthy_state_routing.minimum_healthy_targets.percentage",
+        "Value": "off"
+      },
+      {
+        "Key": "target_health_state.unhealthy.connection_termination.enabled",
+        "Value": "true"
+      },
+      {
+        "Key": "target_health_state.unhealthy.draining_interval_seconds",
+        "Value": "0"
+      }
+    ],
+    "healthCheck": [
+      "HTTPS",
+      "traffic-port",
+      "/",
+      30,
+      10,
+      5,
+      2,
+      {
+        "HttpCode": "200-399"
+      }
     ]
   },
   "udp": {
