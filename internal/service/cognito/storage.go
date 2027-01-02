@@ -487,7 +487,8 @@ func (s *MemoryStorage) AdminCreateUser(_ context.Context, req *AdminCreateUserR
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if _, ok := s.UserPools[req.UserPoolID]; !ok {
+	pool, ok := s.UserPools[req.UserPoolID]
+	if !ok {
 		return nil, &ServiceError{Code: errUserPoolNotFound, Message: msgUserPoolNotFound}
 	}
 
@@ -500,7 +501,7 @@ func (s *MemoryStorage) AdminCreateUser(_ context.Context, req *AdminCreateUserR
 		UserLastModified: now,
 		Enabled:          true,
 		UserStatus:       UserStatusForceChangePassword,
-		Password:         req.TemporaryPassword,
+		Password:         cmp.Or(req.TemporaryPassword, temporaryPassword(pool.minPasswordLength())),
 	}
 
 	if req.UserAttributes != nil {
@@ -766,7 +767,8 @@ func (s *MemoryStorage) Authenticate(_ context.Context, clientID, username, pass
 		return nil, &ServiceError{Code: errUserNotFound, Message: msgUserNotFound}
 	}
 
-	if user.Password != password {
+	// Earlier versions saved users without a password, whom none signs in as.
+	if password == "" || user.Password != password {
 		return nil, &ServiceError{Code: errNotAuthorized, Message: "Incorrect username or password"}
 	}
 
