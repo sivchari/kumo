@@ -3,14 +3,12 @@ package kinesis
 import (
 	"context"
 	"crypto/md5" //nolint:gosec // MD5 used for partition key hashing, not security
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"math/big"
 	"os"
 	"sort"
-	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -33,13 +31,10 @@ const (
 
 // Default values.
 const (
-	defaultRegion           = "us-east-1"
-	defaultShardCount       = 1
-	defaultRetentionHours   = 24
-	maxRecordsPerGet        = 10000
-	maxStreamNameLength     = 128
-	shardIteratorExpiration = 5 * time.Minute
-	maxHashKeyString        = "340282366920938463463374607431768211455"
+	defaultRegion       = "us-east-1"
+	onDemandShardCount  = 4
+	maxStreamNameLength = 128
+	maxHashKeyString    = "340282366920938463463374607431768211455"
 )
 
 // The most items one response of each list call holds, which is also how many
@@ -55,11 +50,16 @@ const (
 	streamModeProvisioned = "PROVISIONED"
 )
 
+// snapshotFormat is the version of what MemoryStorage persists. A snapshot
+// without one was written with sequence numbers that name no shard.
+const snapshotFormat = 1
+
 // Storage defines the Kinesis storage interface.
 type Storage interface {
 	// Stream operations.
 	CreateStream(ctx context.Context, req *CreateStreamRequest) error
 	DeleteStream(ctx context.Context, streamName string) error
+	Stream(ctx context.Context, streamName string) (*Stream, error)
 	DescribeStream(ctx context.Context, streamName string, limit int32, exclusiveStartShardID string) (*Stream, []*Shard, bool, error)
 	ListStreams(ctx context.Context, exclusiveStartStreamName string, limit int32) ([]*Stream, bool, error)
 	ListShards(ctx context.Context, streamName string, afterShardID string, maxResults int32) ([]*Shard, string, error)
@@ -67,11 +67,8 @@ type Storage interface {
 	// Record operations.
 	PutRecord(ctx context.Context, streamName string, data []byte, partitionKey string, explicitHashKey string) (string, string, error)
 	PutRecords(ctx context.Context, streamName string, records []PutRecordsRequestEntry) ([]PutRecordsResultEntry, int32, error)
-	GetShardIterator(ctx context.Context, streamName, shardID, iteratorType string, startingSeqNum string, timestamp float64) (string, error)
+	GetShardIterator(ctx context.Context, streamName, shardID, iteratorType string, startingSeqNum string, at float64) (string, error)
 	GetRecords(ctx context.Context, shardIterator string, limit int32) ([]*Record, string, int64, error)
-
-	// DispatchAction dispatches the request to the appropriate handler.
-	DispatchAction(action string) bool
 }
 
 // Option is a configuration option for MemoryStorage.
@@ -86,39 +83,36 @@ func WithDataDir(dir string) Option {
 
 // Compile-time interface checks.
 var (
+	_ Storage          = (*MemoryStorage)(nil)
 	_ json.Marshaler   = (*MemoryStorage)(nil)
 	_ json.Unmarshaler = (*MemoryStorage)(nil)
 )
 
 // MemoryStorage implements Storage with in-memory data.
 type MemoryStorage struct {
-	mu              sync.RWMutex                  `json:"-"`
-	Streams         map[string]*StreamData        `json:"streams"`
-	shardIterators  map[string]*shardIteratorData `json:"-"`
+	mu              sync.RWMutex           `json:"-"`
+	Streams         map[string]*StreamData `json:"streams"`
 	region          string
 	accountID       string
 	SequenceCounter uint64 `json:"sequenceCounter"`
-	dataDir         string
+	Format          int    `json:"format"`
+	// LegacySequence is the last counter issued before the current sequence
+	// number format, up to which consumers may hold numbers of the old one.
+	LegacySequence uint64 `json:"legacySequence,omitempty"`
+	dataDir        string
 }
 
 // StreamData holds stream information and its shards.
 type StreamData struct {
 	Stream *Stream               `json:"stream"`
 	Shards map[string]*ShardData `json:"shards"`
+	Tags   map[string]string     `json:"tags,omitempty"`
 }
 
 // ShardData holds shard information and its records.
 type ShardData struct {
 	Shard   *Shard    `json:"shard"`
 	Records []*Record `json:"records"`
-}
-
-// shardIteratorData holds shard iterator state.
-type shardIteratorData struct {
-	streamName string
-	shardID    string
-	position   int
-	expiresAt  time.Time
 }
 
 // NewMemoryStorage creates a new in-memory storage.
@@ -129,10 +123,10 @@ func NewMemoryStorage(opts ...Option) *MemoryStorage {
 	}
 
 	s := &MemoryStorage{
-		Streams:        make(map[string]*StreamData),
-		shardIterators: make(map[string]*shardIteratorData),
-		region:         region,
-		accountID:      service.AccountID(),
+		Streams:   make(map[string]*StreamData),
+		region:    region,
+		accountID: service.AccountID(),
+		Format:    snapshotFormat,
 	}
 	for _, o := range opts {
 		o(s)
@@ -168,6 +162,7 @@ func (s *MemoryStorage) UnmarshalJSON(data []byte) error {
 	type Alias MemoryStorage
 
 	aux := &struct{ *Alias }{Alias: (*Alias)(s)}
+	s.Format, s.LegacySequence = 0, 0
 
 	if err := json.Unmarshal(data, aux); err != nil {
 		return fmt.Errorf("failed to unmarshal: %w", err)
@@ -177,11 +172,27 @@ func (s *MemoryStorage) UnmarshalJSON(data []byte) error {
 		s.Streams = make(map[string]*StreamData)
 	}
 
-	if s.shardIterators == nil {
-		s.shardIterators = make(map[string]*shardIteratorData)
+	if s.Format == 0 {
+		s.upgradeLocked()
 	}
 
 	return nil
+}
+
+// upgradeLocked fills in what a snapshot of an earlier version leaves unset.
+func (s *MemoryStorage) upgradeLocked() {
+	s.Format = snapshotFormat
+	s.LegacySequence = s.SequenceCounter
+
+	for _, sd := range s.Streams {
+		if sd.Stream.EncryptionType == "" {
+			sd.Stream.EncryptionType = encryptionNone
+		}
+
+		if sd.Stream.MaxRecordSizeInKiB == 0 {
+			sd.Stream.MaxRecordSizeInKiB = defaultMaxRecordSizeKiB
+		}
+	}
 }
 
 // saveLocked persists the current state to disk while the caller holds the lock.
@@ -206,18 +217,36 @@ func (s *MemoryStorage) Close() error {
 	return nil
 }
 
+// streamLocked returns the stream of the name.
+func (s *MemoryStorage) streamLocked(name string) (*StreamData, error) {
+	sd, exists := s.Streams[name]
+	if !exists {
+		return nil, &ServiceError{Code: errResourceNotFound, Message: msgStreamNotFound}
+	}
+
+	return sd, nil
+}
+
+// shardLocked returns the shard of the stream.
+func (s *MemoryStorage) shardLocked(streamName, shardID string) (*ShardData, error) {
+	sd, err := s.streamLocked(streamName)
+	if err != nil {
+		return nil, err
+	}
+
+	data, exists := sd.Shards[shardID]
+	if !exists {
+		return nil, &ServiceError{Code: errResourceNotFound, Message: "Shard not found"}
+	}
+
+	return data, nil
+}
+
 // CreateStream creates a new stream.
 func (s *MemoryStorage) CreateStream(_ context.Context, req *CreateStreamRequest) error {
-	if !isValidStreamName(req.StreamName) {
-		return &ServiceError{Code: errValidation, Message: "Invalid stream name"}
-	}
-
-	if req.ShardCount != nil && *req.ShardCount < 1 {
-		return &ServiceError{Code: errValidation, Message: "Invalid shard count"}
-	}
-
-	if req.StreamModeDetails != nil && !isValidStreamMode(req.StreamModeDetails.StreamMode) {
-		return &ServiceError{Code: errValidation, Message: "Invalid stream mode"}
+	mode, err := checkCreateStream(req)
+	if err != nil {
+		return err
 	}
 
 	s.mu.Lock()
@@ -227,39 +256,101 @@ func (s *MemoryStorage) CreateStream(_ context.Context, req *CreateStreamRequest
 		return &ServiceError{Code: errResourceInUse, Message: "Stream already exists"}
 	}
 
-	shardCount := int32(defaultShardCount)
-	if req.ShardCount != nil && *req.ShardCount > 0 {
-		shardCount = *req.ShardCount
-	}
-
-	s.Streams[req.StreamName] = s.newStreamData(req, shardCount)
+	s.Streams[req.StreamName] = s.newStreamData(req, mode)
 
 	s.saveLocked()
 
 	return nil
 }
 
-func (s *MemoryStorage) newStreamData(req *CreateStreamRequest, shardCount int32) *StreamData {
-	now := time.Now()
-	stream := &Stream{
-		StreamName:              req.StreamName,
-		StreamARN:               fmt.Sprintf("arn:aws:kinesis:%s:%s:stream/%s", s.region, s.accountID, req.StreamName),
-		StreamStatus:            StreamStatusActive,
-		ShardCount:              shardCount,
-		RetentionPeriodHours:    defaultRetentionHours,
-		StreamCreationTimestamp: now,
-		EnhancedMonitoring:      []EnhancedMetrics{{ShardLevelMetrics: []string{}}},
-		StreamModeDetails:       req.StreamModeDetails,
-		OpenShardCount:          shardCount,
+// checkCreateStream returns the capacity mode of the stream that a request
+// creates. A request that names none gets the one its ShardCount implies.
+func checkCreateStream(req *CreateStreamRequest) (string, error) {
+	if err := checkCreateStreamRanges(req); err != nil {
+		return "", err
 	}
 
-	if stream.StreamModeDetails == nil {
-		stream.StreamModeDetails = &StreamModeDetails{StreamMode: streamModeProvisioned}
+	mode := streamModeOnDemand
+	if req.ShardCount != nil {
+		mode = streamModeProvisioned
+	}
+
+	if req.StreamModeDetails != nil {
+		mode = req.StreamModeDetails.StreamMode
+	}
+
+	var message string
+
+	switch {
+	case mode == streamModeOnDemand && req.ShardCount != nil:
+		message = "ShardCount cannot be set while creating stream in On-Demand StreamMode"
+	case mode == streamModeProvisioned && req.ShardCount == nil:
+		message = "ShardCount cannot be null when creating stream in PROVISIONED StreamMode"
+	case mode == streamModeProvisioned && req.RecordDistributionStrategy != "":
+		message = "RecordDistributionStrategy can only be set for On-Demand streams"
+	default:
+		return mode, nil
+	}
+
+	return "", &ServiceError{Code: errInvalidArgument, Message: message}
+}
+
+// checkCreateStreamRanges refuses a member whose value is out of its range.
+func checkCreateStreamRanges(req *CreateStreamRequest) error {
+	var message string
+
+	size, warm, strategy := req.MaxRecordSizeInKiB, req.WarmThroughputMiBps, req.RecordDistributionStrategy
+
+	switch {
+	case !isValidStreamName(req.StreamName):
+		message = "Invalid stream name"
+	case req.ShardCount != nil && *req.ShardCount < 1:
+		message = "Invalid shard count"
+	case req.StreamModeDetails != nil && !isValidStreamMode(req.StreamModeDetails.StreamMode):
+		message = "Invalid stream mode"
+	case size != nil && (*size < defaultMaxRecordSizeKiB || *size > maxMaxRecordSizeKiB):
+		message = "Invalid MaxRecordSizeInKiB"
+	case warm != nil && *warm < 0:
+		message = "Invalid WarmThroughputMiBps"
+	case strategy != "" && strategy != distributionAuto && strategy != distributionUserPartitionKey:
+		message = "Invalid RecordDistributionStrategy"
+	default:
+		return checkTags(req.Tags, maxStreamTags)
+	}
+
+	return &ServiceError{Code: errValidation, Message: message}
+}
+
+func (s *MemoryStorage) newStreamData(req *CreateStreamRequest, mode string) *StreamData {
+	shardCount := int32(onDemandShardCount)
+	if req.ShardCount != nil {
+		shardCount = *req.ShardCount
+	}
+
+	stream := &Stream{
+		StreamName:                 req.StreamName,
+		StreamARN:                  fmt.Sprintf("arn:aws:kinesis:%s:%s:stream/%s", s.region, s.accountID, req.StreamName),
+		StreamStatus:               StreamStatusActive,
+		ShardCount:                 shardCount,
+		RetentionPeriodHours:       minRetentionHours,
+		StreamCreationTimestamp:    time.Now(),
+		EnhancedMonitoring:         []EnhancedMetrics{{ShardLevelMetrics: []string{}}},
+		EncryptionType:             encryptionNone,
+		StreamModeDetails:          &StreamModeDetails{StreamMode: mode},
+		OpenShardCount:             shardCount,
+		MaxRecordSizeInKiB:         defaultMaxRecordSizeKiB,
+		WarmThroughputMiBps:        req.WarmThroughputMiBps,
+		RecordDistributionStrategy: req.RecordDistributionStrategy,
+	}
+
+	if req.MaxRecordSizeInKiB != nil {
+		stream.MaxRecordSizeInKiB = *req.MaxRecordSizeInKiB
 	}
 
 	return &StreamData{
 		Stream: stream,
 		Shards: s.createShards(shardCount),
+		Tags:   req.Tags,
 	}
 }
 
@@ -269,13 +360,13 @@ func (s *MemoryStorage) createShards(shardCount int32) map[string]*ShardData {
 
 	for i := int32(0); i < shardCount; i++ {
 		shardID := fmt.Sprintf("shardId-%012d", i)
-		seqNum := s.nextSequenceNumber()
+		key := atomic.AddUint64(&s.SequenceCounter, 1)
 
 		shard := &Shard{
 			ShardID:      shardID,
 			HashKeyRange: hashKeyRange[i],
 			SequenceNumberRange: SequenceNumberRange{
-				StartingSequenceNumber: seqNum,
+				StartingSequenceNumber: formatSequenceNumber(key, key),
 			},
 		}
 
@@ -317,8 +408,8 @@ func (s *MemoryStorage) DeleteStream(_ context.Context, streamName string) error
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if _, exists := s.Streams[streamName]; !exists {
-		return &ServiceError{Code: errResourceNotFound, Message: msgStreamNotFound}
+	if _, err := s.streamLocked(streamName); err != nil {
+		return err
 	}
 
 	delete(s.Streams, streamName)
@@ -328,19 +419,35 @@ func (s *MemoryStorage) DeleteStream(_ context.Context, streamName string) error
 	return nil
 }
 
+// Stream returns a copy of a stream.
+func (s *MemoryStorage) Stream(_ context.Context, streamName string) (*Stream, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	sd, err := s.streamLocked(streamName)
+	if err != nil {
+		return nil, err
+	}
+
+	stream := *sd.Stream
+
+	return &stream, nil
+}
+
 // DescribeStream describes a stream.
 func (s *MemoryStorage) DescribeStream(_ context.Context, streamName string, limit int32, exclusiveStartShardID string) (*Stream, []*Shard, bool, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	sd, exists := s.Streams[streamName]
-	if !exists {
-		return nil, nil, false, &ServiceError{Code: errResourceNotFound, Message: msgStreamNotFound}
+	sd, err := s.streamLocked(streamName)
+	if err != nil {
+		return nil, nil, false, err
 	}
 
+	stream := *sd.Stream
 	page, more := shardsAfter(sd, exclusiveStartShardID, pageSize(limit, maxDescribeStreamShards))
 
-	return sd.Stream, page, more, nil
+	return &stream, page, more, nil
 }
 
 // pageSize returns the number of items a page holds: the requested number, or
@@ -353,12 +460,14 @@ func pageSize(requested int32, maxSize int) int {
 	return min(int(requested), maxSize)
 }
 
-// shardsAfter returns up to size shards in ID order whose IDs sort after
-// afterShardID, which need not name a shard, and whether more follow them.
+// shardsAfter returns copies of up to size shards in ID order whose IDs sort
+// after afterShardID, which need not name a shard, and whether more follow them.
 func shardsAfter(sd *StreamData, afterShardID string, size int) ([]*Shard, bool) {
 	shards := make([]*Shard, 0, len(sd.Shards))
+
 	for _, shardData := range sd.Shards {
-		shards = append(shards, shardData.Shard)
+		shard := *shardData.Shard
+		shards = append(shards, &shard)
 	}
 
 	sort.Slice(shards, func(i, j int) bool {
@@ -389,8 +498,10 @@ func (s *MemoryStorage) ListStreams(_ context.Context, exclusiveStartStreamName 
 	endIndex := min(startIndex+pageSize(limit, maxListedStreams), len(names))
 
 	streams := make([]*Stream, endIndex-startIndex)
+
 	for i, name := range names[startIndex:endIndex] {
-		streams[i] = s.Streams[name].Stream
+		stream := *s.Streams[name].Stream
+		streams[i] = &stream
 	}
 
 	return streams, endIndex < len(names), nil
@@ -402,9 +513,9 @@ func (s *MemoryStorage) ListShards(_ context.Context, streamName, afterShardID s
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	sd, exists := s.Streams[streamName]
-	if !exists {
-		return nil, "", &ServiceError{Code: errResourceNotFound, Message: msgStreamNotFound}
+	sd, err := s.streamLocked(streamName)
+	if err != nil {
+		return nil, "", err
 	}
 
 	page, more := shardsAfter(sd, afterShardID, pageSize(maxResults, maxListedShards))
@@ -415,269 +526,6 @@ func (s *MemoryStorage) ListShards(_ context.Context, streamName, afterShardID s
 	return page, page[len(page)-1].ShardID, nil
 }
 
-// PutRecord puts a single record to a stream.
-func (s *MemoryStorage) PutRecord(_ context.Context, streamName string, data []byte, partitionKey, explicitHashKey string) (string, string, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	sd, exists := s.Streams[streamName]
-	if !exists {
-		return "", "", &ServiceError{Code: errResourceNotFound, Message: msgStreamNotFound}
-	}
-
-	if !isValidPartitionKey(partitionKey) {
-		return "", "", &ServiceError{Code: errInvalidArgument, Message: "Invalid PartitionKey"}
-	}
-
-	hashKey := explicitHashKey
-	if hashKey == "" {
-		hashKey = computeHashKey(partitionKey)
-	} else if !isValidExplicitHashKey(hashKey) {
-		return "", "", &ServiceError{Code: errInvalidArgument, Message: "Invalid ExplicitHashKey"}
-	}
-
-	shardID := s.findShardForHashKey(sd, hashKey)
-	if shardID == "" {
-		return "", "", &ServiceError{Code: errInvalidArgument, Message: "Could not determine shard for partition key"}
-	}
-
-	seqNum := s.nextSequenceNumber()
-	record := &Record{
-		Data:                        data,
-		PartitionKey:                partitionKey,
-		SequenceNumber:              seqNum,
-		ApproximateArrivalTimestamp: time.Now(),
-	}
-
-	sd.Shards[shardID].Records = append(sd.Shards[shardID].Records, record)
-
-	s.saveLocked()
-
-	return shardID, seqNum, nil
-}
-
-// PutRecords puts multiple records to a stream.
-func (s *MemoryStorage) PutRecords(_ context.Context, streamName string, records []PutRecordsRequestEntry) ([]PutRecordsResultEntry, int32, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	sd, exists := s.Streams[streamName]
-	if !exists {
-		return nil, 0, &ServiceError{Code: errResourceNotFound, Message: msgStreamNotFound}
-	}
-
-	results := make([]PutRecordsResultEntry, len(records))
-
-	for i, entry := range records {
-		results[i] = s.putRecordsEntry(sd, entry)
-	}
-
-	var failedCount int32
-
-	for _, r := range results {
-		if r.ErrorCode != "" {
-			failedCount++
-		}
-	}
-
-	s.saveLocked()
-
-	return results, failedCount, nil
-}
-
-func (s *MemoryStorage) putRecordsEntry(sd *StreamData, entry PutRecordsRequestEntry) PutRecordsResultEntry {
-	if !isValidPartitionKey(entry.PartitionKey) {
-		return newPutRecordsFailure("Invalid PartitionKey")
-	}
-
-	hashKey := entry.ExplicitHashKey
-	if hashKey == "" {
-		hashKey = computeHashKey(entry.PartitionKey)
-	} else if !isValidExplicitHashKey(hashKey) {
-		return newPutRecordsFailure("Invalid ExplicitHashKey")
-	}
-
-	shardID := s.findShardForHashKey(sd, hashKey)
-	if shardID == "" {
-		return newPutRecordsFailure("Could not determine shard for partition key")
-	}
-
-	seqNum := s.nextSequenceNumber()
-	record := &Record{
-		Data:                        entry.Data,
-		PartitionKey:                entry.PartitionKey,
-		SequenceNumber:              seqNum,
-		ApproximateArrivalTimestamp: time.Now(),
-	}
-
-	sd.Shards[shardID].Records = append(sd.Shards[shardID].Records, record)
-
-	return PutRecordsResultEntry{
-		ShardID:        shardID,
-		SequenceNumber: seqNum,
-	}
-}
-
-func newPutRecordsFailure(message string) PutRecordsResultEntry {
-	return PutRecordsResultEntry{ErrorCode: errInvalidArgument, ErrorMessage: message}
-}
-
-// GetShardIterator gets a shard iterator.
-func (s *MemoryStorage) GetShardIterator(_ context.Context, streamName, shardID, iteratorType, startingSeqNum string, _ float64) (string, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	sd, exists := s.Streams[streamName]
-	if !exists {
-		return "", &ServiceError{Code: errResourceNotFound, Message: msgStreamNotFound}
-	}
-
-	shardData, exists := sd.Shards[shardID]
-	if !exists {
-		return "", &ServiceError{Code: errResourceNotFound, Message: "Shard not found"}
-	}
-
-	var position int
-
-	switch iteratorType {
-	case string(ShardIteratorTypeTrimHorizon):
-		position = 0
-	case string(ShardIteratorTypeLatest):
-		position = len(shardData.Records)
-	case string(ShardIteratorTypeAtSequenceNumber), string(ShardIteratorTypeAfterSequenceNumber):
-		after := iteratorType == string(ShardIteratorTypeAfterSequenceNumber)
-
-		var err error
-		if position, err = s.findPositionAtSequenceNumber(shardData.Records, startingSeqNum, after); err != nil {
-			return "", err
-		}
-	default:
-		return "", &ServiceError{Code: errInvalidArgument, Message: "Invalid ShardIteratorType"}
-	}
-
-	iteratorID := fmt.Sprintf("%s:%s:%d:%d", streamName, shardID, position, time.Now().UnixNano())
-	encodedIterator := base64.StdEncoding.EncodeToString([]byte(iteratorID))
-
-	s.shardIterators[encodedIterator] = &shardIteratorData{
-		streamName: streamName,
-		shardID:    shardID,
-		position:   position,
-		expiresAt:  time.Now().Add(shardIteratorExpiration),
-	}
-
-	s.saveLocked()
-
-	return encodedIterator, nil
-}
-
-// GetRecords gets records from a shard.
-func (s *MemoryStorage) GetRecords(_ context.Context, shardIterator string, limit int32) ([]*Record, string, int64, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	iterData, exists := s.shardIterators[shardIterator]
-	if !exists {
-		return nil, "", 0, &ServiceError{Code: errInvalidArgument, Message: "Invalid shard iterator"}
-	}
-
-	if time.Now().After(iterData.expiresAt) {
-		delete(s.shardIterators, shardIterator)
-
-		return nil, "", 0, &ServiceError{Code: errExpiredIterator, Message: "Shard iterator has expired"}
-	}
-
-	sd, exists := s.Streams[iterData.streamName]
-	if !exists {
-		return nil, "", 0, &ServiceError{Code: errResourceNotFound, Message: msgStreamNotFound}
-	}
-
-	shardData, exists := sd.Shards[iterData.shardID]
-	if !exists {
-		return nil, "", 0, &ServiceError{Code: errResourceNotFound, Message: "Shard not found"}
-	}
-
-	if limit <= 0 || limit > maxRecordsPerGet {
-		limit = maxRecordsPerGet
-	}
-
-	startPos := iterData.position
-	endPos := min(startPos+int(limit), len(shardData.Records))
-
-	records := make([]*Record, endPos-startPos)
-	copy(records, shardData.Records[startPos:endPos])
-
-	delete(s.shardIterators, shardIterator)
-
-	nextIteratorID := fmt.Sprintf("%s:%s:%d:%d", iterData.streamName, iterData.shardID, endPos, time.Now().UnixNano())
-	nextIterator := base64.StdEncoding.EncodeToString([]byte(nextIteratorID))
-
-	s.shardIterators[nextIterator] = &shardIteratorData{
-		streamName: iterData.streamName,
-		shardID:    iterData.shardID,
-		position:   endPos,
-		expiresAt:  time.Now().Add(shardIteratorExpiration),
-	}
-
-	s.saveLocked()
-
-	return records, nextIterator, 0, nil
-}
-
-// DispatchAction checks if the action is valid.
-func (s *MemoryStorage) DispatchAction(_ string) bool {
-	return true
-}
-
-// Helper functions.
-
-func (s *MemoryStorage) nextSequenceNumber() string {
-	return formatSequenceNumber(atomic.AddUint64(&s.SequenceCounter, 1))
-}
-
-// formatSequenceNumber pads the number, so that sequence numbers compare as
-// strings.
-func formatSequenceNumber(seq uint64) string {
-	return fmt.Sprintf("%021d", seq)
-}
-
-func (s *MemoryStorage) findShardForHashKey(sd *StreamData, hashKey string) string {
-	hashKeyBig := new(big.Int)
-	hashKeyBig.SetString(hashKey, 10)
-
-	for shardID, shardData := range sd.Shards {
-		startKey := new(big.Int)
-		endKey := new(big.Int)
-
-		startKey.SetString(shardData.Shard.HashKeyRange.StartingHashKey, 10)
-		endKey.SetString(shardData.Shard.HashKeyRange.EndingHashKey, 10)
-
-		if hashKeyBig.Cmp(startKey) >= 0 && hashKeyBig.Cmp(endKey) <= 0 {
-			return shardID
-		}
-	}
-
-	return ""
-}
-
-// findPositionAtSequenceNumber returns the position of the first record at the
-// sequence number, or after it when after is set. No record needs to have the
-// number: the StartingSequenceNumber of a shard comes before its first record.
-// A number that kumo has not issued yet is refused.
-func (s *MemoryStorage) findPositionAtSequenceNumber(records []*Record, seqNum string, after bool) (int, error) {
-	seq, err := strconv.ParseUint(seqNum, 10, 64)
-	if err != nil || seq > atomic.LoadUint64(&s.SequenceCounter) {
-		return 0, &ServiceError{Code: errInvalidArgument, Message: "Invalid StartingSequenceNumber"}
-	}
-
-	if after {
-		seq++
-	}
-
-	first := formatSequenceNumber(seq)
-
-	return sort.Search(len(records), func(i int) bool { return records[i].SequenceNumber >= first }), nil
-}
-
 func computeHashKey(partitionKey string) string {
 	hash := md5.Sum([]byte(partitionKey)) //nolint:gosec // MD5 used for partition key hashing, not security
 	hashHex := hex.EncodeToString(hash[:])
@@ -686,28 +534,6 @@ func computeHashKey(partitionKey string) string {
 	hashInt.SetString(hashHex, 16)
 
 	return hashInt.String()
-}
-
-func isValidPartitionKey(partitionKey string) bool {
-	return partitionKey != "" && len(partitionKey) <= 256
-}
-
-func isValidExplicitHashKey(hashKey string) bool {
-	for _, r := range hashKey {
-		if r < '0' || r > '9' {
-			return false
-		}
-	}
-
-	hashKeyBig := new(big.Int)
-	if _, ok := hashKeyBig.SetString(hashKey, 10); !ok {
-		return false
-	}
-
-	maxHashKey := new(big.Int)
-	maxHashKey.SetString(maxHashKeyString, 10)
-
-	return hashKeyBig.Cmp(maxHashKey) <= 0
 }
 
 func calculateHashKeyRanges(shardCount int32) []HashKeyRange {

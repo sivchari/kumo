@@ -186,7 +186,7 @@ func expectKinesisError(t *testing.T, operation string, err error, code string) 
 	var response *awshttp.ResponseError
 	if apiErr.ErrorCode() != code || apiErr.ErrorMessage() == "" {
 		t.Errorf("%s: got %s %q, want %s with a message", operation, apiErr.ErrorCode(), apiErr.ErrorMessage(), code)
-	} else if code == "InvalidArgumentException" && (!errors.As(err, &response) || response.HTTPStatusCode() != 400) {
+	} else if !errors.As(err, &response) || response.HTTPStatusCode() != 400 {
 		t.Errorf("%s: got %v, want HTTP status 400", operation, err)
 	}
 }
@@ -516,16 +516,23 @@ func TestKinesis_PutRefusals(t *testing.T) {
 		expectKinesisError(t, "explicit hash key "+hashKey, put("pk", aws.String(hashKey)), "InvalidArgumentException")
 	}
 
-	// A PutRecords entry that is not valid is not stored. The response is not
-	// checked: kumo fails the entry, where AWS refuses the request.
-	entries := []types.PutRecordsRequestEntry{{Data: []byte("refused"), PartitionKey: aws.String("")}}
+	// A PutRecords request with one entry that is not valid is refused as a
+	// whole, so its other entry is not stored either.
+	valid := types.PutRecordsRequestEntry{Data: []byte("refused"), PartitionKey: aws.String("pk")}
+	invalid := []types.PutRecordsRequestEntry{{Data: []byte("refused"), PartitionKey: aws.String("")}}
+
 	for _, hashKey := range badHashKeys {
-		entries = append(entries, types.PutRecordsRequestEntry{
+		invalid = append(invalid, types.PutRecordsRequestEntry{
 			Data: []byte("refused"), PartitionKey: aws.String("pk"), ExplicitHashKey: aws.String(hashKey),
 		})
 	}
 
-	_, _ = client.PutRecords(ctx, &kinesis.PutRecordsInput{StreamName: aws.String(stream), Records: entries})
+	for _, entry := range invalid {
+		_, err := client.PutRecords(ctx, &kinesis.PutRecordsInput{
+			StreamName: aws.String(stream), Records: []types.PutRecordsRequestEntry{valid, entry},
+		})
+		expectKinesisError(t, "PutRecords with an entry that is not valid", err, "InvalidArgumentException")
+	}
 
 	_, err := client.PutRecord(ctx, &kinesis.PutRecordInput{
 		StreamName: aws.String(stream), Data: []byte("accepted"), PartitionKey: aws.String(strings.Repeat("k", 256)),

@@ -9,13 +9,8 @@ import (
 // StreamStatus represents the status of a Kinesis stream.
 type StreamStatus string
 
-// Stream status constants.
-const (
-	StreamStatusCreating StreamStatus = "CREATING"
-	StreamStatusDeleting StreamStatus = "DELETING"
-	StreamStatusActive   StreamStatus = "ACTIVE"
-	StreamStatusUpdating StreamStatus = "UPDATING"
-)
+// StreamStatusActive is the status of a stream that can be used.
+const StreamStatusActive StreamStatus = "ACTIVE"
 
 // ShardIteratorType represents the type of shard iterator.
 type ShardIteratorType string
@@ -31,19 +26,21 @@ const (
 
 // Stream represents a Kinesis stream.
 type Stream struct {
-	StreamName              string
-	StreamARN               string
-	StreamStatus            StreamStatus
-	ShardCount              int32
-	RetentionPeriodHours    int32
-	StreamCreationTimestamp time.Time
-	EnhancedMonitoring      []EnhancedMetrics
-	EncryptionType          string
-	KeyID                   string
-	StreamModeDetails       *StreamModeDetails
-	HasMoreShards           bool
-	OpenShardCount          int32
-	ConsumerCount           int32
+	StreamName                 string
+	StreamARN                  string
+	StreamStatus               StreamStatus
+	ShardCount                 int32
+	RetentionPeriodHours       int32
+	StreamCreationTimestamp    time.Time
+	EnhancedMonitoring         []EnhancedMetrics
+	EncryptionType             string
+	KeyID                      string
+	StreamModeDetails          *StreamModeDetails
+	OpenShardCount             int32
+	ConsumerCount              int32
+	MaxRecordSizeInKiB         int32
+	WarmThroughputMiBps        *int32
+	RecordDistributionStrategy string
 }
 
 // StreamModeDetails contains details about the stream mode.
@@ -86,15 +83,19 @@ type Record struct {
 	EncryptionType              string
 }
 
+// EmptyResponse is the response of an operation that returns nothing.
+type EmptyResponse struct{}
+
 // CreateStreamRequest is the request for CreateStream.
 type CreateStreamRequest struct {
-	StreamName        string             `json:"StreamName"`
-	ShardCount        *int32             `json:"ShardCount,omitempty"`
-	StreamModeDetails *StreamModeDetails `json:"StreamModeDetails,omitempty"`
+	StreamName                 string             `json:"StreamName"`
+	ShardCount                 *int32             `json:"ShardCount,omitempty"`
+	StreamModeDetails          *StreamModeDetails `json:"StreamModeDetails,omitempty"`
+	Tags                       map[string]string  `json:"Tags,omitempty"`
+	MaxRecordSizeInKiB         *int32             `json:"MaxRecordSizeInKiB,omitempty"`
+	WarmThroughputMiBps        *int32             `json:"WarmThroughputMiBps,omitempty"`
+	RecordDistributionStrategy string             `json:"RecordDistributionStrategy,omitempty"`
 }
-
-// CreateStreamResponse is the response for CreateStream.
-type CreateStreamResponse struct{}
 
 // DeleteStreamRequest is the request for DeleteStream.
 type DeleteStreamRequest struct {
@@ -102,9 +103,6 @@ type DeleteStreamRequest struct {
 	StreamARN               string `json:"StreamARN,omitempty"`
 	EnforceConsumerDeletion bool   `json:"EnforceConsumerDeletion,omitempty"`
 }
-
-// DeleteStreamResponse is the response for DeleteStream.
-type DeleteStreamResponse struct{}
 
 // DescribeStreamRequest is the request for DescribeStream.
 type DescribeStreamRequest struct {
@@ -132,17 +130,26 @@ type DescribeStreamSummaryResponse struct {
 
 // StreamDescriptionSummary is the summary description of a stream.
 type StreamDescriptionSummary struct {
-	StreamName              string             `json:"StreamName"`
-	StreamARN               string             `json:"StreamARN"`
-	StreamStatus            string             `json:"StreamStatus"`
-	StreamModeDetails       *StreamModeDetails `json:"StreamModeDetails,omitempty"`
-	RetentionPeriodHours    int32              `json:"RetentionPeriodHours"`
-	StreamCreationTimestamp float64            `json:"StreamCreationTimestamp"`
-	EnhancedMonitoring      []EnhancedMetrics  `json:"EnhancedMonitoring"`
-	EncryptionType          string             `json:"EncryptionType,omitempty"`
-	KeyID                   string             `json:"KeyId,omitempty"`
-	OpenShardCount          int32              `json:"OpenShardCount"`
-	ConsumerCount           int32              `json:"ConsumerCount"`
+	StreamName                 string             `json:"StreamName"`
+	StreamARN                  string             `json:"StreamARN"`
+	StreamStatus               string             `json:"StreamStatus"`
+	StreamModeDetails          *StreamModeDetails `json:"StreamModeDetails,omitempty"`
+	RetentionPeriodHours       int32              `json:"RetentionPeriodHours"`
+	StreamCreationTimestamp    timestamp          `json:"StreamCreationTimestamp"`
+	EnhancedMonitoring         []EnhancedMetrics  `json:"EnhancedMonitoring"`
+	EncryptionType             string             `json:"EncryptionType,omitempty"`
+	KeyID                      string             `json:"KeyId,omitempty"`
+	OpenShardCount             int32              `json:"OpenShardCount"`
+	ConsumerCount              int32              `json:"ConsumerCount"`
+	MaxRecordSizeInKiB         int32              `json:"MaxRecordSizeInKiB"`
+	WarmThroughput             *WarmThroughput    `json:"WarmThroughput,omitempty"`
+	RecordDistributionStrategy string             `json:"RecordDistributionStrategy,omitempty"`
+}
+
+// WarmThroughput is the throughput a stream can take at once.
+type WarmThroughput struct {
+	TargetMiBps  int32 `json:"TargetMiBps"`
+	CurrentMiBps int32 `json:"CurrentMiBps"`
 }
 
 // StreamDescription contains stream details.
@@ -154,7 +161,7 @@ type StreamDescription struct {
 	Shards                  []ShardOutput      `json:"Shards"`
 	HasMoreShards           bool               `json:"HasMoreShards"`
 	RetentionPeriodHours    int32              `json:"RetentionPeriodHours"`
-	StreamCreationTimestamp float64            `json:"StreamCreationTimestamp"`
+	StreamCreationTimestamp timestamp          `json:"StreamCreationTimestamp"`
 	EnhancedMonitoring      []EnhancedMetrics  `json:"EnhancedMonitoring"`
 	EncryptionType          string             `json:"EncryptionType,omitempty"`
 	KeyID                   string             `json:"KeyId,omitempty"`
@@ -192,7 +199,7 @@ type StreamSummary struct {
 	StreamARN               string             `json:"StreamARN"`
 	StreamStatus            string             `json:"StreamStatus"`
 	StreamModeDetails       *StreamModeDetails `json:"StreamModeDetails,omitempty"`
-	StreamCreationTimestamp float64            `json:"StreamCreationTimestamp"`
+	StreamCreationTimestamp timestamp          `json:"StreamCreationTimestamp"`
 }
 
 // ListShardsRequest is the request for ListShards.
@@ -202,15 +209,15 @@ type ListShardsRequest struct {
 	NextToken               string       `json:"NextToken,omitempty"`
 	ExclusiveStartShardID   string       `json:"ExclusiveStartShardId,omitempty"`
 	MaxResults              *int32       `json:"MaxResults,omitempty"`
-	StreamCreationTimestamp float64      `json:"StreamCreationTimestamp,omitempty"`
+	StreamCreationTimestamp *timestamp   `json:"StreamCreationTimestamp,omitempty"`
 	ShardFilter             *ShardFilter `json:"ShardFilter,omitempty"`
 }
 
 // ShardFilter contains filtering options for listing shards.
 type ShardFilter struct {
-	Type      string   `json:"Type"`
-	ShardID   string   `json:"ShardId,omitempty"`
-	Timestamp *float64 `json:"Timestamp,omitempty"`
+	Type      string     `json:"Type"`
+	ShardID   string     `json:"ShardId,omitempty"`
+	Timestamp *timestamp `json:"Timestamp,omitempty"`
 }
 
 // ListShardsResponse is the response for ListShards.
@@ -267,12 +274,12 @@ type PutRecordsResultEntry struct {
 
 // GetShardIteratorRequest is the request for GetShardIterator.
 type GetShardIteratorRequest struct {
-	StreamName             string  `json:"StreamName,omitempty"`
-	StreamARN              string  `json:"StreamARN,omitempty"`
-	ShardID                string  `json:"ShardId"`
-	ShardIteratorType      string  `json:"ShardIteratorType"`
-	StartingSequenceNumber string  `json:"StartingSequenceNumber,omitempty"`
-	Timestamp              float64 `json:"Timestamp,omitempty"`
+	StreamName             string     `json:"StreamName,omitempty"`
+	StreamARN              string     `json:"StreamARN,omitempty"`
+	ShardID                string     `json:"ShardId"`
+	ShardIteratorType      string     `json:"ShardIteratorType"`
+	StartingSequenceNumber string     `json:"StartingSequenceNumber,omitempty"`
+	Timestamp              *timestamp `json:"Timestamp,omitempty"`
 }
 
 // GetShardIteratorResponse is the response for GetShardIterator.
@@ -283,7 +290,7 @@ type GetShardIteratorResponse struct {
 // GetRecordsRequest is the request for GetRecords.
 type GetRecordsRequest struct {
 	ShardIterator string `json:"ShardIterator"`
-	Limit         int32  `json:"Limit,omitempty"`
+	Limit         *int32 `json:"Limit,omitempty"`
 	StreamARN     string `json:"StreamARN,omitempty"`
 }
 
@@ -292,23 +299,15 @@ type GetRecordsResponse struct {
 	Records            []RecordOutput `json:"Records"`
 	NextShardIterator  string         `json:"NextShardIterator,omitempty"`
 	MillisBehindLatest int64          `json:"MillisBehindLatest"`
-	ChildShards        []ChildShard   `json:"ChildShards,omitempty"`
 }
 
 // RecordOutput is the output representation of a record.
 type RecordOutput struct {
-	Data                        string  `json:"Data"`
-	PartitionKey                string  `json:"PartitionKey"`
-	SequenceNumber              string  `json:"SequenceNumber"`
-	ApproximateArrivalTimestamp float64 `json:"ApproximateArrivalTimestamp"`
-	EncryptionType              string  `json:"EncryptionType,omitempty"`
-}
-
-// ChildShard represents a child shard.
-type ChildShard struct {
-	ShardID      string       `json:"ShardId"`
-	ParentShards []string     `json:"ParentShards"`
-	HashKeyRange HashKeyRange `json:"HashKeyRange"`
+	Data                        []byte    `json:"Data"`
+	PartitionKey                string    `json:"PartitionKey"`
+	SequenceNumber              string    `json:"SequenceNumber"`
+	ApproximateArrivalTimestamp timestamp `json:"ApproximateArrivalTimestamp"`
+	EncryptionType              string    `json:"EncryptionType,omitempty"`
 }
 
 // ErrorResponse represents an error response.
