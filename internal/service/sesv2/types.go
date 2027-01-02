@@ -73,17 +73,47 @@ type TrackingOptions struct {
 
 // SentEmail represents a sent email for debugging purposes.
 type SentEmail struct {
-	MessageID            string       `json:"MessageId"`
-	FromEmailAddress     string       `json:"FromEmailAddress"`
-	Destination          *Destination `json:"Destination,omitempty"`
-	Subject              string       `json:"Subject,omitempty"`
-	Body                 string       `json:"Body,omitempty"`
-	HTMLBody             string       `json:"HTMLBody,omitempty"`
-	RawData              []byte       `json:"RawData,omitempty"`
-	TemplateName         string       `json:"TemplateName,omitempty"`
-	TemplateData         string       `json:"TemplateData,omitempty"`
-	ConfigurationSetName string       `json:"ConfigurationSetName,omitempty"`
-	SentAt               time.Time    `json:"SentAt"`
+	MessageID                      string                 `json:"MessageId"`
+	FromEmailAddress               string                 `json:"FromEmailAddress"`
+	FromEmailAddressIdentityArn    string                 `json:"FromEmailAddressIdentityArn,omitempty"`
+	Destination                    *Destination           `json:"Destination,omitempty"`
+	ReplyToAddresses               []string               `json:"ReplyToAddresses,omitempty"`
+	FeedbackForwardingEmailAddress string                 `json:"FeedbackForwardingEmailAddress,omitempty"`
+	Subject                        string                 `json:"Subject,omitempty"`
+	Body                           string                 `json:"Body,omitempty"`
+	HTMLBody                       string                 `json:"HTMLBody,omitempty"`
+	RawData                        []byte                 `json:"RawData,omitempty"`
+	Headers                        []MessageHeader        `json:"Headers,omitempty"`
+	Attachments                    []Attachment           `json:"Attachments,omitempty"`
+	TemplateName                   string                 `json:"TemplateName,omitempty"`
+	TemplateData                   string                 `json:"TemplateData,omitempty"`
+	EmailTags                      []MessageTag           `json:"EmailTags,omitempty"`
+	ListManagementOptions          *ListManagementOptions `json:"ListManagementOptions,omitempty"`
+	ConfigurationSetName           string                 `json:"ConfigurationSetName,omitempty"`
+	SentAt                         time.Time              `json:"SentAt"`
+}
+
+// MessageHeader is a header that a request adds to a message.
+type MessageHeader struct {
+	Name  string `json:"Name"`
+	Value string `json:"Value"`
+}
+
+// Attachment is a file that a request attaches to a message.
+type Attachment struct {
+	FileName                string `json:"FileName,omitempty"`
+	RawContent              []byte `json:"RawContent,omitempty"`
+	ContentType             string `json:"ContentType,omitempty"`
+	ContentDisposition      string `json:"ContentDisposition,omitempty"`
+	ContentDescription      string `json:"ContentDescription,omitempty"`
+	ContentID               string `json:"ContentId,omitempty"`
+	ContentTransferEncoding string `json:"ContentTransferEncoding,omitempty"`
+}
+
+// ListManagementOptions names the contact list and topic of a message.
+type ListManagementOptions struct {
+	ContactListName string `json:"ContactListName,omitempty"`
+	TopicName       string `json:"TopicName,omitempty"`
 }
 
 // EmailTemplate represents an SES v2 email template.
@@ -204,14 +234,15 @@ type ListConfigurationSetsResponse struct {
 
 // SendEmailRequest is the request for SendEmail.
 type SendEmailRequest struct {
-	FromEmailAddress               string        `json:"FromEmailAddress,omitempty"`
-	FromEmailAddressIdentityArn    string        `json:"FromEmailAddressIdentityArn,omitempty"`
-	Destination                    *Destination  `json:"Destination,omitempty"`
-	ReplyToAddresses               []string      `json:"ReplyToAddresses,omitempty"`
-	FeedbackForwardingEmailAddress string        `json:"FeedbackForwardingEmailAddress,omitempty"`
-	Content                        *EmailContent `json:"Content,omitempty"`
-	EmailTags                      []MessageTag  `json:"EmailTags,omitempty"`
-	ConfigurationSetName           string        `json:"ConfigurationSetName,omitempty"`
+	FromEmailAddress               string                 `json:"FromEmailAddress,omitempty"`
+	FromEmailAddressIdentityArn    string                 `json:"FromEmailAddressIdentityArn,omitempty"`
+	Destination                    *Destination           `json:"Destination,omitempty"`
+	ReplyToAddresses               []string               `json:"ReplyToAddresses,omitempty"`
+	FeedbackForwardingEmailAddress string                 `json:"FeedbackForwardingEmailAddress,omitempty"`
+	Content                        *EmailContent          `json:"Content,omitempty"`
+	EmailTags                      []MessageTag           `json:"EmailTags,omitempty"`
+	ListManagementOptions          *ListManagementOptions `json:"ListManagementOptions,omitempty"`
+	ConfigurationSetName           string                 `json:"ConfigurationSetName,omitempty"`
 }
 
 // EmailContent represents the content of an email.
@@ -223,8 +254,10 @@ type EmailContent struct {
 
 // SimpleEmail represents a simple email.
 type SimpleEmail struct {
-	Subject *Content `json:"Subject,omitempty"`
-	Body    *Body    `json:"Body,omitempty"`
+	Subject     *Content        `json:"Subject,omitempty"`
+	Body        *Body           `json:"Body,omitempty"`
+	Headers     []MessageHeader `json:"Headers,omitempty"`
+	Attachments []Attachment    `json:"Attachments,omitempty"`
 }
 
 // RawEmail represents a raw email.
@@ -234,9 +267,11 @@ type RawEmail struct {
 
 // Template represents a template email.
 type Template struct {
-	TemplateName string `json:"TemplateName,omitempty"`
-	TemplateArn  string `json:"TemplateArn,omitempty"`
-	TemplateData string `json:"TemplateData,omitempty"`
+	TemplateName string          `json:"TemplateName,omitempty"`
+	TemplateArn  string          `json:"TemplateArn,omitempty"`
+	TemplateData string          `json:"TemplateData,omitempty"`
+	Headers      []MessageHeader `json:"Headers,omitempty"`
+	Attachments  []Attachment    `json:"Attachments,omitempty"`
 }
 
 // Body represents the body of an email.
@@ -312,6 +347,7 @@ type BulkEmailContent struct {
 type BulkEmailEntry struct {
 	Destination             *Destination             `json:"Destination,omitempty"`
 	ReplacementEmailContent *ReplacementEmailContent `json:"ReplacementEmailContent,omitempty"`
+	ReplacementHeaders      []MessageHeader          `json:"ReplacementHeaders,omitempty"`
 	ReplacementTags         []MessageTag             `json:"ReplacementTags,omitempty"`
 }
 

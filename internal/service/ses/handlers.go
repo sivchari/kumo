@@ -67,12 +67,21 @@ func (s *Service) SendEmail(w http.ResponseWriter, r *http.Request) {
 	destinations = append(destinations, req.DestinationCcAddresses...)
 	destinations = append(destinations, req.DestinationBccAddresses...)
 
+	if len(destinations) == 0 {
+		writeError(w, errInvalidParameter, "Destination is required", http.StatusBadRequest)
+
+		return
+	}
+
 	email := &SentEmail{
-		Source:      req.Source,
-		Subject:     req.MessageSubjectData,
-		Body:        req.MessageBodyTextData,
-		HTMLBody:    req.MessageBodyHTMLData,
-		Destination: destinations,
+		Source:               req.Source,
+		Subject:              req.MessageSubjectData,
+		Body:                 req.MessageBodyTextData,
+		HTMLBody:             req.MessageBodyHTMLData,
+		Destination:          destinations,
+		ReplyToAddresses:     req.ReplyToAddresses,
+		Tags:                 req.Tags,
+		ConfigurationSetName: req.ConfigurationSetName,
 		Recipients: &sesv2.Destination{
 			ToAddresses:  req.DestinationToAddresses,
 			CcAddresses:  req.DestinationCcAddresses,
@@ -128,13 +137,15 @@ func (s *Service) SendRawEmail(w http.ResponseWriter, r *http.Request) {
 	}
 
 	email := &SentEmail{
-		Source:      source,
-		Subject:     message.Subject,
-		Body:        message.Text,
-		HTMLBody:    message.HTML,
-		RawData:     string(rawBytes),
-		Destination: destinations,
-		Recipients:  recipients,
+		Source:               source,
+		Subject:              message.Subject,
+		Body:                 message.Text,
+		HTMLBody:             message.HTML,
+		RawData:              string(rawBytes),
+		Destination:          destinations,
+		Tags:                 req.Tags,
+		ConfigurationSetName: req.ConfigurationSetName,
+		Recipients:           recipients,
 	}
 
 	messageID, err := s.storage.SendEmail(r.Context(), email)

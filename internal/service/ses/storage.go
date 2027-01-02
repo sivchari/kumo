@@ -108,12 +108,15 @@ func (m *MemoryStorage) SendEmail(ctx context.Context, email *SentEmail) (string
 	}
 
 	sent := &sesv2.SentEmail{
-		FromEmailAddress: email.Source,
-		Destination:      recipients,
-		Subject:          email.Subject,
-		Body:             email.Body,
-		HTMLBody:         email.HTMLBody,
-		RawData:          []byte(email.RawData),
+		FromEmailAddress:     email.Source,
+		Destination:          recipients,
+		ReplyToAddresses:     email.ReplyToAddresses,
+		Subject:              email.Subject,
+		Body:                 email.Body,
+		HTMLBody:             email.HTMLBody,
+		RawData:              []byte(email.RawData),
+		EmailTags:            email.Tags,
+		ConfigurationSetName: email.ConfigurationSetName,
 	}
 
 	id, err := m.account.RecordEmail(ctx, sent)
@@ -151,14 +154,17 @@ func mailboxEmail(e *sesv2.SentEmail) *SentEmail {
 	}
 
 	return &SentEmail{
-		MessageID:   e.MessageID,
-		Source:      e.FromEmailAddress,
-		Subject:     e.Subject,
-		Body:        e.Body,
-		HTMLBody:    e.HTMLBody,
-		RawData:     string(e.RawData),
-		Destination: destination,
-		SentAt:      e.SentAt,
+		MessageID:            e.MessageID,
+		Source:               e.FromEmailAddress,
+		Subject:              e.Subject,
+		Body:                 e.Body,
+		HTMLBody:             e.HTMLBody,
+		RawData:              string(e.RawData),
+		Destination:          destination,
+		ReplyToAddresses:     e.ReplyToAddresses,
+		Tags:                 e.EmailTags,
+		ConfigurationSetName: e.ConfigurationSetName,
+		SentAt:               e.SentAt,
 	}
 }
 
