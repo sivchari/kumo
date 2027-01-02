@@ -69,9 +69,12 @@ func invalidRules() map[string]string {
 		"age in hours":                 of(untaggedImages, "days", "hours"),
 		"transitioned without archive": of(untaggedImages, "sinceImagePushed", "sinceImageTransitioned"),
 		"archive without transitioned": policyOf(ruleOf(1, anyImages+`,"storageClass":"archive"`)),
-		"unknown action":               acting("expire", "delete"),
-		"expire with a target":         acting(`"expire"`, `"expire","targetStorageClass":"archive"`),
-		"transition without a target":  acting("expire", "transition"),
+		"archiving an archived image": strings.Replace(policyOf(ruleOf(1, `"tagStatus":"any","storageClass":"archive",`+
+			`"countType":"sinceImageTransitioned","countUnit":"days","countNumber":90`)),
+			`"type":"expire"`, `"type":"transition","targetStorageClass":"archive"`, 1),
+		"unknown action":              acting("expire", "delete"),
+		"expire with a target":        acting(`"expire"`, `"expire","targetStorageClass":"archive"`),
+		"transition without a target": acting("expire", "transition"),
 	}
 }
 
