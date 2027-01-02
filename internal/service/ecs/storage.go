@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"strings"
 	"sync"
@@ -50,6 +51,9 @@ type Storage interface {
 	CreateService(ctx context.Context, req *CreateServiceRequest) (*ServiceResource, error)
 	DeleteService(ctx context.Context, cluster, service string, force bool) (*ServiceResource, error)
 	UpdateService(ctx context.Context, req *UpdateServiceRequest) (*ServiceResource, error)
+	DescribeServices(ctx context.Context, cluster string, services []string) ([]ServiceResource, []Failure, error)
+	ListServices(ctx context.Context, req *ListServicesRequest) ([]string, error)
+	DescribeTaskDefinition(ctx context.Context, taskDefinition string) (*TaskDefinition, error)
 }
 
 // Option is a configuration option for MemoryStorage.
@@ -265,6 +269,8 @@ func (m *MemoryStorage) DeleteCluster(_ context.Context, cluster string) (*Clust
 	existing.Status = statusInactive
 
 	delete(m.Clusters, arn)
+	// Only deleted services are left; a cluster of the same name starts without.
+	maps.DeleteFunc(m.Services, func(_ string, svc *ServiceResource) bool { return svc.ClusterArn == arn })
 
 	m.saveLocked()
 
@@ -297,7 +303,7 @@ func (m *MemoryStorage) DescribeClusters(_ context.Context, clusters []string) (
 		} else {
 			failures = append(failures, Failure{
 				Arn:    arn,
-				Reason: "MISSING",
+				Reason: failureMissing,
 			})
 		}
 	}
@@ -571,7 +577,7 @@ func (m *MemoryStorage) DescribeTasks(_ context.Context, cluster string, taskIDs
 		if !found {
 			failures = append(failures, Failure{
 				Arn:    taskID,
-				Reason: "MISSING",
+				Reason: failureMissing,
 			})
 		}
 	}
@@ -597,50 +603,21 @@ func (m *MemoryStorage) CreateService(_ context.Context, req *CreateServiceReque
 	clusterName := extractClusterName(clusterArn)
 	arn := m.serviceArn(clusterName, req.ServiceName)
 
-	if _, ok := m.Services[arn]; ok {
+	// A deleted service leaves its name free.
+	if existing, ok := m.Services[arn]; ok && existing.Status != statusInactive {
 		return nil, &Error{
 			Code:    "ServiceAlreadyExistsException",
 			Message: "A service with that name already exists",
 		}
 	}
 
-	launchType := req.LaunchType
-	if launchType == "" {
-		launchType = "EC2"
-	}
-
-	ts := newTimestamp()
-	svc := &ServiceResource{
-		ServiceArn:     arn,
-		ServiceName:    req.ServiceName,
-		ClusterArn:     clusterArn,
-		TaskDefinition: m.resolveTaskDefinitionArn(req.TaskDefinition),
-		DesiredCount:   req.DesiredCount,
-		RunningCount:   0,
-		PendingCount:   req.DesiredCount,
-		LaunchType:     launchType,
-		Status:         statusActive,
-		Deployments: []Deployment{
-			{
-				ID:             generateID(),
-				Status:         statusPrimary,
-				TaskDefinition: m.resolveTaskDefinitionArn(req.TaskDefinition),
-				DesiredCount:   req.DesiredCount,
-				RunningCount:   0,
-				PendingCount:   req.DesiredCount,
-				CreatedAt:      ts,
-				UpdatedAt:      ts,
-			},
-		},
-		Tags: req.Tags,
-	}
-
+	svc := newServiceResource(arn, clusterArn, m.resolveTaskDefinitionArn(req.TaskDefinition), req)
 	m.Services[arn] = svc
 	cluster.ActiveServicesCount++
 
 	m.saveLocked()
 
-	return svc, nil
+	return svc.clone(), nil
 }
 
 // DeleteService deletes an ECS service.
@@ -648,23 +625,9 @@ func (m *MemoryStorage) DeleteService(_ context.Context, cluster, service string
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	clusterArn := m.resolveClusterArn(cluster)
-	clusterName := extractClusterName(clusterArn)
-	svcArn := m.serviceArn(clusterName, service)
-
-	// Try to find by ARN or name.
-	svc, ok := m.Services[svcArn]
-	if !ok {
-		// Try to find by full ARN.
-		svc, ok = m.Services[service]
-		if !ok {
-			return nil, &Error{
-				Code:    "ServiceNotFoundException",
-				Message: "The specified service was not found",
-			}
-		}
-
-		svcArn = service
+	svc, ok := m.findServiceLocked(m.resolveClusterArn(cluster), service)
+	if !ok || svc.Status == statusInactive {
+		return nil, &Error{Code: errServiceNotFound, Message: "The specified service was not found"}
 	}
 
 	if svc.RunningCount > 0 && !force {
@@ -674,9 +637,8 @@ func (m *MemoryStorage) DeleteService(_ context.Context, cluster, service string
 		}
 	}
 
-	svc.Status = statusDraining
-
-	delete(m.Services, svcArn)
+	// The service stays to be described as INACTIVE, which Terraform waits for.
+	svc.Status = statusInactive
 
 	if c, ok := m.Clusters[svc.ClusterArn]; ok && c.ActiveServicesCount > 0 {
 		c.ActiveServicesCount--
@@ -684,7 +646,10 @@ func (m *MemoryStorage) DeleteService(_ context.Context, cluster, service string
 
 	m.saveLocked()
 
-	return svc, nil
+	out := svc.clone()
+	out.Status = statusDraining
+
+	return out, nil
 }
 
 // UpdateService updates an ECS service.
@@ -692,21 +657,24 @@ func (m *MemoryStorage) UpdateService(_ context.Context, req *UpdateServiceReque
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	clusterArn := m.resolveClusterArn(req.Cluster)
-	clusterName := extractClusterName(clusterArn)
-	svcArn := m.serviceArn(clusterName, req.Service)
-
-	// Try to find by ARN or name.
-	svc, ok := m.Services[svcArn]
+	svc, ok := m.findServiceLocked(m.resolveClusterArn(req.Cluster), req.Service)
 	if !ok {
-		svc, ok = m.Services[req.Service]
-		if !ok {
-			return nil, &Error{
-				Code:    "ServiceNotFoundException",
-				Message: "The specified service was not found",
-			}
-		}
+		return nil, &Error{Code: errServiceNotFound, Message: "The specified service was not found"}
 	}
+
+	if svc.Status == statusInactive {
+		return nil, &Error{Code: errServiceNotActive, Message: "The specified service is not active"}
+	}
+
+	if req.LoadBalancers != nil {
+		svc.LoadBalancers = req.LoadBalancers
+	}
+
+	if req.NetworkConfiguration != nil {
+		svc.NetworkConfiguration = req.NetworkConfiguration
+	}
+
+	svc.merge(&req.ServiceSettings)
 
 	if req.TaskDefinition != "" {
 		svc.TaskDefinition = m.resolveTaskDefinitionArn(req.TaskDefinition)
@@ -725,7 +693,7 @@ func (m *MemoryStorage) UpdateService(_ context.Context, req *UpdateServiceReque
 
 	m.saveLocked()
 
-	return svc, nil
+	return svc.clone(), nil
 }
 
 // Helper methods.

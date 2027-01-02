@@ -15,33 +15,34 @@ func (s *Service) DispatchAction(w http.ResponseWriter, r *http.Request) {
 	target := r.Header.Get("X-Amz-Target")
 	action := strings.TrimPrefix(target, "AmazonEC2ContainerServiceV20141113.")
 
-	switch action {
-	case "CreateCluster":
-		s.CreateCluster(w, r)
-	case "DeleteCluster":
-		s.DeleteCluster(w, r)
-	case "DescribeClusters":
-		s.DescribeClusters(w, r)
-	case "ListClusters":
-		s.ListClusters(w, r)
-	case "RegisterTaskDefinition":
-		s.RegisterTaskDefinition(w, r)
-	case "DeregisterTaskDefinition":
-		s.DeregisterTaskDefinition(w, r)
-	case "RunTask":
-		s.RunTask(w, r)
-	case "StopTask":
-		s.StopTask(w, r)
-	case "DescribeTasks":
-		s.DescribeTasks(w, r)
-	case "CreateService":
-		s.CreateService(w, r)
-	case "DeleteService":
-		s.DeleteService(w, r)
-	case "UpdateService":
-		s.UpdateService(w, r)
-	default:
+	handler, ok := s.actions()[action]
+	if !ok {
 		writeECSError(w, "UnknownOperationException", "The action "+action+" is not valid", http.StatusBadRequest)
+
+		return
+	}
+
+	handler(w, r)
+}
+
+// actions returns the handlers by the name of their action.
+func (s *Service) actions() map[string]http.HandlerFunc {
+	return map[string]http.HandlerFunc{
+		"CreateCluster":            s.CreateCluster,
+		"DeleteCluster":            s.DeleteCluster,
+		"DescribeClusters":         s.DescribeClusters,
+		"ListClusters":             s.ListClusters,
+		"RegisterTaskDefinition":   s.RegisterTaskDefinition,
+		"DeregisterTaskDefinition": s.DeregisterTaskDefinition,
+		"DescribeTaskDefinition":   s.DescribeTaskDefinition,
+		"RunTask":                  s.RunTask,
+		"StopTask":                 s.StopTask,
+		"DescribeTasks":            s.DescribeTasks,
+		"CreateService":            s.CreateService,
+		"DeleteService":            s.DeleteService,
+		"UpdateService":            s.UpdateService,
+		"DescribeServices":         s.DescribeServices,
+		"ListServices":             s.ListServices,
 	}
 }
 
