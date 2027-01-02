@@ -177,20 +177,22 @@ func TestTerraformFixtures(t *testing.T) {
 		t.Fatalf("read fixtures dir: %v", err)
 	}
 
-	for _, entry := range entries {
-		if !entry.IsDir() {
-			continue
-		}
+	fixtures := make([]string, 0, len(entries))
 
-		name := entry.Name()
+	for _, entry := range entries {
+		if entry.IsDir() {
+			fixtures = append(fixtures, entry.Name())
+		}
+	}
+
+	runScheduled(t, fixtures, readWaiting(t, fixtures), parallelSlots(t), func(t *testing.T, name string) {
+		t.Helper()
+
 		srcDir := filepath.Join(fixturesDir, name)
 
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			skipUnsupportedProvider(t, srcDir)
-			runFixture(t, bin, srcDir, lockFile, cliConfig)
-		})
-	}
+		skipUnsupportedProvider(t, srcDir)
+		runFixture(t, bin, srcDir, lockFile, cliConfig)
+	})
 }
 
 // resolveTFBinary returns the terraform-compatible binary to drive the
