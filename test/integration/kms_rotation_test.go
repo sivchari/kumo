@@ -430,7 +430,6 @@ func TestKMS_RotateImportedKeyMaterialErrors(t *testing.T) {
 		"list_not_found":                  list(&kms.ListKeyRotationsInput{KeyId: aws.String(kmsMissingKeyID)}),
 		"list_asymmetric":                 list(&kms.ListKeyRotationsInput{KeyId: aws.String(asymmetric)}),
 		"list_hmac":                       list(&kms.ListKeyRotationsInput{KeyId: aws.String(hmac)}),
-		"list_pending_deletion":           list(&kms.ListKeyRotationsInput{KeyId: aws.String(scheduled)}),
 		"list_limit_zero":                 list(&kms.ListKeyRotationsInput{KeyId: aws.String(native), Limit: limit(0)}),
 		"list_limit_too_large":            list(&kms.ListKeyRotationsInput{KeyId: aws.String(native), Limit: limit(1001)}),
 		"list_invalid_marker":             list(&kms.ListKeyRotationsInput{KeyId: aws.String(native), Marker: aws.String("not-a-marker")}),

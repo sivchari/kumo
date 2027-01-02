@@ -116,6 +116,87 @@ func TestKMS_AliasNotAccepted(t *testing.T) {
 	}
 }
 
+// A key pending deletion refuses what would use or change it, so that a program
+// still depending on it finds out, and allows what KMS documents it allows.
+func TestKMS_PendingDeletionKey(t *testing.T) {
+	client := newKMSClient(t)
+	ctx := t.Context()
+
+	keyID := createKMSTestKey(t, client, &kms.CreateKeyInput{Description: aws.String("Pending deletion")})
+	signing := createKMSTestKey(t, client, &kms.CreateKeyInput{
+		Description: aws.String("Pending deletion signing"),
+		KeyUsage:    types.KeyUsageTypeSignVerify,
+		KeySpec:     types.KeySpecEccNistP256,
+	})
+
+	grant := createKMSTestGrant(t, client, &kms.CreateGrantInput{
+		KeyId:            aws.String(keyID),
+		GranteePrincipal: aws.String(kmsGranteeARN),
+		Operations:       []types.GrantOperation{types.GrantOperationEncrypt},
+	})
+	revoked := createKMSTestGrant(t, client, &kms.CreateGrantInput{
+		KeyId:            aws.String(keyID),
+		GranteePrincipal: aws.String(kmsGranteeARN),
+		Operations:       []types.GrantOperation{types.GrantOperationDecrypt},
+	})
+
+	if _, err := client.EnableKeyRotation(ctx, &kms.EnableKeyRotationInput{KeyId: aws.String(keyID)}); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, id := range []string{keyID, signing} {
+		if _, err := client.ScheduleKeyDeletion(ctx, &kms.ScheduleKeyDeletionInput{KeyId: aws.String(id)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	outcomes := make(map[string]*kmsErrorOutcome)
+
+	_, err := client.Encrypt(ctx, &kms.EncryptInput{KeyId: aws.String(keyID), Plaintext: []byte("data")})
+	outcomes["encrypt"] = kmsErrorOf(t, err)
+
+	_, err = client.GenerateDataKey(ctx, &kms.GenerateDataKeyInput{KeyId: aws.String(keyID), KeySpec: types.DataKeySpecAes256})
+	outcomes["generate_data_key"] = kmsErrorOf(t, err)
+
+	_, err = client.Sign(ctx, &kms.SignInput{KeyId: aws.String(signing), Message: []byte("m"), SigningAlgorithm: types.SigningAlgorithmSpecEcdsaSha256})
+	outcomes["sign"] = kmsErrorOf(t, err)
+
+	_, err = client.GetPublicKey(ctx, &kms.GetPublicKeyInput{KeyId: aws.String(signing)})
+	outcomes["get_public_key"] = kmsErrorOf(t, err)
+
+	_, err = client.CreateAlias(ctx, &kms.CreateAliasInput{AliasName: aws.String(uniqueName("alias/pending-deletion")), TargetKeyId: aws.String(keyID)})
+	outcomes["create_alias"] = kmsErrorOf(t, err)
+
+	_, err = client.TagResource(ctx, &kms.TagResourceInput{KeyId: aws.String(keyID), Tags: []types.Tag{{TagKey: aws.String("k"), TagValue: aws.String("v")}}})
+	outcomes["tag"] = kmsErrorOf(t, err)
+
+	_, err = client.UntagResource(ctx, &kms.UntagResourceInput{KeyId: aws.String(keyID), TagKeys: []string{"k"}})
+	outcomes["untag"] = kmsErrorOf(t, err)
+
+	golden.New(t).Assert(t.Name(), outcomes)
+
+	status, err := client.GetKeyRotationStatus(ctx, &kms.GetKeyRotationStatusInput{KeyId: aws.String(keyID)})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if status.KeyRotationEnabled {
+		t.Error("KeyRotationEnabled = true for a key pending deletion")
+	}
+
+	if _, err := client.ListKeyRotations(ctx, &kms.ListKeyRotationsInput{KeyId: aws.String(keyID)}); err != nil {
+		t.Errorf("ListKeyRotations: %v", err)
+	}
+
+	if _, err := client.RetireGrant(ctx, &kms.RetireGrantInput{GrantToken: grant.GrantToken}); err != nil {
+		t.Errorf("RetireGrant: %v", err)
+	}
+
+	if _, err := client.RevokeGrant(ctx, &kms.RevokeGrantInput{KeyId: aws.String(keyID), GrantId: revoked.GrantId}); err != nil {
+		t.Errorf("RevokeGrant: %v", err)
+	}
+}
+
 // A data key of a size AWS never hands out breaks the cipher it is used with.
 func TestKMS_GenerateDataKeySize(t *testing.T) {
 	client := newKMSClient(t)

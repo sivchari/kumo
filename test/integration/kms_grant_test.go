@@ -343,11 +343,6 @@ func TestKMS_GrantErrors(t *testing.T) {
 	disabled := createKMSTestKey(t, client, &kms.CreateKeyInput{Description: aws.String("Grant errors disabled")})
 	pending := createKMSTestKey(t, client, &kms.CreateKeyInput{Description: aws.String("Grant errors pending deletion")})
 
-	pendingGrant := createKMSTestGrant(t, client, &kms.CreateGrantInput{
-		KeyId:            aws.String(pending),
-		GranteePrincipal: aws.String(kmsGranteeARN),
-		Operations:       []types.GrantOperation{types.GrantOperationEncrypt},
-	})
 	held := createKMSTestGrant(t, client, &kms.CreateGrantInput{
 		KeyId:            aws.String(symmetric),
 		GranteePrincipal: aws.String(kmsGranteeARN),
@@ -467,7 +462,6 @@ func TestKMS_GrantErrors(t *testing.T) {
 		"revoke_key_not_found":    revoke(kmsMissingKeyID, kmsMissingGrantID),
 		"revoke_invalid_grant_id": revoke(symmetric, "not-a-grant-id"),
 		"revoke_missing_grant":    revoke(symmetric, kmsMissingGrantID),
-		"revoke_pending_deletion": revoke(pending, aws.ToString(pendingGrant.GrantId)),
 		"revoke_dry_run":          dryRunRevoke(client, symmetric, aws.ToString(held.GrantId)),
 
 		"retire_nothing_identified": retire(&kms.RetireGrantInput{}),
@@ -475,7 +469,6 @@ func TestKMS_GrantErrors(t *testing.T) {
 		"retire_key_id_not_arn":     retire(&kms.RetireGrantInput{KeyId: aws.String(symmetric), GrantId: held.GrantId}),
 		"retire_grant_not_held":     retire(&kms.RetireGrantInput{KeyId: aws.String(pendingARN), GrantId: aws.String(kmsMissingGrantID)}),
 		"retire_invalid_grant_id":   retire(&kms.RetireGrantInput{KeyId: aws.String(pendingARN), GrantId: aws.String("not-a-grant-id")}),
-		"retire_pending_deletion":   retire(&kms.RetireGrantInput{GrantToken: pendingGrant.GrantToken}),
 		"retire_dry_run":            retire(&kms.RetireGrantInput{GrantToken: held.GrantToken, DryRun: aws.Bool(true)}),
 		"retire_token_of_another_grant": retire(&kms.RetireGrantInput{
 			GrantToken: held.GrantToken,
@@ -506,7 +499,7 @@ func TestKMS_GrantErrors(t *testing.T) {
 	golden.New(t).Assert(t.Name(), outcomes)
 
 	// Rejected and dry-run requests must leave the grants untouched.
-	for keyID, want := range map[string]int{symmetric: 2, signing: 0, disabled: 0, pending: 1} {
+	for keyID, want := range map[string]int{symmetric: 2, signing: 0, disabled: 0, pending: 0} {
 		if got := len(listKMSGrants(t, client, &kms.ListGrantsInput{KeyId: aws.String(keyID)}).Grants); got != want {
 			t.Errorf("grants on %s = %d, want %d", keyID, got, want)
 		}
