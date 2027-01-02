@@ -1,6 +1,45 @@
 package apigateway
 
-import "testing"
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func TestMemoryStorage_LoadsIncompleteSnapshots(t *testing.T) {
+	t.Parallel()
+
+	for name, tt := range map[string]struct {
+		snapshot string
+		want     string
+	}{
+		"a resource is null": {
+			snapshot: `{"restApis":{"a":{"api":{"id":"a"},"resources":{"gone":null,"top":{"id":"top","path":"/"}}}}}`,
+			want:     "top",
+		},
+		"no resources": {
+			snapshot: `{"restApis":{"a":{"api":{"id":"a"}}}}`,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			dataDir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dataDir, "apigateway.json"), []byte(tt.snapshot), 0o600); err != nil {
+				t.Fatalf("write snapshot: %v", err)
+			}
+
+			api, err := NewMemoryStorage(WithDataDir(dataDir)).GetRestAPI(t.Context(), "a")
+			if err != nil {
+				t.Fatalf("GetRestAPI: %v", err)
+			}
+
+			if api.RootResourceID != tt.want {
+				t.Errorf("RootResourceID = %q, want %q", api.RootResourceID, tt.want)
+			}
+		})
+	}
+}
 
 func TestMemoryStorage_SurvivesRestart(t *testing.T) {
 	t.Parallel()
