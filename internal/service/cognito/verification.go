@@ -125,8 +125,8 @@ func (s *MemoryStorage) ForgotPassword(_ context.Context, clientID, username str
 		return nil, err
 	}
 
-	if !user.Enabled {
-		return nil, &ServiceError{Code: errNotAuthorized, Message: msgUserDisabled}
+	if err := user.checkEnabled(); err != nil {
+		return nil, err
 	}
 
 	// Their temporary password is replaced by signing in with it.
@@ -155,6 +155,10 @@ func (s *MemoryStorage) ConfirmForgotPassword(_ context.Context, clientID, usern
 
 	_, pool, user, err := s.signingInLocked(clientID, username)
 	if err != nil {
+		return err
+	}
+
+	if err := user.checkEnabled(); err != nil {
 		return err
 	}
 

@@ -810,8 +810,8 @@ func (s *MemoryStorage) signingInLocked(clientID, username string) (*UserPoolCli
 // ensuring the pool has a signing key and the user has a stable sub, which state
 // that earlier versions saved may not have. The caller must hold s.mu.
 func (s *MemoryStorage) signInLocked(client *UserPoolClient, pool *UserPool, user *User) (*AuthContext, error) {
-	if !user.Enabled {
-		return nil, &ServiceError{Code: errNotAuthorized, Message: msgUserDisabled}
+	if err := user.checkEnabled(); err != nil {
+		return nil, err
 	}
 
 	if user.UserStatus == UserStatusUnconfirmed {

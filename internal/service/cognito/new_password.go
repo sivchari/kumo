@@ -64,6 +64,10 @@ func (s *MemoryStorage) setNewPasswordLocked(clientID, session string, responses
 		return nil, invalidSession()
 	}
 
+	if err := user.checkEnabled(); err != nil {
+		return nil, err
+	}
+
 	password := responses[paramNewPass]
 	if password == "" {
 		return nil, invalidParameter("Missing required parameter " + paramNewPass)
