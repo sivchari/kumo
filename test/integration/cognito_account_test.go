@@ -48,6 +48,52 @@ func signUpConfirmed(t *testing.T, client *cognitoidentityprovider.Client, clien
 	}
 }
 
+// cognitoTokens signs a user in with their password and returns the tokens.
+func cognitoTokens(t *testing.T, client *cognitoidentityprovider.Client, clientID, username, password string) *types.AuthenticationResultType {
+	t.Helper()
+
+	out, err := signInCognitoUser(t.Context(), client, clientID, username, password)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return out.AuthenticationResult
+}
+
+// TestCognito_GetUser checks that users read their own record with their access
+// token, and with no other.
+func TestCognito_GetUser(t *testing.T) {
+	t.Parallel()
+
+	client := newCognitoClient(t)
+	poolID := createCognitoPool(t, client, &cognitoidentityprovider.CreateUserPoolInput{})
+	clientID := createCognitoClientID(t, client, poolID)
+
+	createCognitoUser(t, client, poolID, "self", "email", "self@example.com")
+	confirmCognitoUser(t, client, poolID, "self")
+	tokens := cognitoTokens(t, client, clientID, "self", cognitoPassword)
+
+	out, err := client.GetUser(t.Context(), &cognitoidentityprovider.GetUserInput{AccessToken: tokens.AccessToken})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	attributes := map[string]string{}
+	for _, attribute := range out.UserAttributes {
+		attributes[aws.ToString(attribute.Name)] = aws.ToString(attribute.Value)
+	}
+
+	if sub := tokenClaims(t, tokens.AccessToken)["sub"]; attributes["sub"] != sub {
+		t.Errorf("sub = %q, want that of the token %v", attributes["sub"], sub)
+	}
+
+	delete(attributes, "sub")
+	golden.New(t).Assert(t.Name(), map[string]any{"username": out.Username, "attributes": attributes})
+
+	_, err = client.GetUser(t.Context(), &cognitoidentityprovider.GetUserInput{AccessToken: tokens.IdToken})
+	assertAPIErrorCode(t, err, "NotAuthorizedException")
+}
+
 // TestCognito_UpdateUserPoolClient checks that an update keeps the ID, secret
 // and name of a client and resets the settings that it leaves out.
 func TestCognito_UpdateUserPoolClient(t *testing.T) {

@@ -118,18 +118,9 @@ func (s *MemoryStorage) ChangeOwnAttributes(_ context.Context, accessToken strin
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	claims, ok := verifyAccessToken(accessToken, s.UserPools, time.Now())
-	if !ok {
-		return &ServiceError{Code: errNotAuthorized, Message: "Invalid Access Token"}
-	}
-
-	poolID := claims.userPoolID()
-
-	// The token carries the stored name, under which a user created again is
-	// someone else.
-	user, ok := s.Users[poolID][claims.Username]
-	if !ok || user.Sub != claims.Sub {
-		return &ServiceError{Code: errUserNotFound, Message: msgUserNotFound}
+	user, err := s.tokenUserLocked(accessToken)
+	if err != nil {
+		return err
 	}
 
 	return s.changeAttributesLocked(user, changes)
