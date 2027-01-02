@@ -1,6 +1,7 @@
 package apigateway
 
 import (
+	"cmp"
 	"encoding/json"
 	"net/http"
 	"strings"
@@ -143,27 +144,30 @@ func (s *Service) baseURLOrDefault() string {
 }
 
 // matchResource finds the most specific resource whose Path matches reqPath,
-// returning any captured path parameters. Specificity prefers literal
-// segments over {param} and greedy {proxy+} segments.
+// returning any captured path parameters. The resource tree is resolved level by
+// level, a literal segment before {param} and {param} before {proxy+}.
 func matchResource(resources []*Resource, reqPath string) (*Resource, map[string]string, bool) {
 	reqSegs := execapi.SplitPath(reqPath)
 
 	var (
-		best      *Resource
-		bestVals  map[string]string
-		bestScore = -1
+		best     *Resource
+		bestVals map[string]string
+		bestRank string
 	)
 
 	for _, res := range resources {
-		vals, score, ok := execapi.MatchPath(res.Path, reqSegs)
+		vals, rank, ok := execapi.MatchPath(res.Path, reqSegs)
 		if !ok {
 			continue
 		}
 
-		if score > bestScore {
+		// Paths of one rank can only differ in parameter names; the order of the
+		// list must not decide between them.
+		if best == nil || cmp.Or(cmp.Compare(rank, bestRank), cmp.Compare(best.Path, res.Path),
+			cmp.Compare(best.ID, res.ID)) > 0 {
 			best = res
 			bestVals = vals
-			bestScore = score
+			bestRank = rank
 		}
 	}
 

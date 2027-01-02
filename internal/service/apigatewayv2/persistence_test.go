@@ -13,7 +13,7 @@ func TestMemoryStorage_SurvivesRestart(t *testing.T) {
 		t.Fatalf("CreateAPI: %v", err)
 	}
 
-	route, err := first.CreateRoute(t.Context(), api.APIID, &CreateRouteRequest{RouteKey: "GET /"})
+	route, err := first.CreateRoute(t.Context(), api.APIID, &CreateRouteRequest{RouteKey: rootRoute})
 	if err != nil {
 		t.Fatalf("CreateRoute: %v", err)
 	}

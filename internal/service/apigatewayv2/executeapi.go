@@ -1,6 +1,7 @@
 package apigatewayv2
 
 import (
+	"cmp"
 	"encoding/json"
 	"net/http"
 	"strings"
@@ -157,18 +158,17 @@ func (s *Service) baseURLOrDefault() string {
 	return s.baseURL
 }
 
-// matchRoute selects the route matching the request method and path. An exact
-// "METHOD /path" (or "ANY /path") match wins by specificity; the "$default"
-// route is the catch-all fallback.
+// matchRoute selects the route matching the request method and path. A route
+// without a greedy segment beats one with it, then the more specific path wins,
+// then the method over "ANY"; the "$default" route is the catch-all fallback.
+//
+// https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-develop-routes.html
 func matchRoute(routes []*Route, method, routePath string) (*Route, map[string]string, bool) {
 	reqSegs := execapi.SplitPath(routePath)
 
 	var (
-		best     *Route
-		bestVals map[string]string
-		// bestScore starts below the $default sentinel so any real match wins.
-		bestScore = -2
-		fallback  *Route
+		best     *routeMatch
+		fallback *Route
 	)
 
 	for _, route := range routes {
@@ -178,25 +178,14 @@ func matchRoute(routes []*Route, method, routePath string) (*Route, map[string]s
 			continue
 		}
 
-		routeMethod, routeTemplate, ok := splitRouteKey(route.RouteKey)
-		if !ok || (routeMethod != method && routeMethod != "ANY") {
-			continue
-		}
-
-		vals, score, ok := execapi.MatchPath(routeTemplate, reqSegs)
-		if !ok {
-			continue
-		}
-
-		if score > bestScore {
-			best = route
-			bestVals = vals
-			bestScore = score
+		match, ok := matchRouteKey(route, method, reqSegs)
+		if ok && (best == nil || match.compare(best) > 0) {
+			best = match
 		}
 	}
 
 	if best != nil {
-		return best, bestVals, true
+		return best.route, best.params, true
 	}
 
 	if fallback != nil {
@@ -204,6 +193,61 @@ func matchRoute(routes []*Route, method, routePath string) (*Route, map[string]s
 	}
 
 	return nil, nil, false
+}
+
+// routeMatch is a route that matches a request.
+type routeMatch struct {
+	route       *Route
+	params      map[string]string
+	full        bool // the path has no greedy segment
+	rank        string
+	namesMethod bool // the route key names the method rather than ANY
+}
+
+// matchRouteKey matches the route's key against a request.
+func matchRouteKey(route *Route, method string, reqSegs []string) (*routeMatch, bool) {
+	routeMethod, routeTemplate, ok := splitRouteKey(route.RouteKey)
+	if !ok || (routeMethod != method && routeMethod != "ANY") {
+		return nil, false
+	}
+
+	params, rank, ok := execapi.MatchPath(routeTemplate, reqSegs)
+	if !ok {
+		return nil, false
+	}
+
+	return &routeMatch{
+		route:       route,
+		params:      params,
+		full:        !execapi.IsGreedyRank(rank),
+		rank:        rank,
+		namesMethod: routeMethod == method,
+	}, true
+}
+
+// compare is positive when m is more specific than other. Route keys that
+// differ only in parameter names are ordered by their text, so that the order of
+// the list does not decide.
+func (m *routeMatch) compare(other *routeMatch) int {
+	return cmp.Or(
+		compareBool(m.full, other.full),
+		cmp.Compare(m.rank, other.rank),
+		compareBool(m.namesMethod, other.namesMethod),
+		cmp.Compare(other.route.RouteKey, m.route.RouteKey),
+		cmp.Compare(other.route.RouteID, m.route.RouteID),
+	)
+}
+
+// compareBool orders true above false.
+func compareBool(a, b bool) int {
+	switch {
+	case a == b:
+		return 0
+	case a:
+		return 1
+	default:
+		return -1
+	}
 }
 
 // splitRouteKey splits a route key like "GET /items" into method and path.
