@@ -62,6 +62,7 @@ func (s *Service) Actions() []string {
 		"RemoveListenerCertificates",
 		"DescribeListenerCertificates",
 		"DescribeSSLPolicies",
+		"DescribeAccountLimits",
 		"CreateTargetGroup",
 		"ModifyTargetGroup",
 		"DeleteTargetGroup",
