@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-// maxPageSize is the largest page the Describe operations return, and the size used when maxResults is not set.
+// maxPageSize is the largest page the list operations return, and the size used when maxResults is not set.
 const maxPageSize = 100
 
 // listScope identifies a list and the names it is filtered to, ignoring their order and repetition.
@@ -25,7 +25,7 @@ func pageOf[T any](items []T, name func(T) string, scope string, maxResults *int
 	}
 
 	if size < 1 || size > maxPageSize {
-		return nil, "", &Error{Code: errInvalidRequest, Message: "maxResults must be between 1 and 100"}
+		return nil, "", &Error{Code: errClient, Message: "maxResults must be between 1 and 100"}
 	}
 
 	slices.SortFunc(items, func(a, b T) int { return strings.Compare(name(a), name(b)) })
@@ -37,7 +37,7 @@ func pageOf[T any](items []T, name func(T) string, scope string, maxResults *int
 
 		next, ok := strings.CutPrefix(string(data), scope+"\n")
 		if err != nil || !ok {
-			return nil, "", &Error{Code: errInvalidRequest, Message: "Invalid nextToken"}
+			return nil, "", &Error{Code: errClient, Message: "Invalid nextToken"}
 		}
 
 		start, _ := slices.BinarySearchFunc(items, next, func(item T, next string) int {
