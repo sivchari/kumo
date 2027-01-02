@@ -22,7 +22,8 @@ const defaultPayloadFormatVersion = "2.0"
 // HandleExecuteAPI implements service.ExecuteAPIHandler for HTTP APIs. It
 // returns false when apiID is not an API managed by this service.
 func (s *Service) HandleExecuteAPI(w http.ResponseWriter, r *http.Request, apiID, invokePath string) bool {
-	if _, err := s.storage.GetAPI(r.Context(), apiID); err != nil {
+	api, err := s.storage.GetAPI(r.Context(), apiID)
+	if err != nil {
 		return false
 	}
 
@@ -34,6 +35,11 @@ func (s *Service) HandleExecuteAPI(w http.ResponseWriter, r *http.Request, apiID
 	}
 
 	route, pathParams, ok := s.matchRequestRoute(r, apiID, routePath)
+
+	if answerPreflight(w, r, api.CorsConfiguration, route) {
+		return true
+	}
+
 	if !ok {
 		writeExecuteErrorV2(w, http.StatusNotFound, "Not Found")
 
@@ -59,7 +65,7 @@ func (s *Service) HandleExecuteAPI(w http.ResponseWriter, r *http.Request, apiID
 		path = execapi.AfterStage(invokePath)
 	}
 
-	execapi.Dispatch(w, r, targetFor(integration),
+	execapi.Dispatch(api.CorsConfiguration.wrap(w, r.Header.Get(headerOrigin)), r, targetFor(integration),
 		&execapi.Request{
 			BaseURL:        s.baseURLOrDefault(),
 			APIID:          apiID,
