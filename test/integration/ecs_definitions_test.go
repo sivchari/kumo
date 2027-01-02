@@ -26,6 +26,50 @@ func unstamped(td *types.TaskDefinition) *types.TaskDefinition {
 	return td
 }
 
+// A task definition that says it runs on Fargate has to be able to.
+func TestECS_TaskDefinitionFargate(t *testing.T) {
+	client := newECSClient(t)
+	family := uniqueECSName("fargate")
+	got := map[string]any{}
+
+	for name, size := range map[string]struct {
+		cpu, memory string
+		network     types.NetworkMode
+	}{
+		"smallest":            {cpu: "256", memory: "512", network: types.NetworkModeAwsvpc},
+		"in vCPU and GB":      {cpu: ".5 vCPU", memory: "4 GB", network: types.NetworkModeAwsvpc},
+		"largest of 4 vCPU":   {cpu: "4096", memory: "30720", network: types.NetworkModeAwsvpc},
+		"largest of 8 vCPU":   {cpu: "8192", memory: "61440", network: types.NetworkModeAwsvpc},
+		"bridge":              {cpu: "256", memory: "512", network: types.NetworkModeBridge},
+		"no size":             {network: types.NetworkModeAwsvpc},
+		"too much memory":     {cpu: "256", memory: "4096", network: types.NetworkModeAwsvpc},
+		"memory off the step": {cpu: "8192", memory: "17408", network: types.NetworkModeAwsvpc},
+		"unknown cpu":         {cpu: "300", memory: "512", network: types.NetworkModeAwsvpc},
+		"not a size":          {cpu: "lots", memory: "512", network: types.NetworkModeAwsvpc},
+	} {
+		in := &ecs.RegisterTaskDefinitionInput{
+			Family: aws.String(family), NetworkMode: size.network,
+			RequiresCompatibilities: []types.Compatibility{types.CompatibilityFargate},
+			ContainerDefinitions:    []types.ContainerDefinition{{Name: aws.String("app"), Image: aws.String("nginx")}},
+		}
+		if size.cpu != "" {
+			in.Cpu, in.Memory = aws.String(size.cpu), aws.String(size.memory)
+		}
+
+		out, err := client.RegisterTaskDefinition(t.Context(), in)
+		if err != nil {
+			got[name] = ecsCodeOf(t, err)
+
+			continue
+		}
+
+		td := out.TaskDefinition
+		got[name] = fmt.Sprintf("%s CPU %s MiB %v", aws.ToString(td.Cpu), aws.ToString(td.Memory), td.Compatibilities)
+	}
+
+	golden.New(t).Assert(t.Name(), got)
+}
+
 // A task definition is described with every member it was registered with, and
 // with the defaults of ECS, which Terraform expects to find.
 func TestECS_TaskDefinitionMembers(t *testing.T) {

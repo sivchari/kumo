@@ -1,6 +1,7 @@
 {
   "Compatibilities": [
-    "EC2"
+    "EC2",
+    "FARGATE"
   ],
   "ContainerDefinitions": [
     {

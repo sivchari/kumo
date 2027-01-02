@@ -361,6 +361,10 @@ func (m *MemoryStorage) RunTask(_ context.Context, req *RunTaskRequest) ([]Task,
 		return nil, nil, err
 	}
 
+	if req.LaunchType == launchTypeFargate && checkFargate(td) != nil {
+		return nil, nil, &Error{Code: errInvalidParameter, Message: errIncompatibleFargate}
+	}
+
 	count := req.Count
 	if count == 0 {
 		count = 1

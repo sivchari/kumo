@@ -232,6 +232,12 @@ func (m *MemoryStorage) RegisterTaskDefinition(_ context.Context, req *RegisterT
 		return nil, err
 	}
 
+	if slices.Contains(td.RequiresCompatibilities, launchTypeFargate) {
+		if err := checkFargate(&td); err != nil {
+			return nil, err
+		}
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -256,6 +262,10 @@ func (m *MemoryStorage) RegisterTaskDefinition(_ context.Context, req *RegisterT
 // compatibilities returns what the task definition can be launched on.
 func compatibilities(td *TaskDefinition) []string {
 	all := append([]string{launchTypeEC2}, td.RequiresCompatibilities...)
+	if checkFargate(td) == nil {
+		all = append(all, launchTypeFargate)
+	}
+
 	slices.Sort(all)
 
 	return slices.Compact(all)

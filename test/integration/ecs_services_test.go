@@ -47,9 +47,13 @@ func createECSCluster(t *testing.T, client *ecs.Client, name string) {
 }
 
 // registerECSTask registers a task definition of one container, web, which
-// listens on port 80.
+// listens on port 80. One of the awsvpc mode has a size that Fargate takes.
 func registerECSTask(t *testing.T, client *ecs.Client, in *ecs.RegisterTaskDefinitionInput) *types.TaskDefinition {
 	t.Helper()
+
+	if in.NetworkMode == types.NetworkModeAwsvpc {
+		in.Cpu, in.Memory = aws.String("256"), aws.String("512")
+	}
 
 	in.ContainerDefinitions = []types.ContainerDefinition{{
 		Name: aws.String("web"), Image: aws.String("nginx:latest"), Essential: aws.Bool(true), Memory: aws.Int32(128),
@@ -71,7 +75,9 @@ func TestECS_DescribeServices(t *testing.T) {
 	ctx := t.Context()
 	cluster := aws.String("described")
 	createECSCluster(t, client, *cluster)
-	task := registerECSTask(t, client, &ecs.RegisterTaskDefinitionInput{Family: aws.String("described")})
+	task := registerECSTask(t, client, &ecs.RegisterTaskDefinitionInput{
+		Family: aws.String(uniqueECSName("described")), NetworkMode: types.NetworkModeAwsvpc,
+	})
 	got := map[string]any{}
 	input := &ecs.CreateServiceInput{
 		Cluster: cluster, ServiceName: aws.String("web"), TaskDefinition: task.TaskDefinitionArn,

@@ -197,7 +197,7 @@ func TestECS_RunAndStopTask(t *testing.T) {
 		Cluster:        aws.String(clusterName),
 		TaskDefinition: aws.String(taskDefArn),
 		Count:          aws.Int32(1),
-		LaunchType:     types.LaunchTypeFargate,
+		LaunchType:     types.LaunchTypeEc2,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -347,7 +347,7 @@ func TestECS_CreateAndDeleteService(t *testing.T) {
 		ServiceName:    aws.String(serviceName),
 		TaskDefinition: aws.String(taskDefArn),
 		DesiredCount:   aws.Int32(2),
-		LaunchType:     types.LaunchTypeFargate,
+		LaunchType:     types.LaunchTypeEc2,
 	})
 	if err != nil {
 		t.Fatal(err)

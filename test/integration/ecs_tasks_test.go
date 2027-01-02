@@ -207,6 +207,13 @@ func TestECS_CreateServiceRefusals(t *testing.T) {
 	got := map[string]string{}
 
 	for name, in := range map[string]*ecs.CreateServiceInput{
+		"fargate launch of a bridge task definition": {
+			TaskDefinition: task.TaskDefinitionArn, LaunchType: types.LaunchTypeFargate,
+		},
+		"fargate strategy of a bridge task definition": {
+			TaskDefinition:           task.TaskDefinitionArn,
+			CapacityProviderStrategy: []types.CapacityProviderStrategyItem{{CapacityProvider: aws.String("FARGATE_SPOT")}},
+		},
 		"unknown task definition":  {TaskDefinition: aws.String("refused-none")},
 		"inactive task definition": {TaskDefinition: inactive.TaskDefinitionArn},
 		"negative desired count":   {TaskDefinition: task.TaskDefinitionArn, DesiredCount: aws.Int32(-1)},

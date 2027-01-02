@@ -38,6 +38,7 @@ type serviceSpec struct {
 	taskDefinition string
 	network        *NetworkConfiguration
 	loadBalancers  []LoadBalancer
+	fargate        bool
 }
 
 // SetLoadBalancing has the tasks of services registered with target groups.
@@ -47,7 +48,12 @@ func (s *Service) SetLoadBalancing(targets LoadBalancing) {
 
 // checkCreate fails if the service to create cannot run.
 func (s *Service) checkCreate(ctx context.Context, req *CreateServiceRequest) error {
-	return s.checkSpec(ctx, serviceSpec{req.TaskDefinition, req.NetworkConfiguration, req.LoadBalancers}, true)
+	return s.checkSpec(ctx, serviceSpec{
+		taskDefinition: req.TaskDefinition,
+		network:        req.NetworkConfiguration,
+		loadBalancers:  req.LoadBalancers,
+		fargate:        onFargate(req.LaunchType, req.CapacityProviderStrategy),
+	}, true)
 }
 
 // checkUpdate fails if the service could not run as updated. The target groups
@@ -72,6 +78,7 @@ func (s *Service) checkUpdate(ctx context.Context, req *UpdateServiceRequest) er
 		taskDefinition: cmp.Or(req.TaskDefinition, services[0].TaskDefinition),
 		network:        cmp.Or(req.NetworkConfiguration, services[0].NetworkConfiguration),
 		loadBalancers:  req.LoadBalancers,
+		fargate:        onFargate(services[0].LaunchType, services[0].CapacityProviderStrategy),
 	}
 	if req.LoadBalancers == nil {
 		spec.loadBalancers = services[0].LoadBalancers
@@ -92,6 +99,10 @@ func (s *Service) checkSpec(ctx context.Context, spec serviceSpec, checkGroups b
 			Code:    errInvalidParameter,
 			Message: "Network Configuration must be provided when networkMode 'awsvpc' is specified.",
 		}
+	}
+
+	if spec.fargate && checkFargate(definition) != nil {
+		return &Error{Code: errInvalidParameter, Message: errIncompatibleFargate}
 	}
 
 	for i := range spec.loadBalancers {
