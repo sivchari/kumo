@@ -104,6 +104,9 @@ func changeAPIGateway(t *testing.T) {
 
 	_, err = s.CreateDeployment(t.Context(), "b", &apigateway.CreateDeploymentRequest{StageName: "dev"})
 	must(t, err)
+
+	// Nor is an API without tags saved with a map of them.
+	must(t, s.TagResource(t.Context(), "arn:aws:apigateway:us-east-1::/restapis/a", map[string]string{"k": "v"}))
 }
 
 func changeAPIGatewayV2(t *testing.T) {

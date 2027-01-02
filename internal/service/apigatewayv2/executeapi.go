@@ -168,13 +168,13 @@ func (s *Service) authorizeRoute(
 
 // targetFor builds the execapi.Target for an integration, defaulting the
 // payload format version when the integration does not specify one.
-func targetFor(integration *Integration) execapi.Target {
+func targetFor(integration *Integration) *execapi.Target {
 	payloadFormat := integration.PayloadFormatVersion
 	if payloadFormat == "" {
 		payloadFormat = defaultPayloadFormatVersion
 	}
 
-	return execapi.Target{
+	return &execapi.Target{
 		Type:                 integration.IntegrationType,
 		URI:                  integration.IntegrationURI,
 		PayloadFormatVersion: payloadFormat,

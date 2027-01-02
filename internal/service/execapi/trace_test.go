@@ -14,7 +14,7 @@ func TestInvoke_PassesTraceOfTheCaller(t *testing.T) {
 	proxy := Target{Type: TypeAWSProxy, URI: "arn:aws:lambda:us-east-1:000000000000:function:fine"}
 	entries := map[string]func(http.ResponseWriter, *http.Request, string){
 		"execute-api": func(w http.ResponseWriter, r *http.Request, baseURL string) {
-			Dispatch(w, r, proxy, &Request{BaseURL: baseURL})
+			Dispatch(w, r, &proxy, &Request{BaseURL: baseURL})
 		},
 		"function URL": func(w http.ResponseWriter, r *http.Request, baseURL string) {
 			ServeFunctionURL(w, r, baseURL, "fine", &FunctionURLRequest{URLID: testURLID})

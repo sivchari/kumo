@@ -78,6 +78,9 @@ type Storage interface {
 		ctx context.Context, restAPIID, resourceID, httpMethod string, ops []PatchOperation,
 	) (*Integration, error)
 	DeleteIntegration(ctx context.Context, restAPIID, resourceID, httpMethod string) error
+	// ChangeMethod applies change to a copy of a method, which is stored
+	// unless change fails.
+	ChangeMethod(ctx context.Context, restAPIID, resourceID, httpMethod string, change func(*Method) error) error
 	UpdateStage(ctx context.Context, restAPIID, stageName string, ops []PatchOperation) (*Stage, error)
 	UpdateDeployment(ctx context.Context, restAPIID, deploymentID string, ops []PatchOperation) (*Deployment, error)
 	UpdateAuthorizer(ctx context.Context, restAPIID, authorizerID string, ops []PatchOperation) (*Authorizer, error)

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 
@@ -62,14 +63,19 @@ func mappedParameters(t *Target, r *http.Request, req *Request, prefix string) [
 }
 
 // mappedQuery returns the query string of the backend request: the caller's,
-// as it was written unless a mapping sets one of its parameters.
+// as it was written unless a mapping sets one of its parameters. An integration
+// that is not a proxy sends only the mapped ones.
 func mappedQuery(t *Target, r *http.Request, req *Request) string {
 	mapped := append(mappedParameters(t, r, req, toQuery), mappedParameters(t, r, req, toMultiQuery)...)
-	if len(mapped) == 0 {
+	if len(mapped) == 0 && t.Mapping == nil {
 		return r.URL.RawQuery
 	}
 
-	query := r.URL.Query()
+	query := url.Values{}
+	if t.Mapping == nil {
+		query = r.URL.Query()
+	}
+
 	for _, p := range mapped {
 		query[p.name] = p.values
 	}

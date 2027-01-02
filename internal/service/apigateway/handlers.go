@@ -567,6 +567,7 @@ func toMethodOutput(m *Method) *MethodOutput {
 		RequestParameters:   m.RequestParameters,
 		RequestModels:       m.RequestModels,
 		RequestValidatorID:  m.RequestValidatorID,
+		MethodResponses:     m.MethodResponses,
 	}
 
 	if m.MethodIntegration != nil {
@@ -592,6 +593,8 @@ func toIntegrationOutput(i *Integration) *IntegrationOutput {
 		RequestParameters:   i.RequestParameters,
 		RequestTemplates:    i.RequestTemplates,
 		Credentials:         i.Credentials,
+
+		IntegrationResponses: i.IntegrationResponses,
 	}
 }
 

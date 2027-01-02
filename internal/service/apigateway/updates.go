@@ -116,6 +116,31 @@ func (s *MemoryStorage) UpdateIntegration(
 	return next.clone(), nil
 }
 
+// ChangeMethod applies change to a copy of a method, which is stored unless
+// change fails.
+func (s *MemoryStorage) ChangeMethod(
+	_ context.Context, restAPIID, resourceID, httpMethod string, change func(*Method) error,
+) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	_, resource, method, err := s.methodLocked(restAPIID, resourceID, httpMethod)
+	if err != nil {
+		return err
+	}
+
+	next := method.clone()
+	if err := change(&next); err != nil {
+		return err
+	}
+
+	resource.ResourceMethods[httpMethod] = next
+
+	s.saveLocked()
+
+	return nil
+}
+
 // DeleteIntegration removes the integration of a method.
 func (s *MemoryStorage) DeleteIntegration(_ context.Context, restAPIID, resourceID, httpMethod string) error {
 	s.mu.Lock()

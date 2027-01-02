@@ -49,6 +49,8 @@ type Method struct {
 	RequestModels       map[string]string `json:"requestModels,omitempty"`
 	RequestValidatorID  string            `json:"requestValidatorId,omitempty"`
 	MethodIntegration   *Integration      `json:"methodIntegration,omitempty"`
+	// MethodResponses are keyed by status code.
+	MethodResponses map[string]*MethodResponse `json:"methodResponses,omitempty"`
 }
 
 // Authorizer represents an API Gateway authorizer. Only the fields kumo needs
@@ -83,6 +85,8 @@ type Integration struct {
 	RequestParameters   map[string]string `json:"requestParameters,omitempty"`
 	RequestTemplates    map[string]string `json:"requestTemplates,omitempty"`
 	Credentials         string            `json:"credentials,omitempty"`
+	// IntegrationResponses are keyed by status code.
+	IntegrationResponses map[string]*IntegrationResponse `json:"integrationResponses,omitempty"`
 }
 
 // Deployment represents an API Gateway deployment.
@@ -191,6 +195,8 @@ type MethodOutput struct {
 	RequestModels       map[string]string  `json:"requestModels,omitempty"`
 	RequestValidatorID  string             `json:"requestValidatorId,omitempty"`
 	MethodIntegration   *IntegrationOutput `json:"methodIntegration,omitempty"`
+
+	MethodResponses map[string]*MethodResponse `json:"methodResponses,omitempty"`
 }
 
 // IntegrationOutput represents an Integration in response.
@@ -208,6 +214,8 @@ type IntegrationOutput struct {
 	RequestParameters   map[string]string `json:"requestParameters,omitempty"`
 	RequestTemplates    map[string]string `json:"requestTemplates,omitempty"`
 	Credentials         string            `json:"credentials,omitempty"`
+
+	IntegrationResponses map[string]*IntegrationResponse `json:"integrationResponses,omitempty"`
 }
 
 // GetResourcesResponse represents a GetResources response.

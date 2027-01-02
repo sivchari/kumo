@@ -55,6 +55,9 @@ type Target struct {
 	// Method is the method HTTP_PROXY calls its backend with; "" and "ANY" keep
 	// the caller's.
 	Method string
+	// Mapping is set for a REST integration that is not a proxy, whose backend
+	// receives only what is mapped to it.
+	Mapping *Mapping
 }
 
 // Request carries the metadata needed to build the Lambda event.
@@ -75,12 +78,14 @@ type Request struct {
 
 // Dispatch resolves the integration target and writes the HTTP response. It is
 // the single entry point shared by the v1 and v2 execute-api handlers.
-func Dispatch(w http.ResponseWriter, r *http.Request, t Target, req *Request) {
+func Dispatch(w http.ResponseWriter, r *http.Request, target *Target, req *Request) {
+	// A copy, so that the caller's target keeps its stage variables.
+	t := *target
 	t.URI = substituteStageVariables(t.URI, req.StageVariables)
 
 	switch t.Type {
 	case TypeAWSProxy:
-		invokeLambda(w, r, t, req)
+		invokeLambda(w, r, &t, req)
 	case TypeHTTPProxy:
 		out, uri, err := backendRequest(&t, r, req)
 		if err != nil {
@@ -91,9 +96,15 @@ func Dispatch(w http.ResponseWriter, r *http.Request, t Target, req *Request) {
 		}
 
 		forwardHTTP(w, out, uri)
+	case TypeMock, TypeHTTP, TypeAWS:
+		if t.Mapping == nil {
+			writeError(w, http.StatusInternalServerError)
+
+			return
+		}
+
+		dispatchMapped(w, r, &t, req)
 	default:
-		// AWS / HTTP (non-proxy) and MOCK require VTL mapping templates,
-		// which kumo execute-api does not yet emulate.
 		slog.Warn("execute-api: unsupported integration type", "type", t.Type, "apiId", req.APIID)
 		writeError(w, http.StatusInternalServerError)
 	}
@@ -101,7 +112,7 @@ func Dispatch(w http.ResponseWriter, r *http.Request, t Target, req *Request) {
 
 // invokeLambda builds the proxy event, invokes the Lambda, and writes the
 // unwrapped response.
-func invokeLambda(w http.ResponseWriter, r *http.Request, t Target, req *Request) {
+func invokeLambda(w http.ResponseWriter, r *http.Request, t *Target, req *Request) {
 	name := LambdaFunctionNameFromURI(t.URI)
 	if name == "" {
 		writeError(w, http.StatusInternalServerError)
@@ -349,7 +360,7 @@ func httpProxyURL(t *Target, r *http.Request, req *Request) (string, error) {
 	}
 
 	values := maps.Clone(req.PathParameters)
-	if values == nil {
+	if values == nil || t.Mapping != nil {
 		values = map[string]string{}
 	}
 
@@ -396,11 +407,29 @@ func forwardHTTP(w http.ResponseWriter, r *http.Request, uri string) {
 		return
 	}
 
-	req, err := http.NewRequestWithContext(r.Context(), r.Method, uri, r.Body)
+	status, header, body, err := callBackend(r, uri)
 	if err != nil {
 		writeError(w, http.StatusBadGateway)
 
 		return
+	}
+
+	for k, vs := range header {
+		for _, v := range vs {
+			w.Header().Add(k, v)
+		}
+	}
+
+	w.WriteHeader(status)
+	_, _ = w.Write(body)
+}
+
+// callBackend sends the method, headers and body of r to uri and returns what
+// the backend answered.
+func callBackend(r *http.Request, uri string) (int, http.Header, []byte, error) {
+	req, err := http.NewRequestWithContext(r.Context(), r.Method, uri, r.Body)
+	if err != nil {
+		return 0, nil, nil, fmt.Errorf("execapi: build backend request: %w", err)
 	}
 
 	for k, vs := range r.Header {
@@ -411,28 +440,17 @@ func forwardHTTP(w http.ResponseWriter, r *http.Request, uri string) {
 
 	resp, err := forwardClient.Do(req)
 	if err != nil {
-		writeError(w, http.StatusBadGateway)
-
-		return
+		return 0, nil, nil, fmt.Errorf("execapi: call backend: %w", err)
 	}
 
 	defer func() { _ = resp.Body.Close() }()
 
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
-		writeError(w, http.StatusBadGateway)
-
-		return
+		return 0, nil, nil, fmt.Errorf("execapi: read backend response: %w", err)
 	}
 
-	for k, vs := range resp.Header {
-		for _, v := range vs {
-			w.Header().Add(k, v)
-		}
-	}
-
-	w.WriteHeader(resp.StatusCode)
-	_, _ = w.Write(body)
+	return resp.StatusCode, resp.Header, body, nil
 }
 
 // LambdaFunctionNameFromURI extracts the FunctionName to invoke, qualifier

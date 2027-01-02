@@ -48,6 +48,30 @@ func (m *Method) clone() Method {
 	out.AuthorizationScopes = slices.Clone(m.AuthorizationScopes)
 	out.RequestParameters = maps.Clone(m.RequestParameters)
 	out.RequestModels = maps.Clone(m.RequestModels)
+	out.MethodResponses = cloneEntries(m.MethodResponses, func(r *MethodResponse) {
+		r.ResponseParameters = maps.Clone(r.ResponseParameters)
+		r.ResponseModels = maps.Clone(r.ResponseModels)
+	})
+
+	return out
+}
+
+// cloneEntries copies a map of pointers, cloneInside copying what each entry
+// refers to. The null entries a snapshot may hold are left out.
+func cloneEntries[V any](entries map[string]*V, cloneInside func(*V)) map[string]*V {
+	if entries == nil {
+		return nil
+	}
+
+	out := make(map[string]*V, len(entries))
+
+	for key, entry := range entries {
+		if entry != nil {
+			copied := *entry
+			cloneInside(&copied)
+			out[key] = &copied
+		}
+	}
 
 	return out
 }
@@ -61,6 +85,10 @@ func (i *Integration) clone() *Integration {
 	out.CacheKeyParameters = slices.Clone(i.CacheKeyParameters)
 	out.RequestParameters = maps.Clone(i.RequestParameters)
 	out.RequestTemplates = maps.Clone(i.RequestTemplates)
+	out.IntegrationResponses = cloneEntries(i.IntegrationResponses, func(r *IntegrationResponse) {
+		r.ResponseParameters = maps.Clone(r.ResponseParameters)
+		r.ResponseTemplates = maps.Clone(r.ResponseTemplates)
+	})
 
 	return &out
 }
@@ -108,28 +136,9 @@ func (s *Stage) clone() *Stage {
 		out.AccessLogSettings = &settings
 	}
 
-	out.MethodSettings = cloneMethodSettings(s.MethodSettings)
+	out.MethodSettings = cloneEntries(s.MethodSettings, func(*MethodSetting) {})
 
 	return &out
-}
-
-// cloneMethodSettings copies method settings, leaving out the null entries a
-// snapshot may hold.
-func cloneMethodSettings(settings map[string]*MethodSetting) map[string]*MethodSetting {
-	if settings == nil {
-		return nil
-	}
-
-	out := make(map[string]*MethodSetting, len(settings))
-
-	for key, setting := range settings {
-		if setting != nil {
-			copied := *setting
-			out[key] = &copied
-		}
-	}
-
-	return out
 }
 
 func (a *Authorizer) clone() *Authorizer {

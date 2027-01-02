@@ -115,6 +115,20 @@ func (s *Service) registerUpdateRoutes(r service.Router) {
 	r.HandleFunc("PATCH", api+"/deployments/{deploymentId}", s.UpdateDeployment)
 	r.HandleFunc("PATCH", api+"/authorizers/{authorizerId}", s.UpdateAuthorizer)
 
+	const (
+		methodResponse      = method + "/responses/{statusCode}"
+		integrationResponse = method + "/integration/responses/{statusCode}"
+	)
+
+	r.HandleFunc("PUT", methodResponse, s.PutMethodResponse)
+	r.HandleFunc("GET", methodResponse, s.GetMethodResponse)
+	r.HandleFunc("PATCH", methodResponse, s.UpdateMethodResponse)
+	r.HandleFunc("DELETE", methodResponse, s.DeleteMethodResponse)
+	r.HandleFunc("PUT", integrationResponse, s.PutIntegrationResponse)
+	r.HandleFunc("GET", integrationResponse, s.GetIntegrationResponse)
+	r.HandleFunc("PATCH", integrationResponse, s.UpdateIntegrationResponse)
+	r.HandleFunc("DELETE", integrationResponse, s.DeleteIntegrationResponse)
+
 	r.HandleFunc("GET", "/tags/{arn...}", s.GetTags)
 	r.HandleFunc("PUT", "/tags/{arn...}", s.TagResource)
 	r.HandleFunc("DELETE", "/tags/{arn...}", s.UntagResource)

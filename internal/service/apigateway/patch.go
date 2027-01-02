@@ -40,6 +40,17 @@ func (op PatchOperation) segments() []string {
 	return parts
 }
 
+// entryOf returns the member and the key of an operation on an entry of a map,
+// such as /responseTemplates/application~1json.
+func (op PatchOperation) entryOf() (string, string, error) {
+	parts := op.segments()
+	if len(parts) != 2 {
+		return "", "", op.invalid()
+	}
+
+	return parts[0], parts[1], nil
+}
+
 // invalid refuses an operation the target does not have.
 func (op PatchOperation) invalid() error {
 	return badRequest("Invalid patch path " + op.Path + " for operation " + op.Op)
