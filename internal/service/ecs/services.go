@@ -3,10 +3,13 @@ package ecs
 import (
 	"cmp"
 	"context"
+	"fmt"
 	"maps"
 	"reflect"
 	"slices"
 	"strings"
+
+	"github.com/sivchari/kumo/internal/service"
 )
 
 const (
@@ -78,6 +81,7 @@ func (s *ServiceResource) clone() *ServiceResource {
 func (s *ServiceResource) applyDefaults() {
 	s.SchedulingStrategy = cmp.Or(s.SchedulingStrategy, schedulingReplica)
 	s.PropagateTags = cmp.Or(s.PropagateTags, propagateNone)
+	s.DeploymentController = cmp.Or(s.DeploymentController, &DeploymentController{Type: controllerECS})
 
 	if s.LoadBalancers == nil {
 		s.LoadBalancers = []LoadBalancer{}
@@ -131,9 +135,13 @@ func newServiceResource(arn, clusterArn, taskDefinition string, req *CreateServi
 		SchedulingStrategy:   req.SchedulingStrategy,
 		DeploymentController: req.DeploymentController,
 		RoleArn:              req.Role,
+		CreatedAt:            ts,
+		CreatedBy:            fmt.Sprintf("arn:aws:iam::%s:root", service.AccountID()),
+		Events:               []ServiceEvent{},
 		ServiceSettings:      req.ServiceSettings,
 	}
 	svc.applyDefaults()
+	svc.beginRollout(&svc.Deployments[0])
 
 	return svc
 }
@@ -151,19 +159,16 @@ func (s *ServiceSettings) merge(update *ServiceSettings) {
 	s.HealthCheckGracePeriodSeconds = cmp.Or(update.HealthCheckGracePeriodSeconds, s.HealthCheckGracePeriodSeconds)
 	s.PlatformVersion = cmp.Or(update.PlatformVersion, s.PlatformVersion)
 	s.PropagateTags = cmp.Or(update.PropagateTags, s.PropagateTags)
-	s.EnableExecuteCommand = cmp.Or(update.EnableExecuteCommand, s.EnableExecuteCommand)
-	s.AvailabilityZoneRebalancing = cmp.Or(update.AvailabilityZoneRebalancing, s.AvailabilityZoneRebalancing)
 
-	for _, member := range []struct{ kept, given *[]byte }{
-		{(*[]byte)(&s.CapacityProviderStrategy), (*[]byte)(&update.CapacityProviderStrategy)},
-		{(*[]byte)(&s.PlacementConstraints), (*[]byte)(&update.PlacementConstraints)},
-		{(*[]byte)(&s.PlacementStrategy), (*[]byte)(&update.PlacementStrategy)},
-		{(*[]byte)(&s.ServiceRegistries), (*[]byte)(&update.ServiceRegistries)},
-	} {
-		if len(*member.given) > 0 {
-			*member.kept = *member.given
-		}
+	if len(update.CapacityProviderStrategy) > 0 {
+		s.CapacityProviderStrategy = update.CapacityProviderStrategy
 	}
+
+	// A response may hold the old map still.
+	members := Members{}
+	maps.Copy(members, s.Members)
+	maps.Copy(members, update.Members)
+	s.Members = members
 }
 
 // findServiceLocked returns the service of the cluster that the name or ARN
@@ -281,6 +286,7 @@ func (s *ServiceResource) update(req *UpdateServiceRequest, taskDefinition strin
 
 	if s.redeploys(req, taskDefinition) {
 		deployment = Deployment{ID: newDeploymentID(), Status: statusPrimary, CreatedAt: ts}
+		s.beginRollout(&deployment)
 	}
 
 	s.TaskDefinition = taskDefinition

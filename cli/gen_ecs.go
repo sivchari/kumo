@@ -28,10 +28,12 @@ func newECSCmd() *cobra.Command {
 		newECSDeleteServiceCmd(),
 		newECSDeregisterTaskDefinitionCmd(),
 		newECSDescribeClustersCmd(),
+		newECSDescribeServiceDeploymentsCmd(),
 		newECSDescribeServicesCmd(),
 		newECSDescribeTaskDefinitionCmd(),
 		newECSDescribeTasksCmd(),
 		newECSListClustersCmd(),
+		newECSListServiceDeploymentsCmd(),
 		newECSListServicesCmd(),
 		newECSListTagsForResourceCmd(),
 		newECSListTasksCmd(),
@@ -614,6 +616,46 @@ func newECSDescribeClustersCmd() *cobra.Command {
 	return cmd
 }
 
+func newECSDescribeServiceDeploymentsCmd() *cobra.Command {
+	var serviceDeploymentArns []string
+
+	cmd := &cobra.Command{
+		Use:   "describe-service-deployments",
+		Short: "DescribeServiceDeployments",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ecs.NewFromConfig(cfg, func(o *ecs.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ecs.DescribeServiceDeploymentsInput{}
+
+			if len(serviceDeploymentArns) > 0 {
+				input.ServiceDeploymentArns = serviceDeploymentArns
+			}
+
+			out, err := client.DescribeServiceDeployments(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("describe-service-deployments failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringArrayVar(&serviceDeploymentArns, "service-deployment-arns", nil, "Service deployment arns")
+
+	return cmd
+}
+
 func newECSDescribeServicesCmd() *cobra.Command {
 	var services []string
 	var cluster string
@@ -812,6 +854,83 @@ func newECSListClustersCmd() *cobra.Command {
 	cmd.Flags().Int32Var(&maxResults, "max-results", 0, "Max results")
 
 	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
+
+	return cmd
+}
+
+func newECSListServiceDeploymentsCmd() *cobra.Command {
+	var service string
+	var cluster string
+	var createdAt string
+	var maxResults int32
+	var nextToken string
+	var status []string
+
+	cmd := &cobra.Command{
+		Use:   "list-service-deployments",
+		Short: "ListServiceDeployments",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ecs.NewFromConfig(cfg, func(o *ecs.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ecs.ListServiceDeploymentsInput{}
+
+			if cmd.Flags().Changed("service") {
+				input.Service = aws.String(service)
+			}
+
+			if cmd.Flags().Changed("cluster") {
+				input.Cluster = aws.String(cluster)
+			}
+
+			if createdAt != "" {
+				if err := json.Unmarshal([]byte(createdAt), &input.CreatedAt); err != nil {
+					return fmt.Errorf("list-service-deployments: parse --created-at: %w", err)
+				}
+			}
+
+			if cmd.Flags().Changed("max-results") {
+				input.MaxResults = aws.Int32(maxResults)
+			}
+
+			if cmd.Flags().Changed("next-token") {
+				input.NextToken = aws.String(nextToken)
+			}
+
+			for _, s := range status {
+				input.Status = append(input.Status, types.ServiceDeploymentStatus(s))
+			}
+
+			out, err := client.ListServiceDeployments(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("list-service-deployments failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&service, "service", "", "Service")
+
+	cmd.Flags().StringVar(&cluster, "cluster", "", "Cluster")
+
+	cmd.Flags().StringVar(&createdAt, "created-at", "", "Created at (JSON)")
+
+	cmd.Flags().Int32Var(&maxResults, "max-results", 0, "Max results")
+
+	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
+
+	cmd.Flags().StringArrayVar(&status, "status", nil, "Status")
 
 	return cmd
 }

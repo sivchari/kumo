@@ -174,10 +174,12 @@ type ServiceResource struct {
 	LoadBalancers        []LoadBalancer        `json:"loadBalancers"`
 	NetworkConfiguration *NetworkConfiguration `json:"networkConfiguration,omitempty"`
 	SchedulingStrategy   string                `json:"schedulingStrategy,omitempty"`
-	// DeploymentController is reported only when the request named one: with
-	// it, Terraform follows deployments through actions kumo does not have.
 	DeploymentController *DeploymentController `json:"deploymentController,omitempty"`
 	RoleArn              string                `json:"roleArn,omitempty"`
+	CreatedAt            *Timestamp            `json:"createdAt,omitempty"`
+	CreatedBy            string                `json:"createdBy,omitempty"`
+	// Events are what happened to the tasks of the service, newest first.
+	Events []ServiceEvent `json:"events"`
 	ServiceSettings
 }
 
@@ -188,12 +190,9 @@ type ServiceSettings struct {
 	HealthCheckGracePeriodSeconds *int            `json:"healthCheckGracePeriodSeconds,omitempty"`
 	PlatformVersion               string          `json:"platformVersion,omitempty"`
 	PropagateTags                 string          `json:"propagateTags,omitempty"`
-	EnableExecuteCommand          *bool           `json:"enableExecuteCommand,omitempty"`
-	AvailabilityZoneRebalancing   string          `json:"availabilityZoneRebalancing,omitempty"`
 	CapacityProviderStrategy      json.RawMessage `json:"capacityProviderStrategy,omitempty"`
-	PlacementConstraints          json.RawMessage `json:"placementConstraints,omitempty"`
-	PlacementStrategy             json.RawMessage `json:"placementStrategy,omitempty"`
-	ServiceRegistries             json.RawMessage `json:"serviceRegistries,omitempty"`
+	// Members are those of keptServiceMembers that were given.
+	Members Members `json:"-"`
 }
 
 // LoadBalancer is the container of a service that a load balancer sends to.
@@ -231,6 +230,9 @@ type Deployment struct {
 	PendingCount   int        `json:"pendingCount"`
 	CreatedAt      *Timestamp `json:"createdAt,omitempty"`
 	UpdatedAt      *Timestamp `json:"updatedAt,omitempty"`
+	// RolloutState is how far a deployment of the ECS controller has got.
+	RolloutState       string `json:"rolloutState,omitempty"`
+	RolloutStateReason string `json:"rolloutStateReason,omitempty"`
 }
 
 // Tag represents a resource tag.

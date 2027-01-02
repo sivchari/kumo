@@ -8,8 +8,8 @@
         "AvailabilityZoneRebalancing": "",
         "CapacityProviderStrategy": null,
         "ClusterArn": "arn:aws:ecs:us-east-1:000000000000:cluster/described",
-        "CreatedAt": null,
-        "CreatedBy": null,
+        "CreatedAt": "2027-01-02T15:42:15.827Z",
+        "CreatedBy": "arn:aws:iam::000000000000:root",
         "CurrentServiceDeployment": null,
         "CurrentServiceRevisions": null,
         "DeploymentConfiguration": {
@@ -26,36 +26,49 @@
           "MinimumHealthyPercent": 100,
           "Strategy": ""
         },
-        "DeploymentController": null,
+        "DeploymentController": {
+          "Type": "ECS"
+        },
         "Deployments": [
           {
             "CapacityProviderStrategy": null,
-            "CreatedAt": "2027-01-02T14:35:43.808Z",
+            "CreatedAt": "2027-01-02T15:42:15.827Z",
             "DesiredCount": 0,
             "FailedTasks": 0,
             "FargateEphemeralStorage": null,
-            "Id": "bc83db9a",
+            "Id": "ecs-svc/c3364e6e",
             "LaunchType": "",
             "NetworkConfiguration": null,
             "PendingCount": 0,
             "PlatformFamily": null,
             "PlatformVersion": null,
-            "RolloutState": "",
-            "RolloutStateReason": null,
+            "RolloutState": "COMPLETED",
+            "RolloutStateReason": "ECS deployment ecs-svc/c3364e6e completed.",
             "RunningCount": 0,
             "ServiceConnectConfiguration": null,
             "ServiceConnectResources": null,
             "Status": "PRIMARY",
-            "TaskDefinition": "arn:aws:ecs:us-east-1:000000000000:task-definition/described:1",
-            "UpdatedAt": "2027-01-02T14:35:43.808Z",
+            "TaskDefinition": "arn:aws:ecs:us-east-1:000000000000:task-definition/described-1798904535826362000:1",
+            "UpdatedAt": "2027-01-02T15:42:15.827Z",
             "VolumeConfigurations": null,
             "VpcLatticeConfigurations": null
           }
         ],
         "DesiredCount": 0,
-        "EnableECSManagedTags": false,
+        "EnableECSManagedTags": true,
         "EnableExecuteCommand": false,
-        "Events": null,
+        "Events": [
+          {
+            "CreatedAt": "2027-01-02T15:42:15.827Z",
+            "Id": "3ad22d89",
+            "Message": "(service web) has reached a steady state."
+          },
+          {
+            "CreatedAt": "2027-01-02T15:42:15.827Z",
+            "Id": "838f0c0e",
+            "Message": "(service web) (deployment ecs-svc/c3364e6e) deployment completed."
+          }
+        ],
         "HealthCheckGracePeriodSeconds": 30,
         "LaunchType": "FARGATE",
         "LoadBalancers": [
@@ -103,7 +116,7 @@
             "Value": "test"
           }
         ],
-        "TaskDefinition": "arn:aws:ecs:us-east-1:000000000000:task-definition/described:1",
+        "TaskDefinition": "arn:aws:ecs:us-east-1:000000000000:task-definition/described-1798904535826362000:1",
         "TaskSets": null
       }
     ]
@@ -115,8 +128,8 @@
         "AvailabilityZoneRebalancing": "",
         "CapacityProviderStrategy": null,
         "ClusterArn": "arn:aws:ecs:us-east-1:000000000000:cluster/described",
-        "CreatedAt": null,
-        "CreatedBy": null,
+        "CreatedAt": "2027-01-02T15:42:15.827Z",
+        "CreatedBy": "arn:aws:iam::000000000000:root",
         "CurrentServiceDeployment": null,
         "CurrentServiceRevisions": null,
         "DeploymentConfiguration": {
@@ -133,28 +146,30 @@
           "MinimumHealthyPercent": 100,
           "Strategy": ""
         },
-        "DeploymentController": null,
+        "DeploymentController": {
+          "Type": "ECS"
+        },
         "Deployments": [
           {
             "CapacityProviderStrategy": null,
-            "CreatedAt": "2027-01-02T14:35:43.808Z",
+            "CreatedAt": "2027-01-02T15:42:15.827Z",
             "DesiredCount": 0,
             "FailedTasks": 0,
             "FargateEphemeralStorage": null,
-            "Id": "bc83db9a",
+            "Id": "ecs-svc/4bee808d",
             "LaunchType": "",
             "NetworkConfiguration": null,
             "PendingCount": 0,
             "PlatformFamily": null,
             "PlatformVersion": null,
-            "RolloutState": "",
-            "RolloutStateReason": null,
+            "RolloutState": "COMPLETED",
+            "RolloutStateReason": "ECS deployment ecs-svc/4bee808d completed.",
             "RunningCount": 0,
             "ServiceConnectConfiguration": null,
             "ServiceConnectResources": null,
             "Status": "PRIMARY",
-            "TaskDefinition": "arn:aws:ecs:us-east-1:000000000000:task-definition/described:1",
-            "UpdatedAt": "2027-01-02T14:35:43.81Z",
+            "TaskDefinition": "arn:aws:ecs:us-east-1:000000000000:task-definition/described-1798904535826362000:1",
+            "UpdatedAt": "2027-01-02T15:42:15.827Z",
             "VolumeConfigurations": null,
             "VpcLatticeConfigurations": null
           }
@@ -162,7 +177,28 @@
         "DesiredCount": 0,
         "EnableECSManagedTags": false,
         "EnableExecuteCommand": true,
-        "Events": null,
+        "Events": [
+          {
+            "CreatedAt": "2027-01-02T15:42:15.827Z",
+            "Id": "14f45a64",
+            "Message": "(service web) has reached a steady state."
+          },
+          {
+            "CreatedAt": "2027-01-02T15:42:15.827Z",
+            "Id": "2bbd57f3",
+            "Message": "(service web) (deployment ecs-svc/4bee808d) deployment completed."
+          },
+          {
+            "CreatedAt": "2027-01-02T15:42:15.827Z",
+            "Id": "3ad22d89",
+            "Message": "(service web) has reached a steady state."
+          },
+          {
+            "CreatedAt": "2027-01-02T15:42:15.827Z",
+            "Id": "838f0c0e",
+            "Message": "(service web) (deployment ecs-svc/c3364e6e) deployment completed."
+          }
+        ],
         "HealthCheckGracePeriodSeconds": 60,
         "LaunchType": "FARGATE",
         "LoadBalancers": [],
@@ -197,7 +233,7 @@
         "ServiceRegistries": null,
         "Status": "ACTIVE",
         "Tags": null,
-        "TaskDefinition": "arn:aws:ecs:us-east-1:000000000000:task-definition/described:1",
+        "TaskDefinition": "arn:aws:ecs:us-east-1:000000000000:task-definition/described-1798904535826362000:1",
         "TaskSets": null
       }
     ]
@@ -210,8 +246,8 @@
         "AvailabilityZoneRebalancing": "",
         "CapacityProviderStrategy": null,
         "ClusterArn": "arn:aws:ecs:us-east-1:000000000000:cluster/described",
-        "CreatedAt": null,
-        "CreatedBy": null,
+        "CreatedAt": "2027-01-02T15:42:15.827Z",
+        "CreatedBy": "arn:aws:iam::000000000000:root",
         "CurrentServiceDeployment": null,
         "CurrentServiceRevisions": null,
         "DeploymentConfiguration": {
@@ -228,28 +264,30 @@
           "MinimumHealthyPercent": 100,
           "Strategy": ""
         },
-        "DeploymentController": null,
+        "DeploymentController": {
+          "Type": "ECS"
+        },
         "Deployments": [
           {
             "CapacityProviderStrategy": null,
-            "CreatedAt": "2027-01-02T14:35:43.808Z",
+            "CreatedAt": "2027-01-02T15:42:15.827Z",
             "DesiredCount": 0,
             "FailedTasks": 0,
             "FargateEphemeralStorage": null,
-            "Id": "bc83db9a",
+            "Id": "ecs-svc/4bee808d",
             "LaunchType": "",
             "NetworkConfiguration": null,
             "PendingCount": 0,
             "PlatformFamily": null,
             "PlatformVersion": null,
-            "RolloutState": "",
-            "RolloutStateReason": null,
+            "RolloutState": "COMPLETED",
+            "RolloutStateReason": "ECS deployment ecs-svc/4bee808d completed.",
             "RunningCount": 0,
             "ServiceConnectConfiguration": null,
             "ServiceConnectResources": null,
             "Status": "PRIMARY",
-            "TaskDefinition": "arn:aws:ecs:us-east-1:000000000000:task-definition/described:1",
-            "UpdatedAt": "2027-01-02T14:35:43.81Z",
+            "TaskDefinition": "arn:aws:ecs:us-east-1:000000000000:task-definition/described-1798904535826362000:1",
+            "UpdatedAt": "2027-01-02T15:42:15.827Z",
             "VolumeConfigurations": null,
             "VpcLatticeConfigurations": null
           }
@@ -257,7 +295,28 @@
         "DesiredCount": 0,
         "EnableECSManagedTags": false,
         "EnableExecuteCommand": true,
-        "Events": null,
+        "Events": [
+          {
+            "CreatedAt": "2027-01-02T15:42:15.827Z",
+            "Id": "14f45a64",
+            "Message": "(service web) has reached a steady state."
+          },
+          {
+            "CreatedAt": "2027-01-02T15:42:15.827Z",
+            "Id": "2bbd57f3",
+            "Message": "(service web) (deployment ecs-svc/4bee808d) deployment completed."
+          },
+          {
+            "CreatedAt": "2027-01-02T15:42:15.827Z",
+            "Id": "3ad22d89",
+            "Message": "(service web) has reached a steady state."
+          },
+          {
+            "CreatedAt": "2027-01-02T15:42:15.827Z",
+            "Id": "838f0c0e",
+            "Message": "(service web) (deployment ecs-svc/c3364e6e) deployment completed."
+          }
+        ],
         "HealthCheckGracePeriodSeconds": 60,
         "LaunchType": "FARGATE",
         "LoadBalancers": [],
@@ -292,7 +351,7 @@
         "ServiceRegistries": null,
         "Status": "INACTIVE",
         "Tags": null,
-        "TaskDefinition": "arn:aws:ecs:us-east-1:000000000000:task-definition/described:1",
+        "TaskDefinition": "arn:aws:ecs:us-east-1:000000000000:task-definition/described-1798904535826362000:1",
         "TaskSets": null
       }
     ]

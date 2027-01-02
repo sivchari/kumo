@@ -145,14 +145,17 @@ func (m *MemoryStorage) ReconcileService(_ context.Context, serviceArn string, b
 		want = svc.DesiredCount
 	}
 
-	kept := m.keptTasksLocked(svc, want)
+	kept, stopped := m.keptTasksLocked(svc, want)
 
 	definition := m.TaskDefinitions[svc.TaskDefinition]
 	network := m.addressesLocked(svc.NetworkConfiguration, blocks)
 
+	var started []string
+
 	for definition != nil && len(kept) < want {
 		task := m.startServiceTaskLocked(svc, definition, len(kept), network)
 		kept = append(kept, task.TaskArn)
+		started = append(started, task.TaskArn)
 	}
 
 	if len(kept) == 0 {
@@ -167,17 +170,16 @@ func (m *MemoryStorage) ReconcileService(_ context.Context, serviceArn string, b
 		svc.Deployments[0].RunningCount, svc.Deployments[0].PendingCount = svc.RunningCount, svc.PendingCount
 	}
 
+	m.settleLocked(svc, started, stopped)
 	m.saveLocked()
 
 	return nil
 }
 
 // keptTasksLocked stops the tasks of the service that are of an older
-// deployment or more than want, newest first, and returns the others. The
-// caller must hold the lock.
-func (m *MemoryStorage) keptTasksLocked(svc *ServiceResource, want int) []string {
-	var kept []string
-
+// deployment or more than want, newest first, and returns the others and those
+// it stopped. The caller must hold the lock.
+func (m *MemoryStorage) keptTasksLocked(svc *ServiceResource, want int) (kept, stopped []string) {
 	deployment := svc.primaryDeploymentID()
 
 	for _, arn := range m.ServiceTasks[svc.ServiceArn] {
@@ -187,12 +189,14 @@ func (m *MemoryStorage) keptTasksLocked(svc *ServiceResource, want int) []string
 		case !ok || task.LastStatus == statusStopped:
 		case task.StartedBy != deployment || len(kept) >= want:
 			m.stopTaskLocked(task, "Scaling activity initiated by (deployment "+deployment+")")
+
+			stopped = append(stopped, arn)
 		default:
 			kept = append(kept, arn)
 		}
 	}
 
-	return kept
+	return kept, stopped
 }
 
 // startServiceTaskLocked starts one task of the service, the number of which

@@ -3,8 +3,8 @@
     "AvailabilityZoneRebalancing": "",
     "CapacityProviderStrategy": null,
     "ClusterArn": "arn:aws:ecs:us-east-1:000000000000:cluster/test-cluster-service",
-    "CreatedAt": null,
-    "CreatedBy": null,
+    "CreatedAt": "2027-01-02T15:46:10.05Z",
+    "CreatedBy": "arn:aws:iam::000000000000:root",
     "CurrentServiceDeployment": null,
     "CurrentServiceRevisions": null,
     "DeploymentConfiguration": {
@@ -18,28 +18,30 @@
       "MinimumHealthyPercent": 100,
       "Strategy": ""
     },
-    "DeploymentController": null,
+    "DeploymentController": {
+      "Type": "ECS"
+    },
     "Deployments": [
       {
         "CapacityProviderStrategy": null,
-        "CreatedAt": "2027-01-02T15:25:40.809Z",
+        "CreatedAt": "2027-01-02T15:46:10.05Z",
         "DesiredCount": 2,
         "FailedTasks": 0,
         "FargateEphemeralStorage": null,
-        "Id": "ecs-svc/db48d584",
+        "Id": "ecs-svc/bd3be5f4",
         "LaunchType": "",
         "NetworkConfiguration": null,
         "PendingCount": 2,
         "PlatformFamily": null,
         "PlatformVersion": null,
-        "RolloutState": "",
-        "RolloutStateReason": null,
+        "RolloutState": "IN_PROGRESS",
+        "RolloutStateReason": "ECS deployment ecs-svc/bd3be5f4 in progress.",
         "RunningCount": 0,
         "ServiceConnectConfiguration": null,
         "ServiceConnectResources": null,
         "Status": "PRIMARY",
         "TaskDefinition": "arn:aws:ecs:us-east-1:000000000000:task-definition/test-task-service:1",
-        "UpdatedAt": "2027-01-02T15:25:40.809Z",
+        "UpdatedAt": "2027-01-02T15:46:10.05Z",
         "VolumeConfigurations": null,
         "VpcLatticeConfigurations": null
       }
@@ -47,7 +49,7 @@
     "DesiredCount": 2,
     "EnableECSManagedTags": false,
     "EnableExecuteCommand": false,
-    "Events": null,
+    "Events": [],
     "HealthCheckGracePeriodSeconds": null,
     "LaunchType": "EC2",
     "LoadBalancers": [],

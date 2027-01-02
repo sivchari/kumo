@@ -58,6 +58,8 @@ type Storage interface {
 	ServiceOfTask(ctx context.Context, taskArn string) (*ServiceResource, bool)
 	ReconcileService(ctx context.Context, serviceArn string, blocks map[string]string) error
 	SwapServiceTargets(ctx context.Context, serviceArn string) (current, gone []TaskTarget)
+	ListServiceDeployments(ctx context.Context, cluster, service string) ([]ServiceDeployment, error)
+	DescribeServiceDeployments(ctx context.Context, arns []string) ([]ServiceDeployment, []Failure)
 	ListTags(ctx context.Context, arn string) ([]Tag, error)
 	EditTags(ctx context.Context, arn string, edit func([]Tag) ([]Tag, error)) error
 }
@@ -90,6 +92,8 @@ type MemoryStorage struct {
 	ServiceTasks map[string][]string `json:"serviceTasks,omitempty"`
 	// ServiceTargets are what each service has registered with target groups.
 	ServiceTargets map[string][]TaskTarget `json:"serviceTargets,omitempty"`
+	// ServiceHistory are the deployments of each service, oldest first.
+	ServiceHistory map[string][]ServiceDeployment `json:"serviceHistory,omitempty"`
 	region         string
 	dataDir        string
 }
@@ -109,6 +113,7 @@ func NewMemoryStorage(opts ...Option) *MemoryStorage {
 		Services:        make(map[string]*ServiceResource),
 		ServiceTasks:    make(map[string][]string),
 		ServiceTargets:  make(map[string][]TaskTarget),
+		ServiceHistory:  make(map[string][]ServiceDeployment),
 		region:          region,
 	}
 	for _, o := range opts {
@@ -176,6 +181,10 @@ func (m *MemoryStorage) UnmarshalJSON(data []byte) error {
 
 	if m.ServiceTargets == nil {
 		m.ServiceTargets = make(map[string][]TaskTarget)
+	}
+
+	if m.ServiceHistory == nil {
+		m.ServiceHistory = make(map[string][]ServiceDeployment)
 	}
 
 	return nil
@@ -295,7 +304,15 @@ func (m *MemoryStorage) DeleteCluster(_ context.Context, cluster string) (*Clust
 	delete(m.Clusters, arn)
 	// Only deleted services and stopped tasks are left; a cluster of the same
 	// name starts without them.
-	maps.DeleteFunc(m.Services, func(_ string, svc *ServiceResource) bool { return svc.ClusterArn == arn })
+	maps.DeleteFunc(m.Services, func(serviceArn string, svc *ServiceResource) bool {
+		if svc.ClusterArn != arn {
+			return false
+		}
+
+		delete(m.ServiceHistory, serviceArn)
+
+		return true
+	})
 	maps.DeleteFunc(m.Tasks, func(_ string, task *Task) bool { return task.ClusterArn == arn })
 
 	m.saveLocked()
@@ -594,6 +611,9 @@ func (m *MemoryStorage) CreateService(_ context.Context, req *CreateServiceReque
 
 	svc := newServiceResource(arn, clusterArn, taskDefinition, req)
 	m.Services[arn] = svc
+	// The history is that of this service, not of a deleted one of its name.
+	delete(m.ServiceHistory, arn)
+
 	cluster.ActiveServicesCount++
 
 	m.saveLocked()

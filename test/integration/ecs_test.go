@@ -352,7 +352,7 @@ func TestECS_CreateAndDeleteService(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	golden.New(t, golden.WithIgnoreFields("ServiceArn", "ClusterArn", "TaskDefinition", "CreatedAt", "UpdatedAt", "Id", "ResultMetadata")).Assert(t.Name()+"_create", createOutput)
+	golden.New(t, golden.WithIgnoreFields("ServiceArn", "ClusterArn", "TaskDefinition", "CreatedAt", "UpdatedAt", "Id", "Events", "RolloutStateReason", "ResultMetadata")).Assert(t.Name()+"_create", createOutput)
 
 	// Delete service.
 	deleteOutput, err := client.DeleteService(ctx, &ecs.DeleteServiceInput{
@@ -363,7 +363,7 @@ func TestECS_CreateAndDeleteService(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	golden.New(t, golden.WithIgnoreFields("ServiceArn", "ClusterArn", "TaskDefinition", "CreatedAt", "UpdatedAt", "Id", "ResultMetadata")).Assert(t.Name()+"_delete", deleteOutput)
+	golden.New(t, golden.WithIgnoreFields("ServiceArn", "ClusterArn", "TaskDefinition", "CreatedAt", "UpdatedAt", "Id", "Events", "RolloutStateReason", "ResultMetadata")).Assert(t.Name()+"_delete", deleteOutput)
 }
 
 func TestECS_UpdateService(t *testing.T) {
@@ -441,7 +441,7 @@ func TestECS_UpdateService(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	golden.New(t, golden.WithIgnoreFields("ServiceArn", "ClusterArn", "TaskDefinition", "CreatedAt", "UpdatedAt", "Id", "ResultMetadata")).Assert(t.Name(), updateOutput)
+	golden.New(t, golden.WithIgnoreFields("ServiceArn", "ClusterArn", "TaskDefinition", "CreatedAt", "UpdatedAt", "Id", "Events", "RolloutStateReason", "ResultMetadata")).Assert(t.Name(), updateOutput)
 }
 
 func TestECS_TaskDefinitionRevision(t *testing.T) {

@@ -92,6 +92,7 @@ func TestECS_DescribeServices(t *testing.T) {
 			DeploymentCircuitBreaker: &types.DeploymentCircuitBreaker{Enable: true, Rollback: true},
 		},
 		HealthCheckGracePeriodSeconds: aws.Int32(30),
+		EnableECSManagedTags:          true,
 		PlacementStrategy: []types.PlacementStrategy{{
 			Type: types.PlacementStrategyTypeSpread, Field: aws.String("attribute:ecs.availability-zone"),
 		}},
@@ -128,6 +129,7 @@ func TestECS_DescribeServices(t *testing.T) {
 	updated, err := client.UpdateService(ctx, &ecs.UpdateServiceInput{
 		Cluster: cluster, Service: aws.String("web"), LoadBalancers: []types.LoadBalancer{},
 		HealthCheckGracePeriodSeconds: aws.Int32(60), EnableExecuteCommand: aws.Bool(true),
+		EnableECSManagedTags: aws.Bool(false),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -168,6 +170,8 @@ func TestECS_DescribeServices(t *testing.T) {
 
 	golden.New(t, golden.WithIgnoreFields(
 		"ClusterArn", "ServiceArn", "TaskDefinition", "CreatedAt", "UpdatedAt", "Id", "ResultMetadata",
+		// Events and rollouts are checked with the deployments.
+		"Events", "RolloutStateReason",
 	)).Assert(t.Name(), got)
 }
 

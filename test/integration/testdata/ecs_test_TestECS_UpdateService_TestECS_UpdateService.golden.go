@@ -3,8 +3,8 @@
     "AvailabilityZoneRebalancing": "",
     "CapacityProviderStrategy": null,
     "ClusterArn": "arn:aws:ecs:us-east-1:000000000000:cluster/test-cluster-update-service",
-    "CreatedAt": null,
-    "CreatedBy": null,
+    "CreatedAt": "2027-01-02T15:46:10.055Z",
+    "CreatedBy": "arn:aws:iam::000000000000:root",
     "CurrentServiceDeployment": null,
     "CurrentServiceRevisions": null,
     "DeploymentConfiguration": {
@@ -18,28 +18,30 @@
       "MinimumHealthyPercent": 100,
       "Strategy": ""
     },
-    "DeploymentController": null,
+    "DeploymentController": {
+      "Type": "ECS"
+    },
     "Deployments": [
       {
         "CapacityProviderStrategy": null,
-        "CreatedAt": "2027-01-02T14:53:25.729Z",
+        "CreatedAt": "2027-01-02T15:46:10.055Z",
         "DesiredCount": 3,
         "FailedTasks": 0,
         "FargateEphemeralStorage": null,
-        "Id": "ecs-svc/29955f3c",
+        "Id": "ecs-svc/5fb1686a",
         "LaunchType": "",
         "NetworkConfiguration": null,
         "PendingCount": 0,
         "PlatformFamily": null,
         "PlatformVersion": null,
-        "RolloutState": "",
-        "RolloutStateReason": null,
+        "RolloutState": "COMPLETED",
+        "RolloutStateReason": "ECS deployment ecs-svc/5fb1686a completed.",
         "RunningCount": 1,
         "ServiceConnectConfiguration": null,
         "ServiceConnectResources": null,
         "Status": "PRIMARY",
         "TaskDefinition": "arn:aws:ecs:us-east-1:000000000000:task-definition/test-task-update-service:1",
-        "UpdatedAt": "2027-01-02T14:53:25.73Z",
+        "UpdatedAt": "2027-01-02T15:46:10.055Z",
         "VolumeConfigurations": null,
         "VpcLatticeConfigurations": null
       }
@@ -47,7 +49,23 @@
     "DesiredCount": 3,
     "EnableECSManagedTags": false,
     "EnableExecuteCommand": false,
-    "Events": null,
+    "Events": [
+      {
+        "CreatedAt": "2027-01-02T15:46:10.055Z",
+        "Id": "57d417e3",
+        "Message": "(service test-service-update) has reached a steady state."
+      },
+      {
+        "CreatedAt": "2027-01-02T15:46:10.055Z",
+        "Id": "ea9e3655",
+        "Message": "(service test-service-update) (deployment ecs-svc/5fb1686a) deployment completed."
+      },
+      {
+        "CreatedAt": "2027-01-02T15:46:10.055Z",
+        "Id": "505da4bb",
+        "Message": "(service test-service-update) has started 1 tasks: (task 041f5cf9)."
+      }
+    ],
     "HealthCheckGracePeriodSeconds": null,
     "LaunchType": "EC2",
     "LoadBalancers": [],
