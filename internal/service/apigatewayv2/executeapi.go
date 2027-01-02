@@ -54,11 +54,17 @@ func (s *Service) HandleExecuteAPI(w http.ResponseWriter, r *http.Request, apiID
 		return true
 	}
 
+	path := invokePath
+	if stage != defaultStageName {
+		path = execapi.AfterStage(invokePath)
+	}
+
 	execapi.Dispatch(w, r, targetFor(integration),
 		&execapi.Request{
 			BaseURL:        s.baseURLOrDefault(),
 			APIID:          apiID,
 			Stage:          stage,
+			Path:           path,
 			ResourcePath:   routePath,
 			RouteKey:       route.RouteKey,
 			PathParameters: pathParams,

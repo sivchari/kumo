@@ -272,20 +272,18 @@ func buildAuthorizerEvent(
 		stageVariables = resolved.stage.Variables
 	}
 
-	path := "/" + stage + resourcePath
-
 	return &AuthorizerEvent{
 		Type:                  authorizerTypeRequest,
 		MethodArn:             methodArn,
 		Resource:              resourcePath,
-		Path:                  path,
+		Path:                  resolved.path,
 		HTTPMethod:            r.Method,
 		Headers:               singleValueHeaders(r),
 		QueryStringParameters: singleValueQuery(r),
 		PathParameters:        nonNilMap(resolved.pathParams),
 		StageVariables:        nonNilMap(stageVariables),
 		RequestContext: AuthorizerRequestCtx{
-			Path:         path,
+			Path:         "/" + stage + resolved.path,
 			AccountID:    service.AccountID(),
 			ResourceID:   resourceID,
 			Stage:        stage,

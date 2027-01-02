@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"encoding/json"
 	"net/http"
-	"strings"
 
 	"github.com/google/uuid"
 
@@ -33,7 +32,7 @@ func (s *Service) HandleExecuteAPI(w http.ResponseWriter, r *http.Request, apiID
 	}
 
 	stage := segs[0]
-	reqPath := "/" + strings.Join(segs[1:], "/")
+	reqPath := execapi.AfterStage(invokePath)
 
 	resolved, status := s.resolveExecuteTarget(r, apiID, stage, reqPath)
 	if status != 0 {
@@ -62,6 +61,7 @@ func (s *Service) HandleExecuteAPI(w http.ResponseWriter, r *http.Request, apiID
 			BaseURL:        s.baseURLOrDefault(),
 			APIID:          apiID,
 			Stage:          stage,
+			Path:           reqPath,
 			ResourcePath:   resolved.resource.Path,
 			PathParameters: resolved.pathParams,
 			StageVariables: resolved.stage.Variables,
@@ -74,6 +74,7 @@ func (s *Service) HandleExecuteAPI(w http.ResponseWriter, r *http.Request, apiID
 // resolvedTarget is the resource/method/params resolved for an execute-api
 // request.
 type resolvedTarget struct {
+	path       string // the path the caller asked for, without the stage
 	resource   *Resource
 	method     Method
 	stage      *Stage
@@ -107,7 +108,7 @@ func (s *Service) resolveExecuteTarget(r *http.Request, apiID, stage, reqPath st
 		return resolvedTarget{}, http.StatusInternalServerError
 	}
 
-	return resolvedTarget{resource: resource, method: method, stage: stageObj, pathParams: pathParams}, 0
+	return resolvedTarget{path: reqPath, resource: resource, method: method, stage: stageObj, pathParams: pathParams}, 0
 }
 
 // executeErrorMessage maps an execute-api error status to its AWS message.

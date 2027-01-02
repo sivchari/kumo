@@ -12,15 +12,15 @@ import (
 // API's invoke URL.
 const defaultStage = "$default"
 
-// stagePath builds the request path delivered to the integration. The
-// $default stage is not part of the invoke URL path on AWS, so only a named
-// stage contributes a path segment.
-func stagePath(stage, resourcePath string) string {
+// stagePath builds the path of a request as the invoke URL has it. The $default
+// stage is not part of that path on AWS, so only a named stage contributes a
+// segment.
+func stagePath(stage, path string) string {
 	if stage == defaultStage {
-		return resourcePath
+		return path
 	}
 
-	return "/" + stage + resourcePath
+	return "/" + stage + path
 }
 
 // proxyEventV1 is the API Gateway proxy integration input event for REST APIs
@@ -56,7 +56,7 @@ func buildEventV1(r *http.Request, req *Request, body []byte) ([]byte, error) {
 
 	event := proxyEventV1{
 		Resource:                        req.ResourcePath,
-		Path:                            req.ResourcePath,
+		Path:                            req.Path,
 		HTTPMethod:                      r.Method,
 		Headers:                         headers,
 		MultiValueHeaders:               multiHeaders,
@@ -68,7 +68,7 @@ func buildEventV1(r *http.Request, req *Request, body []byte) ([]byte, error) {
 		RequestContext: requestContextV1{
 			ResourcePath: req.ResourcePath,
 			HTTPMethod:   r.Method,
-			Path:         stagePath(req.Stage, req.ResourcePath),
+			Path:         stagePath(req.Stage, req.Path),
 			APIID:        req.APIID,
 			Stage:        req.Stage,
 			RequestID:    uuid.New().String(),
@@ -132,7 +132,7 @@ func buildEventV2(r *http.Request, req *Request, body []byte) ([]byte, error) {
 	headers, _ := collectHeaders(r)
 	query, _ := collectQuery(r)
 
-	path := stagePath(req.Stage, req.ResourcePath)
+	path := stagePath(req.Stage, req.Path)
 
 	event := proxyEventV2{
 		Version:               "2.0",
