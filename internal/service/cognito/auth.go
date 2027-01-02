@@ -7,8 +7,12 @@ import (
 	"time"
 )
 
-// paramUsername names the user in the parameters of a sign-in.
-const paramUsername = "USERNAME"
+// The parameters of a sign-in that names its user.
+const (
+	paramUsername     = "USERNAME"
+	paramPassword     = "PASSWORD"
+	paramRefreshToken = "REFRESH_TOKEN"
+)
 
 // authRequest is a request to start signing in.
 type authRequest struct {
@@ -70,6 +74,11 @@ func (s *Service) startAuth(ctx context.Context, req authRequest) (*AuthContext,
 		return nil, invalidParameter(fmt.Sprintf("%s flow not enabled for this client", req.flow))
 	}
 
+	// Before the secret hash, which is made over the username.
+	if err := req.require(flowParameters(req.flow)...); err != nil {
+		return nil, err
+	}
+
 	refresh := req.flow == AuthFlowRefreshTokenAuth || req.flow == AuthFlowRefreshToken
 	hash := req.parameters[paramClientHash]
 
@@ -100,11 +109,11 @@ func (s *Service) runFlow(ctx context.Context, req authRequest) (authCtx *AuthCo
 
 	switch req.flow {
 	case AuthFlowRefreshTokenAuth, AuthFlowRefreshToken:
-		authCtx, err = s.storage.RefreshAuth(ctx, req.clientID, req.parameters["REFRESH_TOKEN"])
+		authCtx, err = s.storage.RefreshAuth(ctx, req.clientID, req.parameters[paramRefreshToken])
 	case AuthFlowUserSRPAuth:
 		authCtx, err = s.storage.StartSRP(ctx, req.clientID, username, req.parameters[paramSRPA])
 	case AuthFlowUserPasswordAuth, AuthFlowAdminUserPasswordAuth, AuthFlowAdminNoSRPAuth:
-		authCtx, err = s.storage.Authenticate(ctx, req.clientID, username, req.parameters["PASSWORD"])
+		authCtx, err = s.storage.Authenticate(ctx, req.clientID, username, req.parameters[paramPassword])
 	case AuthFlowCustomAuth:
 		err = invalidParameter("kumo does not run custom authentication")
 	}

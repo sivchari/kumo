@@ -42,6 +42,33 @@ func (c *UserPoolClient) allows(flow AuthFlowType) bool {
 	}
 }
 
+// flowParameters returns the parameters that a sign-in with the flow needs.
+func flowParameters(flow AuthFlowType) []string {
+	switch flow {
+	case AuthFlowRefreshTokenAuth, AuthFlowRefreshToken:
+		return []string{paramRefreshToken}
+	case AuthFlowUserSRPAuth:
+		return []string{paramUsername, paramSRPA}
+	case AuthFlowUserPasswordAuth, AuthFlowAdminUserPasswordAuth, AuthFlowAdminNoSRPAuth:
+		return []string{paramUsername, paramPassword}
+	case AuthFlowCustomAuth:
+		return nil
+	default:
+		return nil
+	}
+}
+
+// require refuses a sign-in that lacks one of the parameters.
+func (req authRequest) require(names ...string) error {
+	for _, name := range names {
+		if req.parameters[name] == "" {
+			return invalidParameter("Missing required parameter " + name)
+		}
+	}
+
+	return nil
+}
+
 // supported reports whether the operation that got req takes its flow. Only
 // AdminInitiateAuth takes the password of an administrator's sign-in, and only
 // InitiateAuth that of a user's own.

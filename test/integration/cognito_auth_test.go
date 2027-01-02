@@ -512,9 +512,21 @@ func TestCognito_Passwords(t *testing.T) {
 	// The administrator gives no temporary password, so nobody knows it.
 	createCognitoUser(t, client, poolID, "invited")
 
-	_, err := client.InitiateAuth(ctx, &cognitoidentityprovider.InitiateAuthInput{
-		ClientId: aws.String(clientID), AuthFlow: types.AuthFlowTypeUserPasswordAuth,
-		AuthParameters: map[string]string{"USERNAME": "invited"},
-	})
+	// A request that lacks a parameter of its flow is told which one.
+	for missing, parameters := range map[string]map[string]string{
+		"PASSWORD": {"USERNAME": "invited"},
+		"USERNAME": {"PASSWORD": cognitoPassword},
+	} {
+		_, err := client.InitiateAuth(ctx, &cognitoidentityprovider.InitiateAuthInput{
+			ClientId: aws.String(clientID), AuthFlow: types.AuthFlowTypeUserPasswordAuth, AuthParameters: parameters,
+		})
+		assertAPIErrorCode(t, err, "InvalidParameterException")
+
+		if want := "Missing required parameter " + missing; err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("without %s: %v, want %q", missing, err, want)
+		}
+	}
+
+	_, err := signInCognitoUser(ctx, client, clientID, "invited", "Any password 1!")
 	assertAPIErrorCode(t, err, "NotAuthorizedException")
 }

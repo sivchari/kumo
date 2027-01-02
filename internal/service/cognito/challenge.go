@@ -135,6 +135,10 @@ func (s *Service) checkClientPool(ctx context.Context, clientID, userPoolID stri
 // answerChallenge passes the answer to a challenge on to the storage.
 func (s *Service) answerChallenge(ctx context.Context, req *RespondToAuthChallengeRequest) (*AuthContext, error) {
 	responses := req.ChallengeResponses
+	if responses[paramUsername] == "" {
+		return nil, invalidParameter("Missing required parameter " + paramUsername)
+	}
+
 	if _, err := s.checkClient(ctx, req.ClientID, responses[paramClientHash], responses[paramUsername]); err != nil {
 		return nil, err
 	}
