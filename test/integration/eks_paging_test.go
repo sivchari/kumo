@@ -3,52 +3,35 @@
 package integration
 
 import (
-	"context"
+	"fmt"
 	"strings"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/eks"
-	"github.com/aws/aws-sdk-go-v2/service/eks/types"
 	"github.com/sivchari/golden"
 )
 
-func createEKSPagingCluster(t *testing.T, client *eks.Client, name string) {
-	t.Helper()
-
-	_, err := client.CreateCluster(t.Context(), &eks.CreateClusterInput{
-		Name:               aws.String(name),
-		RoleArn:            aws.String("arn:aws:iam::123456789012:role/eks-cluster-role"),
-		ResourcesVpcConfig: &types.VpcConfigRequest{SubnetIds: []string{"subnet-12345678"}},
-	})
-	if err != nil {
-		t.Fatalf("failed to create cluster: %v", err)
-	}
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteCluster(context.Background(), &eks.DeleteClusterInput{Name: aws.String(name)})
-	})
+type eksPage struct {
+	Names []string
+	More  bool
 }
 
-func createEKSPagingNodegroup(t *testing.T, client *eks.Client, cluster, name string) {
+// listEKSNodegroups returns one page of node group names and its token.
+func listEKSNodegroups(t *testing.T, client *eks.Client, cluster string, size int32, token *string) (eksPage, *string) {
 	t.Helper()
 
-	_, err := client.CreateNodegroup(t.Context(), &eks.CreateNodegroupInput{
-		ClusterName:   aws.String(cluster),
-		NodegroupName: aws.String(name),
-		NodeRole:      aws.String("arn:aws:iam::123456789012:role/eks-nodegroup-role"),
-		Subnets:       []string{"subnet-12345678"},
-	})
-	if err != nil {
-		t.Fatalf("failed to create nodegroup: %v", err)
+	input := &eks.ListNodegroupsInput{ClusterName: aws.String(cluster), NextToken: token}
+	if size != 0 {
+		input.MaxResults = aws.Int32(size)
 	}
 
-	t.Cleanup(func() {
-		_, _ = client.DeleteNodegroup(context.Background(), &eks.DeleteNodegroupInput{
-			ClusterName:   aws.String(cluster),
-			NodegroupName: aws.String(name),
-		})
-	})
+	out, err := client.ListNodegroups(t.Context(), input)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return eksPage{Names: out.Nodegroups, More: out.NextToken != nil}, out.NextToken
 }
 
 // Other tests own clusters too, so only the ones created here are compared.
@@ -57,12 +40,15 @@ func TestEKS_ListClustersPaging(t *testing.T) {
 	prefix := uniqueName("paging") + "-"
 
 	for _, suffix := range []string{"c", "a", "b"} {
-		createEKSPagingCluster(t, client, prefix+suffix)
+		createEKSCluster(t, client, eksClusterInput(prefix+suffix))
 	}
 
 	var listed []string
 
-	paginator := eks.NewListClustersPaginator(client, &eks.ListClustersInput{MaxResults: aws.Int32(1)})
+	paginator := eks.NewListClustersPaginator(client,
+		&eks.ListClustersInput{MaxResults: aws.Int32(1)},
+		func(o *eks.ListClustersPaginatorOptions) { o.StopOnDuplicateToken = true },
+	)
 	for paginator.HasMorePages() {
 		page, err := paginator.NextPage(t.Context())
 		if err != nil {
@@ -80,55 +66,70 @@ func TestEKS_ListClustersPaging(t *testing.T) {
 		}
 	}
 
-	golden.New(t, golden.WithIgnoreOrder(false)).Assert(t.Name()+"_names", listed)
+	refusals := map[string]eksRefusal{}
 
-	_, err := client.ListClusters(t.Context(), &eks.ListClustersInput{MaxResults: aws.Int32(101)})
-	golden.New(t).Assert(t.Name()+"_maxResults", pageSizeRefusalOf(t, err))
+	for name, input := range map[string]*eks.ListClustersInput{
+		"maxResults 0":   {MaxResults: aws.Int32(0)},
+		"maxResults 101": {MaxResults: aws.Int32(101)},
+		"unknown token":  {NextToken: aws.String("unknown")},
+	} {
+		_, err := client.ListClusters(t.Context(), input)
+		refusals[name] = eksRefusalOf(t, err)
+	}
 
-	_, err = client.ListClusters(t.Context(), &eks.ListClustersInput{NextToken: aws.String("unknown")})
-	golden.New(t).Assert(t.Name()+"_nextToken", pageSizeRefusalOf(t, err))
+	golden.New(t, golden.WithIgnoreOrder(false)).Assert(t.Name(), map[string]any{
+		"names":    listed,
+		"refusals": refusals,
+	})
 }
 
 func TestEKS_ListNodegroupsPaging(t *testing.T) {
 	client := newEKSClient(t)
-	cluster := uniqueName("nodegroup-paging")
-	createEKSPagingCluster(t, client, cluster)
+	few, many := uniqueName("few"), uniqueName("many")
 
-	for _, name := range []string{"c", "a", "b"} {
-		createEKSPagingNodegroup(t, client, cluster, name)
+	createEKSCluster(t, client, eksClusterInput(few))
+	createEKSCluster(t, client, eksClusterInput(many))
+
+	for _, name := range []string{"d", "b", "a", "c"} {
+		createEKSNodegroup(t, client, eksNodegroupInput(few, name))
 	}
 
-	g := golden.New(t, golden.WithIgnoreFields("NextToken", "ResultMetadata"), golden.WithIgnoreOrder(false))
+	// One more than the page EKS returns without maxResults.
+	for i := range 101 {
+		createEKSNodegroup(t, client, eksNodegroupInput(many, fmt.Sprintf("ng-%03d", i)))
+	}
 
-	first, err := client.ListNodegroups(t.Context(), &eks.ListNodegroupsInput{
-		ClusterName: aws.String(cluster),
-		MaxResults:  aws.Int32(2),
+	first, token := listEKSNodegroups(t, client, few, 2, nil)
+
+	_, err := client.ListNodegroups(t.Context(), &eks.ListNodegroupsInput{ClusterName: aws.String(many), NextToken: token})
+	ofAnotherCluster := eksRefusalOf(t, err)
+
+	_, err = client.ListClusters(t.Context(), &eks.ListClustersInput{NextToken: token})
+	ofAnotherList := eksRefusalOf(t, err)
+
+	// The token stays good after the names before and at it are deleted.
+	for _, name := range []string{"a", "c"} {
+		if _, err := client.DeleteNodegroup(t.Context(), &eks.DeleteNodegroupInput{
+			ClusterName:   aws.String(few),
+			NodegroupName: aws.String(name),
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	rest, _ := listEKSNodegroups(t, client, few, 2, token)
+	exact, _ := listEKSNodegroups(t, client, few, 2, nil)
+
+	unasked, next := listEKSNodegroups(t, client, many, 0, nil)
+	last, _ := listEKSNodegroups(t, client, many, 100, next)
+
+	golden.New(t, golden.WithIgnoreOrder(false)).Assert(t.Name(), map[string]any{
+		"first":                    first,
+		"rest":                     rest,
+		"exactly one page":         exact,
+		"without maxResults":       map[string]any{"count": len(unasked.Names), "more": unasked.More},
+		"after it":                 last,
+		"token of another cluster": ofAnotherCluster,
+		"token of another list":    ofAnotherList,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	g.Assert(t.Name()+"_first", first)
-
-	// The token stays valid after the node group it points at is deleted.
-	if _, err := client.DeleteNodegroup(t.Context(), &eks.DeleteNodegroupInput{
-		ClusterName:   aws.String(cluster),
-		NodegroupName: aws.String("c"),
-	}); err != nil {
-		t.Fatal(err)
-	}
-
-	rest, err := client.ListNodegroups(t.Context(), &eks.ListNodegroupsInput{
-		ClusterName: aws.String(cluster),
-		MaxResults:  aws.Int32(2),
-		NextToken:   first.NextToken,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	g.Assert(t.Name()+"_rest", rest)
-
-	_, err = client.ListClusters(t.Context(), &eks.ListClustersInput{NextToken: first.NextToken})
-	golden.New(t).Assert(t.Name()+"_foreignToken", pageSizeRefusalOf(t, err))
 }
