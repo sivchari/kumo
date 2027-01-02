@@ -11,6 +11,33 @@ import (
 	"github.com/sivchari/golden"
 )
 
+// TestCognito_SignUpCodeDelivery checks that SignUp says where the code went in
+// a pool that sends one, by which applications decide to ask for it.
+func TestCognito_SignUpCodeDelivery(t *testing.T) {
+	t.Parallel()
+
+	client := newCognitoClient(t)
+	delivery := func(input *cognitoidentityprovider.CreateUserPoolInput) *types.CodeDeliveryDetailsType {
+		t.Helper()
+
+		clientID := createCognitoClientID(t, client, createCognitoPool(t, client, input))
+
+		out, err := signUpCognitoUser(t.Context(), client, clientID, "new", "phone_number", "+12065550100")
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return out.CodeDeliveryDetails
+	}
+
+	golden.New(t).Assert(t.Name(), []*types.CodeDeliveryDetailsType{
+		delivery(&cognitoidentityprovider.CreateUserPoolInput{
+			AutoVerifiedAttributes: []types.VerifiedAttributeType{types.VerifiedAttributeTypePhoneNumber},
+		}),
+		delivery(&cognitoidentityprovider.CreateUserPoolInput{}),
+	})
+}
+
 // TestCognito_VerifyUserAttribute checks that users verify their address with
 // the code that they ask for, or that is sent when they change it, and that no
 // code verifies a value other than the one it was sent to.

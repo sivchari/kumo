@@ -491,9 +491,21 @@ func (s *Service) SignUp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	pool, err := s.storage.GetUserPool(r.Context(), user.UserPoolID)
+	if err != nil {
+		handleError(w, err)
+
+		return
+	}
+
 	resp := &SignUpResponse{
 		UserConfirmed: user.UserStatus == UserStatusConfirmed,
 		UserSub:       user.Sub,
+	}
+
+	// Only a pool that verifies an address or number by itself sends a code.
+	if name := pool.codeAttribute(user.Attributes); name != "" {
+		resp.CodeDeliveryDetails = deliveryDetails(name, userAttributeValue(user.Attributes, name))
 	}
 
 	writeResponse(w, resp)

@@ -1000,6 +1000,9 @@ type SignUpRequest struct {
 type SignUpResponse struct {
 	UserConfirmed bool   `json:"UserConfirmed"`
 	UserSub       string `json:"UserSub"`
+	// CodeDeliveryDetails says where the code to confirm with went, and is
+	// left out when none was sent.
+	CodeDeliveryDetails *CodeDeliveryDetails `json:"CodeDeliveryDetails,omitempty"`
 }
 
 // ConfirmSignUpRequest is the request for ConfirmSignUp.
