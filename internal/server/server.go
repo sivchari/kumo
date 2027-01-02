@@ -101,6 +101,7 @@ func wireServices(registry *service.Registry) {
 	wireS3toEventBridge(registry)
 	wireBudgetsActions(registry)
 	wireAutoScaling(registry)
+	wireECS(registry)
 	wireRAMToOrganizations(registry)
 	wireLambdaToECR(registry)
 	wireLogsFilters(registry)

@@ -4,12 +4,14 @@ import (
 	"cmp"
 	"context"
 	"maps"
+	"reflect"
 	"slices"
 	"strings"
 )
 
 const (
 	errServiceNotFound  = "ServiceNotFoundException"
+	msgServiceNotFound  = "The specified service was not found"
 	errServiceNotActive = "ServiceNotActiveException"
 	errInvalidParameter = "InvalidParameterException"
 	errClient           = "ClientException"
@@ -18,6 +20,7 @@ const (
 	launchTypeFargate = "FARGATE"
 
 	schedulingReplica = "REPLICA"
+	schedulingDaemon  = "DAEMON"
 	propagateNone     = "NONE"
 	platformLatest    = "LATEST"
 
@@ -61,22 +64,28 @@ func newServiceResource(arn, clusterArn, taskDefinition string, req *CreateServi
 		launchType = launchTypeEC2
 	}
 
+	desired := req.DesiredCount
+	// A daemon runs on each container instance, and kumo has none.
+	if req.SchedulingStrategy == schedulingDaemon {
+		desired = 0
+	}
+
 	ts := newTimestamp()
 	svc := &ServiceResource{
 		ServiceArn:     arn,
 		ServiceName:    req.ServiceName,
 		ClusterArn:     clusterArn,
 		TaskDefinition: taskDefinition,
-		DesiredCount:   req.DesiredCount,
-		PendingCount:   req.DesiredCount,
+		DesiredCount:   desired,
+		PendingCount:   desired,
 		LaunchType:     launchType,
 		Status:         statusActive,
 		Deployments: []Deployment{{
-			ID:             generateID(),
+			ID:             newDeploymentID(),
 			Status:         statusPrimary,
 			TaskDefinition: taskDefinition,
-			DesiredCount:   req.DesiredCount,
-			PendingCount:   req.DesiredCount,
+			DesiredCount:   desired,
+			PendingCount:   desired,
 			CreatedAt:      ts,
 			UpdatedAt:      ts,
 		}},
@@ -195,6 +204,71 @@ func (m *MemoryStorage) ListServices(_ context.Context, req *ListServicesRequest
 	slices.Sort(arns)
 
 	return arns, nil
+}
+
+// activeDefinitionLocked returns the ARN of the task definition of the
+// reference, which a service can only run while it is active. The caller must
+// hold the lock.
+func (m *MemoryStorage) activeDefinitionLocked(ref string) (string, error) {
+	arn := m.latestActiveLocked(ref)
+
+	td, ok := m.TaskDefinitions[arn]
+	if !ok {
+		return "", &Error{Code: errClient, Message: "TaskDefinition not found."}
+	}
+
+	if td.Status != statusActive {
+		return "", &Error{Code: errClient, Message: "TaskDefinition is inactive"}
+	}
+
+	return arn, nil
+}
+
+// redeploys reports whether the update needs new tasks: ones of another task
+// definition, load balancers or network, or simply new ones when forced.
+func (s *ServiceResource) redeploys(req *UpdateServiceRequest, taskDefinition string) bool {
+	return req.ForceNewDeployment ||
+		taskDefinition != s.TaskDefinition ||
+		(req.LoadBalancers != nil && !slices.Equal(req.LoadBalancers, s.LoadBalancers)) ||
+		(req.NetworkConfiguration != nil && !reflect.DeepEqual(req.NetworkConfiguration, s.NetworkConfiguration))
+}
+
+// update takes what the request changes, with taskDefinition being the one the
+// service is to run.
+func (s *ServiceResource) update(req *UpdateServiceRequest, taskDefinition string) {
+	ts := newTimestamp()
+
+	var deployment Deployment
+	if len(s.Deployments) > 0 {
+		deployment = s.Deployments[0]
+	}
+
+	if s.redeploys(req, taskDefinition) {
+		deployment = Deployment{ID: newDeploymentID(), Status: statusPrimary, CreatedAt: ts}
+	}
+
+	s.TaskDefinition = taskDefinition
+
+	if req.LoadBalancers != nil {
+		s.LoadBalancers = req.LoadBalancers
+	}
+
+	if req.NetworkConfiguration != nil {
+		s.NetworkConfiguration = req.NetworkConfiguration
+	}
+
+	s.merge(&req.ServiceSettings)
+
+	if req.DesiredCount != nil {
+		s.DesiredCount = *req.DesiredCount
+	}
+
+	s.PendingCount = max(s.DesiredCount-s.RunningCount, 0)
+
+	deployment.TaskDefinition = s.TaskDefinition
+	deployment.DesiredCount = s.DesiredCount
+	deployment.UpdatedAt = ts
+	s.Deployments = []Deployment{deployment}
 }
 
 // latestActiveLocked returns the ARN of the newest active revision of a family,

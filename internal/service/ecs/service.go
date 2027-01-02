@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"sync"
 
 	"github.com/sivchari/kumo/internal/service"
 )
@@ -23,6 +24,9 @@ func init() {
 // Service implements the ECS service.
 type Service struct {
 	storage Storage
+	network Network
+	// scheduling serializes the changes of services and of their tasks.
+	scheduling sync.Mutex
 }
 
 // New creates a new ECS service.

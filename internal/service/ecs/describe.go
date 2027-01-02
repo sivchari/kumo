@@ -71,6 +71,30 @@ func (s *Service) ListServices(w http.ResponseWriter, r *http.Request) {
 	writeJSONResponse(w, ListServicesResponse{ServiceArns: page, NextToken: next})
 }
 
+// ListTasks handles the ListTasks action.
+func (s *Service) ListTasks(w http.ResponseWriter, r *http.Request) {
+	var req ListTasksRequest
+	if !readRequest(w, r, &req) {
+		return
+	}
+
+	arns, err := s.storage.ListTasks(r.Context(), &req)
+	if err != nil {
+		handleECSError(w, err)
+
+		return
+	}
+
+	page, next, err := pageOfArns(arns, req.MaxResults, req.NextToken, maxListed)
+	if err != nil {
+		handleECSError(w, err)
+
+		return
+	}
+
+	writeJSONResponse(w, ListTasksResponse{TaskArns: page, NextToken: next})
+}
+
 // DescribeTaskDefinition handles the DescribeTaskDefinition action.
 func (s *Service) DescribeTaskDefinition(w http.ResponseWriter, r *http.Request) {
 	var req DescribeTaskDefinitionRequest
