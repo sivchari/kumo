@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/ec2"
 	"github.com/aws/aws-sdk-go-v2/service/elasticloadbalancingv2"
 	"github.com/aws/aws-sdk-go-v2/service/elasticloadbalancingv2/types"
 	"github.com/sivchari/golden"
@@ -783,6 +784,82 @@ func TestELBv2_LoadBalancerDefaults(t *testing.T) {
 	}
 
 	golden.New(t).Assert(t.Name(), got)
+}
+
+// A load balancer lives in the VPC and the zones of its subnets, and a subnet
+// that EC2 does not hold is still accepted.
+func TestELBv2_SubnetPlacement(t *testing.T) {
+	client := newELBv2Client(t)
+	network := newEC2Client(t)
+	ctx := t.Context()
+
+	vpc, err := network.CreateVpc(ctx, &ec2.CreateVpcInput{CidrBlock: aws.String("10.61.0.0/16")})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	subnets := []string{"subnet-unknown"}
+
+	for _, subnet := range [][2]string{{"10.61.1.0/24", "us-east-1d"}, {"10.61.2.0/24", "us-east-1f"}} {
+		created, err := network.CreateSubnet(ctx, &ec2.CreateSubnetInput{
+			VpcId: vpc.Vpc.VpcId, CidrBlock: aws.String(subnet[0]), AvailabilityZone: aws.String(subnet[1]),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		subnets = append(subnets, aws.ToString(created.Subnet.SubnetId))
+	}
+
+	arn := createELBv2LoadBalancer(t, client, &elasticloadbalancingv2.CreateLoadBalancerInput{
+		Name: aws.String("placed"), Subnets: subnets,
+	})
+
+	out, err := client.DescribeLoadBalancers(ctx, &elasticloadbalancingv2.DescribeLoadBalancersInput{
+		LoadBalancerArns: []string{aws.ToString(arn)},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	zones := map[string]string{}
+	for _, zone := range out.LoadBalancers[0].AvailabilityZones {
+		zones[aws.ToString(zone.SubnetId)] = aws.ToString(zone.ZoneName)
+	}
+
+	golden.New(t).Assert(t.Name(), map[string]any{
+		"in the VPC of the subnets": aws.ToString(out.LoadBalancers[0].VpcId) == aws.ToString(vpc.Vpc.VpcId),
+		"zones":                     []string{zones[subnets[0]], zones[subnets[1]], zones[subnets[2]]},
+	})
+}
+
+// A Gateway Load Balancer and its listener say gwy in their ARNs.
+func TestELBv2_GatewayARNs(t *testing.T) {
+	client := newELBv2Client(t)
+	lb := createELBv2LoadBalancer(t, client, &elasticloadbalancingv2.CreateLoadBalancerInput{
+		Name: aws.String("appliance"), Type: types.LoadBalancerTypeEnumGateway, Subnets: []string{"subnet-one"},
+	})
+	group := createELBv2TargetGroup(t, client, &elasticloadbalancingv2.CreateTargetGroupInput{
+		Name: aws.String("appliance"), Protocol: types.ProtocolEnumGeneve, Port: aws.Int32(6081), VpcId: aws.String("vpc-12345678"),
+	})
+
+	listener, err := client.CreateListener(t.Context(), &elasticloadbalancingv2.CreateListenerInput{
+		LoadBalancerArn: lb, DefaultActions: elbv2Forward(group),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// The resource part of an ARN without its IDs.
+	kind := func(arn string) string {
+		parts := strings.Split(arn[strings.LastIndex(arn, ":")+1:], "/")
+
+		return strings.Join(parts[:3], "/")
+	}
+
+	golden.New(t, golden.WithIgnoreOrder(false)).Assert(t.Name(), []string{
+		kind(aws.ToString(lb)), kind(aws.ToString(listener.Listeners[0].ListenerArn)),
+	})
 }
 
 // String members that look like numbers or booleans stay strings.

@@ -309,6 +309,9 @@ type CreateLoadBalancerRequest struct {
 	Tags           map[string]string
 	// SubnetMappings is given instead of Subnets.
 	SubnetMappings []SubnetMapping
+	// VpcID and Zones, by subnet ID, are what is known about the subnets.
+	VpcID string
+	Zones map[string]string
 }
 
 // CreateTargetGroupRequest represents a CreateTargetGroup request.
