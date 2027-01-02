@@ -288,6 +288,10 @@ type DescribeAlarmsRequest struct {
 	ActionPrefix    string   `json:"ActionPrefix,omitempty"`
 	MaxRecords      *int32   `json:"MaxRecords,omitempty"`
 	NextToken       string   `json:"NextToken,omitempty"`
+
+	AlarmTypes          []string `json:"AlarmTypes,omitempty"`
+	ChildrenOfAlarmName string   `json:"ChildrenOfAlarmName,omitempty"`
+	ParentsOfAlarmName  string   `json:"ParentsOfAlarmName,omitempty"`
 }
 
 // JSON Response types for CloudWatch JSON protocol.
@@ -566,6 +570,8 @@ const (
 	scanByTimestampAscending       = "TimestampAscending"
 	scanByTimestampDescending      = "TimestampDescending"
 	maxAlarmHistoryRecords         = 100
+	defaultDescribeAlarmsRecords   = 50
+	maxDescribeAlarmsRecords       = 100
 	alarmHistoryRetention          = 30 * 24 * time.Hour
 	alarmHistoryDataVersion        = "1.0"
 	alarmHistoryTimestampLayout    = "2006-01-02T15:04:05.000-0700"
@@ -575,6 +581,7 @@ const (
 var (
 	validScanBy           = []string{scanByTimestampDescending, scanByTimestampAscending}
 	validAlarmTypes       = []string{"CompositeAlarm", alarmTypeMetricAlarm, "LogAlarm"}
+	validStateValues      = []string{stateOK, stateAlarm, stateInsufficientData}
 	validHistoryItemTypes = []string{
 		historyItemConfigurationUpdate, historyItemStateUpdate, "Action",
 		"AlarmContributorStateUpdate", "AlarmContributorAction",
