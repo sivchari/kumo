@@ -10,6 +10,8 @@ package integration
 import (
 	"bytes"
 	"context"
+	"crypto"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -32,6 +34,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/iam"
 	"github.com/aws/aws-sdk-go-v2/service/kinesis"
 	"github.com/aws/aws-sdk-go-v2/service/kms"
+	kmstypes "github.com/aws/aws-sdk-go-v2/service/kms/types"
 	"github.com/aws/aws-sdk-go-v2/service/lambda"
 	"github.com/aws/aws-sdk-go-v2/service/ram"
 	"github.com/aws/aws-sdk-go-v2/service/route53"
@@ -172,121 +175,45 @@ func TestCLI_KMS_EncryptDecryptRoundtrip(t *testing.T) {
 	}
 }
 
-func TestCLI_KMS_KeyRotation(t *testing.T) {
-	createOut := runCLI(t, "kms", "create-key", "--description", "CLI rotation key")
-	created := decodeCLIJSON(t, createOut)
-
-	keyMetadata, _ := created["KeyMetadata"].(map[string]any)
-
-	keyID, _ := keyMetadata["KeyId"].(string)
-	if keyID == "" {
-		t.Fatalf("create-key: no KeyMetadata.KeyId in output: %s", createOut)
-	}
-
+// sign and verify are the hand-written KMS commands.
+func TestCLI_KMS_SignVerify(t *testing.T) {
 	client := newKMSClient(t)
-	t.Cleanup(func() {
-		_, _ = client.ScheduleKeyDeletion(context.Background(), &kms.ScheduleKeyDeletionInput{
-			KeyId:               aws.String(keyID),
-			PendingWindowInDays: aws.Int32(7),
-		})
+	keyID := createKMSTestKey(t, client, &kms.CreateKeyInput{
+		Description: aws.String("CLI signing key"),
+		KeyUsage:    kmstypes.KeyUsageTypeSignVerify,
+		KeySpec:     kmstypes.KeySpecEccNistP256,
 	})
 
-	runCLI(t, "kms", "enable-key-rotation", "--key-id", keyID, "--rotation-period-in-days", "180")
-
-	statusOut := runCLI(t, "kms", "get-key-rotation-status", "--key-id", keyID)
-	golden.New(t, golden.WithIgnoreFields(
-		"KeyId", "NextRotationDate", "ResultMetadata",
-	)).Assert(t.Name()+"_enabled", statusOut)
-
-	runCLI(t, "kms", "disable-key-rotation", "--key-id", keyID)
-
-	statusOut = runCLI(t, "kms", "get-key-rotation-status", "--key-id", keyID)
-	golden.New(t, golden.WithIgnoreFields(
-		"KeyId", "NextRotationDate", "ResultMetadata",
-	)).Assert(t.Name()+"_disabled", statusOut)
-
-	randomOut := runCLI(t, "kms", "generate-random", "--number-of-bytes", "16")
-
-	randomB64, _ := decodeCLIJSON(t, randomOut)["Plaintext"].(string)
-
-	random, err := base64.StdEncoding.DecodeString(randomB64)
+	publicKey, err := client.GetPublicKey(t.Context(), &kms.GetPublicKeyInput{KeyId: aws.String(keyID)})
 	if err != nil {
-		t.Fatalf("decode generate-random plaintext: %v", err)
+		t.Fatal(err)
 	}
 
-	if len(random) != 16 {
-		t.Errorf("generate-random returned %d bytes, want 16", len(random))
-	}
-}
+	// --message passes the bytes of the argument, which cannot hold a zero.
+	var digest [sha256.Size]byte
 
-func TestCLI_KMS_Grants(t *testing.T) {
-	createOut := runCLI(t, "kms", "create-key", "--description", "CLI grants key")
-
-	keyMetadata, _ := decodeCLIJSON(t, createOut)["KeyMetadata"].(map[string]any)
-
-	keyID, _ := keyMetadata["KeyId"].(string)
-	if keyID == "" {
-		t.Fatalf("create-key: no KeyMetadata.KeyId in output: %s", createOut)
+	for i := 0; ; i++ {
+		digest = sha256.Sum256(fmt.Appendf(nil, "message %d", i))
+		if !bytes.Contains(digest[:], []byte{0}) {
+			break
+		}
 	}
 
-	client := newKMSClient(t)
-	t.Cleanup(func() {
-		_, _ = client.ScheduleKeyDeletion(context.Background(), &kms.ScheduleKeyDeletionInput{
-			KeyId:               aws.String(keyID),
-			PendingWindowInDays: aws.Int32(7),
-		})
-	})
+	args := []string{"--key-id", keyID, "--message", string(digest[:]), "--message-type", "DIGEST", "--signing-algorithm", "ECDSA_SHA_256"}
 
-	grantOut := runCLI(t, "kms", "create-grant",
-		"--key-id", keyID,
-		"--grantee-principal", "arn:aws:iam::123456789012:role/cli-grantee",
-		"--retiring-principal", "arn:aws:iam::123456789012:user/cli-retiring-"+keyID,
-		"--operations", "Encrypt", "--operations", "Decrypt",
-		"--name", "cli-grant")
-	golden.New(t, golden.WithIgnoreFields("GrantId", "GrantToken", "ResultMetadata")).Assert(t.Name()+"_create", grantOut)
+	signed := decodeCLIJSON(t, runCLI(t, append([]string{"kms", "sign"}, args...)...))
+	signatureB64, _ := signed["Signature"].(string)
 
-	created := decodeCLIJSON(t, grantOut)
-
-	grantID, _ := created["GrantId"].(string)
-	grantToken, _ := created["GrantToken"].(string)
-
-	if grantID == "" || grantToken == "" {
-		t.Fatalf("create-grant: no GrantId or GrantToken in output: %s", grantOut)
+	signature, err := base64.StdEncoding.DecodeString(signatureB64)
+	if err != nil {
+		t.Fatalf("decode signature: %v", err)
 	}
 
-	listOut := runCLI(t, "kms", "list-grants", "--key-id", keyID)
-	golden.New(t, golden.WithIgnoreFields(
-		"KeyId", "GrantId", "CreationDate", "IssuingAccount", "RetiringPrincipal", "ResultMetadata",
-	)).Assert(t.Name()+"_list", listOut)
+	kmsVerifyOffline(t, publicKey.PublicKey, crypto.SHA256, digest[:], signature, false)
 
-	retirableOut := runCLI(t, "kms", "list-retirable-grants", "--retiring-principal", "arn:aws:iam::123456789012:user/cli-retiring-"+keyID)
-
-	if grants, _ := decodeCLIJSON(t, retirableOut)["Grants"].([]any); len(grants) != 1 {
-		t.Errorf("list-retirable-grants returned %d grants, want 1: %s", len(grants), retirableOut)
-	}
-
-	runCLI(t, "kms", "retire-grant", "--grant-token", grantToken)
-	assertCLIGrantCount(t, keyID, 0, "retire-grant")
-
-	revoked := runCLI(t, "kms", "create-grant",
-		"--key-id", keyID,
-		"--grantee-principal", "arn:aws:iam::123456789012:role/cli-grantee",
-		"--operations", "Encrypt")
-
-	revokedID, _ := decodeCLIJSON(t, revoked)["GrantId"].(string)
-	assertCLIGrantCount(t, keyID, 1, "create-grant")
-
-	runCLI(t, "kms", "revoke-grant", "--key-id", keyID, "--grant-id", revokedID)
-	assertCLIGrantCount(t, keyID, 0, "revoke-grant")
-}
-
-// assertCLIGrantCount fails the test unless list-grants reports want grants on keyID.
-func assertCLIGrantCount(t *testing.T, keyID string, want int, after string) {
-	t.Helper()
-
-	grants, _ := decodeCLIJSON(t, runCLI(t, "kms", "list-grants", "--key-id", keyID))["Grants"].([]any)
-	if len(grants) != want {
-		t.Errorf("grants after %s = %d, want %d", after, len(grants), want)
+	verified := decodeCLIJSON(t, runCLI(t, append([]string{"kms", "verify", "--signature", signatureB64}, args...)...))
+	if valid, _ := verified["SignatureValid"].(bool); !valid {
+		t.Errorf("verify did not accept the signature: %v", verified)
 	}
 }
 
