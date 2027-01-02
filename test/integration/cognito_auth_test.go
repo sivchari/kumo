@@ -56,6 +56,7 @@ func TestCognito_TokenValidity(t *testing.T) {
 
 	create := func(input cognitoidentityprovider.CreateUserPoolClientInput) (*types.UserPoolClientType, error) {
 		input.UserPoolId, input.ClientName = aws.String(poolID), aws.String("validity-client")
+		input.ExplicitAuthFlows = []types.ExplicitAuthFlowsType{types.ExplicitAuthFlowsTypeAllowUserPasswordAuth}
 
 		out, err := client.CreateUserPoolClient(ctx, &input)
 		if err != nil {
@@ -100,6 +101,65 @@ func TestCognito_TokenValidity(t *testing.T) {
 			t.Errorf("CreateUserPoolClient took %s", name)
 		}
 	}
+}
+
+func TestCognito_AuthFlows(t *testing.T) {
+	client := newCognitoClient(t)
+	ctx := t.Context()
+	poolID := createCognitoPool(t, client, &cognitoidentityprovider.CreateUserPoolInput{})
+	createCognitoUser(t, client, poolID, "alice")
+	confirmCognitoUser(t, client, poolID, "alice")
+
+	create := func(flows ...types.ExplicitAuthFlowsType) string {
+		t.Helper()
+
+		out, err := client.CreateUserPoolClient(ctx, &cognitoidentityprovider.CreateUserPoolClientInput{
+			UserPoolId: aws.String(poolID), ClientName: aws.String("flow-client"), ExplicitAuthFlows: flows,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return aws.ToString(out.UserPoolClient.ClientId)
+	}
+
+	parameters := map[string]string{"USERNAME": "alice", "PASSWORD": cognitoPassword}
+	signIn := func(clientID string, flow types.AuthFlowType) error {
+		_, err := client.InitiateAuth(ctx, &cognitoidentityprovider.InitiateAuthInput{
+			ClientId: aws.String(clientID), AuthFlow: flow, AuthParameters: parameters,
+		})
+
+		return err
+	}
+	signInAsAdmin := func(clientID string, flow types.AuthFlowType) error {
+		_, err := client.AdminInitiateAuth(ctx, &cognitoidentityprovider.AdminInitiateAuthInput{
+			UserPoolId: aws.String(poolID), ClientId: aws.String(clientID), AuthFlow: flow, AuthParameters: parameters,
+		})
+
+		return err
+	}
+
+	// A client that names no flow takes no password.
+	byDefault := create()
+	every := create(types.ExplicitAuthFlowsTypeAllowUserPasswordAuth, types.ExplicitAuthFlowsTypeAllowAdminUserPasswordAuth)
+	older := create(types.ExplicitAuthFlowsTypeUserPasswordAuth, types.ExplicitAuthFlowsTypeAdminNoSrpAuth)
+
+	for _, err := range []error{
+		signIn(older, types.AuthFlowTypeUserPasswordAuth),
+		signInAsAdmin(older, types.AuthFlowTypeAdminNoSrpAuth),
+		signInAsAdmin(every, types.AuthFlowTypeAdminUserPasswordAuth),
+	} {
+		if err != nil {
+			t.Error(err)
+		}
+	}
+
+	assertAPIErrorCode(t, signIn(byDefault, types.AuthFlowTypeUserPasswordAuth), "InvalidParameterException")
+	assertAPIErrorCode(t, signInAsAdmin(byDefault, types.AuthFlowTypeAdminUserPasswordAuth), "InvalidParameterException")
+	// Each operation has its own password flow.
+	assertAPIErrorCode(t, signIn(every, types.AuthFlowTypeAdminUserPasswordAuth), "InvalidParameterException")
+	assertAPIErrorCode(t, signInAsAdmin(every, types.AuthFlowTypeUserPasswordAuth), "InvalidParameterException")
+	assertAPIErrorCode(t, signIn(every, types.AuthFlowTypeCustomAuth), "InvalidParameterException")
 }
 
 func TestCognito_RefreshToken(t *testing.T) {

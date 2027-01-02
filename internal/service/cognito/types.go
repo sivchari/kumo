@@ -40,6 +40,7 @@ const (
 	AuthFlowRefreshToken          AuthFlowType = "REFRESH_TOKEN"
 	AuthFlowCustomAuth            AuthFlowType = "CUSTOM_AUTH"
 	AuthFlowAdminUserPasswordAuth AuthFlowType = "ADMIN_USER_PASSWORD_AUTH"
+	AuthFlowAdminNoSRPAuth        AuthFlowType = "ADMIN_NO_SRP_AUTH"
 )
 
 // ChallengeNameType represents the challenge name type.
