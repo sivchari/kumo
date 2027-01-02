@@ -30,7 +30,13 @@ type EmailIdentity struct {
 	IdentityType             string // EMAIL_ADDRESS or DOMAIN
 	VerifiedForSendingStatus bool
 	DkimAttributes           *DkimAttributes
-	CreatedAt                time.Time
+	ConfigurationSetName     string
+	Tags                     []Tag
+	// Feedback is forwarded unless turned off, as the zero value of the
+	// identities saved before it was a setting has to say.
+	FeedbackForwardingDisabled bool
+	MailFromDomain             string
+	BehaviorOnMxFailure        string
 }
 
 // DkimAttributes represents DKIM configuration for an identity.
@@ -252,12 +258,175 @@ type CreateEmailIdentityResponse struct {
 
 // GetEmailIdentityResponse is the response for GetEmailIdentity.
 type GetEmailIdentityResponse struct {
-	IdentityType             string          `json:"IdentityType,omitempty"`
-	FeedbackForwardingStatus bool            `json:"FeedbackForwardingStatus"`
-	VerifiedForSendingStatus bool            `json:"VerifiedForSendingStatus"`
-	DkimAttributes           *DkimAttributes `json:"DkimAttributes,omitempty"`
-	ConfigurationSetName     string          `json:"ConfigurationSetName,omitempty"`
-	Tags                     []Tag           `json:"Tags,omitempty"`
+	IdentityType             string              `json:"IdentityType,omitempty"`
+	FeedbackForwardingStatus bool                `json:"FeedbackForwardingStatus"`
+	VerifiedForSendingStatus bool                `json:"VerifiedForSendingStatus"`
+	VerificationStatus       string              `json:"VerificationStatus,omitempty"`
+	DkimAttributes           *DkimAttributes     `json:"DkimAttributes,omitempty"`
+	MailFromAttributes       *MailFromAttributes `json:"MailFromAttributes,omitempty"`
+	ConfigurationSetName     string              `json:"ConfigurationSetName,omitempty"`
+	Tags                     []Tag               `json:"Tags,omitempty"`
+}
+
+// MailFromAttributes represents the MAIL FROM domain of an identity.
+type MailFromAttributes struct {
+	MailFromDomain       string `json:"MailFromDomain,omitempty"`
+	MailFromDomainStatus string `json:"MailFromDomainStatus,omitempty"`
+	BehaviorOnMxFailure  string `json:"BehaviorOnMxFailure,omitempty"`
+}
+
+// PutMailFromAttributesRequest is the request for
+// PutEmailIdentityMailFromAttributes.
+type PutMailFromAttributesRequest struct {
+	MailFromDomain      string `json:"MailFromDomain,omitempty"`
+	BehaviorOnMxFailure string `json:"BehaviorOnMxFailure,omitempty"`
+}
+
+// PutFeedbackAttributesRequest is the request for
+// PutEmailIdentityFeedbackAttributes.
+type PutFeedbackAttributesRequest struct {
+	EmailForwardingEnabled bool `json:"EmailForwardingEnabled,omitempty"`
+}
+
+// PutDkimAttributesRequest is the request for PutEmailIdentityDkimAttributes.
+type PutDkimAttributesRequest struct {
+	SigningEnabled bool `json:"SigningEnabled,omitempty"`
+}
+
+// PutIdentityConfigurationSetRequest is the request for
+// PutEmailIdentityConfigurationSetAttributes.
+type PutIdentityConfigurationSetRequest struct {
+	ConfigurationSetName string `json:"ConfigurationSetName,omitempty"`
+}
+
+// PutDkimSigningAttributesRequest is the request for
+// PutEmailIdentityDkimSigningAttributes.
+type PutDkimSigningAttributesRequest struct {
+	SigningAttributesOrigin string            `json:"SigningAttributesOrigin,omitempty"`
+	SigningAttributes       *DkimSigningAttrs `json:"SigningAttributes,omitempty"`
+}
+
+// PutDkimSigningAttributesResponse is the response for
+// PutEmailIdentityDkimSigningAttributes.
+type PutDkimSigningAttributesResponse struct {
+	DkimStatus string   `json:"DkimStatus,omitempty"`
+	DkimTokens []string `json:"DkimTokens,omitempty"`
+}
+
+// TagResourceRequest is the request for TagResource.
+type TagResourceRequest struct {
+	ResourceArn string `json:"ResourceArn"`
+	Tags        []Tag  `json:"Tags"`
+}
+
+// ListTagsResponse is the response for ListTagsForResource.
+type ListTagsResponse struct {
+	Tags []Tag `json:"Tags"`
+}
+
+// GetAccountResponse is the response for GetAccount.
+type GetAccountResponse struct {
+	DedicatedIPAutoWarmupEnabled bool                `json:"DedicatedIpAutoWarmupEnabled"`
+	EnforcementStatus            string              `json:"EnforcementStatus"`
+	ProductionAccessEnabled      bool                `json:"ProductionAccessEnabled"`
+	SendingEnabled               bool                `json:"SendingEnabled"`
+	SendQuota                    SendQuota           `json:"SendQuota"`
+	SuppressionAttributes        SuppressionSettings `json:"SuppressionAttributes"`
+}
+
+// SendQuota represents how much an account may send.
+type SendQuota struct {
+	Max24HourSend   float64 `json:"Max24HourSend"`
+	MaxSendRate     float64 `json:"MaxSendRate"`
+	SentLast24Hours float64 `json:"SentLast24Hours"`
+}
+
+// SuppressionSettings represents when the account suppresses an address.
+type SuppressionSettings struct {
+	SuppressedReasons    []string               `json:"SuppressedReasons"`
+	ValidationAttributes *SuppressionValidation `json:"ValidationAttributes,omitempty"`
+}
+
+// SuppressedDestination represents an address of the suppression list.
+type SuppressedDestination struct {
+	EmailAddress   string
+	Reason         string
+	LastUpdateTime time.Time
+}
+
+// PutSuppressedDestinationRequest is the request for PutSuppressedDestination.
+type PutSuppressedDestinationRequest struct {
+	EmailAddress string `json:"EmailAddress"`
+	Reason       string `json:"Reason"`
+}
+
+// suppressedDestinationResponse is SuppressedDestination as a response gives it.
+type suppressedDestinationResponse struct {
+	EmailAddress   string       `json:"EmailAddress"`
+	Reason         string       `json:"Reason"`
+	LastUpdateTime epochSeconds `json:"LastUpdateTime"`
+}
+
+// GetSuppressedDestinationResponse is the response for
+// GetSuppressedDestination.
+type GetSuppressedDestinationResponse struct {
+	SuppressedDestination suppressedDestinationResponse `json:"SuppressedDestination"`
+}
+
+// ListSuppressedDestinationsResponse is the response for
+// ListSuppressedDestinations.
+type ListSuppressedDestinationsResponse struct {
+	SuppressedDestinationSummaries []suppressedDestinationResponse `json:"SuppressedDestinationSummaries"`
+	NextToken                      string                          `json:"NextToken,omitempty"`
+}
+
+// ContactList represents a contact list.
+type ContactList struct {
+	Name                 string    `json:"ContactListName"`
+	Description          string    `json:"Description,omitempty"`
+	Topics               []Topic   `json:"Topics,omitempty"`
+	Tags                 []Tag     `json:"Tags,omitempty"`
+	CreatedTimestamp     time.Time `json:"CreatedAt,omitzero"`
+	LastUpdatedTimestamp time.Time `json:"UpdatedAt,omitzero"`
+}
+
+// Topic represents a subject that the contacts of a list can subscribe to.
+type Topic struct {
+	TopicName                 string `json:"TopicName"`
+	DisplayName               string `json:"DisplayName"`
+	Description               string `json:"Description,omitempty"`
+	DefaultSubscriptionStatus string `json:"DefaultSubscriptionStatus"`
+}
+
+// GetContactListResponse is the response for GetContactList.
+type GetContactListResponse struct {
+	ContactListName      string       `json:"ContactListName"`
+	Description          string       `json:"Description,omitempty"`
+	Topics               []Topic      `json:"Topics,omitempty"`
+	Tags                 []Tag        `json:"Tags,omitempty"`
+	CreatedTimestamp     epochSeconds `json:"CreatedTimestamp"`
+	LastUpdatedTimestamp epochSeconds `json:"LastUpdatedTimestamp"`
+}
+
+// ContactListSummary is an entry of ListContactLists.
+type ContactListSummary struct {
+	ContactListName      string       `json:"ContactListName"`
+	LastUpdatedTimestamp epochSeconds `json:"LastUpdatedTimestamp"`
+}
+
+// ListContactListsResponse is the response for ListContactLists.
+type ListContactListsResponse struct {
+	ContactLists []ContactListSummary `json:"ContactLists"`
+}
+
+// TestRenderEmailTemplateRequest is the request for TestRenderEmailTemplate.
+type TestRenderEmailTemplateRequest struct {
+	TemplateData string `json:"TemplateData"`
+}
+
+// TestRenderEmailTemplateResponse is the response for TestRenderEmailTemplate.
+type TestRenderEmailTemplateResponse struct {
+	RenderedTemplate string `json:"RenderedTemplate"`
 }
 
 // ListEmailIdentitiesResponse is the response for ListEmailIdentities.

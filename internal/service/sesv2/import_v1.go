@@ -12,10 +12,9 @@ import (
 // v1Snapshot is what earlier versions of kumo saved for SES v1 in a file of its
 // own, before SES v1 shared the store of SES v2.
 type v1Snapshot struct {
-	Identities map[string]struct {
-		VerifiedAt time.Time
-	} `json:"identities"`
-	Emails []struct {
+	// Only the names of the identities are taken over.
+	Identities map[string]struct{} `json:"identities"`
+	Emails     []struct {
 		MessageID   string    `json:"messageId"`
 		Source      string    `json:"source"`
 		Subject     string    `json:"subject"`
@@ -56,9 +55,9 @@ func (s *MemoryStorage) importV1() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	for name, identity := range old.Identities {
+	for name := range old.Identities {
 		if _, exists := s.EmailIdentities[name]; !exists {
-			s.EmailIdentities[name] = newEmailIdentity(name, identity.VerifiedAt)
+			s.EmailIdentities[name] = newEmailIdentity(name)
 		}
 	}
 

@@ -56,35 +56,14 @@ func (s *Service) SigningName() string {
 func (s *Service) RegisterRoutes(r service.Router) {
 	r.HandleFunc("GET", "/kumo/ses/v2/sent-emails", s.GetSentEmails)
 
-	// Email Identity routes.
-	r.HandleFunc("POST", "/v2/email/identities", s.CreateEmailIdentity)
-	r.HandleFunc("GET", "/v2/email/identities", s.ListEmailIdentities)
-	r.HandleFunc("GET", "/v2/email/identities/{emailIdentity}", s.GetEmailIdentity)
-	r.HandleFunc("DELETE", "/v2/email/identities/{emailIdentity}", s.DeleteEmailIdentity)
+	s.registerIdentityRoutes(r)
+	s.registerConfigurationSetRoutes(r)
+	s.registerAccountRoutes(r)
+	s.registerMessageRoutes(r)
 
-	// Configuration Set routes.
-	r.HandleFunc("POST", "/v2/email/configuration-sets", s.CreateConfigurationSet)
-	r.HandleFunc("GET", "/v2/email/configuration-sets", s.ListConfigurationSets)
-	r.HandleFunc("GET", "/v2/email/configuration-sets/{configurationSetName}", s.GetConfigurationSet)
-	r.HandleFunc("DELETE", "/v2/email/configuration-sets/{configurationSetName}", s.DeleteConfigurationSet)
-	r.HandleFunc("PUT", "/v2/email/configuration-sets/{configurationSetName}/sending", s.PutConfigurationSetSendingOptions)
-	r.HandleFunc("PUT", "/v2/email/configuration-sets/{configurationSetName}/delivery-options", s.PutConfigurationSetDeliveryOptions)
-	r.HandleFunc("PUT", "/v2/email/configuration-sets/{configurationSetName}/reputation-options", s.PutConfigurationSetReputationOptions)
-	r.HandleFunc("PUT", "/v2/email/configuration-sets/{configurationSetName}/suppression-options", s.PutConfigurationSetSuppressionOptions)
-	r.HandleFunc("PUT", "/v2/email/configuration-sets/{configurationSetName}/tracking-options", s.PutConfigurationSetTrackingOptions)
-	r.HandleFunc("PUT", "/v2/email/configuration-sets/{configurationSetName}/vdm-options", s.PutConfigurationSetVdmOptions)
-	r.HandleFunc("PUT", "/v2/email/configuration-sets/{configurationSetName}/archiving-options", s.PutConfigurationSetArchivingOptions)
-
-	// Email Template routes.
-	r.HandleFunc("POST", "/v2/email/templates", s.CreateEmailTemplate)
-	r.HandleFunc("GET", "/v2/email/templates", s.ListEmailTemplates)
-	r.HandleFunc("GET", "/v2/email/templates/{templateName}", s.GetEmailTemplate)
-	r.HandleFunc("PUT", "/v2/email/templates/{templateName}", s.UpdateEmailTemplate)
-	r.HandleFunc("DELETE", "/v2/email/templates/{templateName}", s.DeleteEmailTemplate)
-
-	// Send Email routes.
-	r.HandleFunc("POST", "/v2/email/outbound-emails", s.SendEmail)
-	r.HandleFunc("POST", "/v2/email/outbound-bulk-emails", s.SendBulkEmail)
+	for _, method := range []string{"GET", "POST", "PUT", "PATCH", "DELETE"} {
+		r.HandleFunc(method, "/v2/email/{path...}", unknownOperation)
+	}
 }
 
 // Close saves the storage state if persistence is enabled.

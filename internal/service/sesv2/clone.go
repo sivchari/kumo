@@ -5,8 +5,17 @@ import "slices"
 // The clone methods copy a record before it leaves the storage lock, so that no
 // caller shares memory with a later write.
 
+func (l *ContactList) clone() *ContactList {
+	c := *l
+	c.Topics = slices.Clone(l.Topics)
+	c.Tags = slices.Clone(l.Tags)
+
+	return &c
+}
+
 func (i *EmailIdentity) clone() *EmailIdentity {
 	c := *i
+	c.Tags = slices.Clone(i.Tags)
 
 	if i.DkimAttributes != nil {
 		dkim := *i.DkimAttributes

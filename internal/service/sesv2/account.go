@@ -21,7 +21,7 @@ func (s *MemoryStorage) VerifyEmailIdentity(_ context.Context, name string) {
 		return
 	}
 
-	s.EmailIdentities[name] = newEmailIdentity(name, time.Now())
+	s.EmailIdentities[name] = newEmailIdentity(name)
 
 	s.saveLocked()
 }
@@ -59,11 +59,13 @@ func (s *MemoryStorage) RecordEmail(_ context.Context, email *SentEmail) (string
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if err := s.checkConfigurationSet(email.ConfigurationSetName); err != nil {
+	recorded := *email
+	recorded.ConfigurationSetName = s.configurationSetFor(email.ConfigurationSetName, email.FromEmailAddress)
+
+	if err := s.checkConfigurationSet(recorded.ConfigurationSetName); err != nil {
 		return "", err
 	}
 
-	recorded := *email
 	recorded.MessageID = uuid.New().String()
 	recorded.SentAt = time.Now()
 

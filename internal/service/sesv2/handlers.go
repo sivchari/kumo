@@ -40,9 +40,13 @@ func (s *Service) GetEmailIdentity(w http.ResponseWriter, r *http.Request) {
 
 	writeJSONResponse(w, GetEmailIdentityResponse{
 		IdentityType:             identity.IdentityType,
-		FeedbackForwardingStatus: true,
+		FeedbackForwardingStatus: !identity.FeedbackForwardingDisabled,
 		VerifiedForSendingStatus: identity.VerifiedForSendingStatus,
+		VerificationStatus:       statusSuccess,
 		DkimAttributes:           identity.DkimAttributes,
+		MailFromAttributes:       mailFromAttributes(identity),
+		ConfigurationSetName:     identity.ConfigurationSetName,
+		Tags:                     identity.Tags,
 	})
 }
 
