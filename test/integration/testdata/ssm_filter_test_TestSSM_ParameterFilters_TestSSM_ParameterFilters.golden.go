@@ -18,5 +18,9 @@
   "refusal_key": {
     "Code": "InvalidFilterKey",
     "Message": ""
+  },
+  "refusal_long_key": {
+    "Code": "InvalidFilterKey",
+    "Message": ""
   }
 }

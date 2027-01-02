@@ -75,6 +75,16 @@ func TestSecretsManager_PageTokensAfterDeletion(t *testing.T) {
 	}
 
 	_, descending := list(types.SortOrderTypeDesc, nil)
+	// Without MaxResults a few secrets are one page.
+	whole, err := client.ListSecrets(ctx, &secretsmanager.ListSecretsInput{Filters: scope})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(whole.SecretList) != 5 || whole.NextToken != nil {
+		t.Errorf("without MaxResults: %d secrets, next token %q", len(whole.SecretList), aws.ToString(whole.NextToken))
+	}
+
 	first, ascending := list(types.SortOrderTypeAsc, nil)
 	_, batched := batch(nil)
 

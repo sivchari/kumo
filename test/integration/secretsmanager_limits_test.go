@@ -4,6 +4,7 @@ package integration
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -126,7 +127,24 @@ func TestSecretsManager_RefusedBeyondTheLimit(t *testing.T) {
 
 	_, oneMoreTag := client.TagResource(ctx, &secretsmanager.TagResourceInput{SecretId: aws.String(full), Tags: []types.Tag{pair("one-more", "v")}})
 
+	search := func(filters ...types.Filter) error {
+		_, err := client.ListSecrets(ctx, &secretsmanager.ListSecretsInput{Filters: filters})
+
+		return err
+	}
+	named := types.Filter{Key: types.FilterNameStringTypeName, Values: []string{name}}
+	_, longSchedule := client.RotateSecret(ctx, &secretsmanager.RotateSecretInput{
+		SecretId:          aws.String(name),
+		RotationLambdaARN: aws.String("arn:aws:lambda:us-east-1:000000000000:function:sm-rotation"),
+		RotateImmediately: aws.Bool(false),
+		// Valid but for its length.
+		RotationRules: &types.RotationRulesType{ScheduleExpression: aws.String("rate(" + strings.Repeat("0", 250) + "2 days)")},
+	})
+
 	for label, err := range map[string]error{
+		"schedule length":      longSchedule,
+		"filter count":         search(slices.Repeat([]types.Filter{named}, 11)...),
+		"filter values":        search(types.Filter{Key: types.FilterNameStringTypeName, Values: slices.Repeat([]string{name}, 11)}),
 		"secret id":            getLongID,
 		"name":                 create(secretsmanager.CreateSecretInput{Name: aws.String(strings.Repeat("n", 513))}),
 		"name with a space":    create(secretsmanager.CreateSecretInput{Name: aws.String("my secret")}),

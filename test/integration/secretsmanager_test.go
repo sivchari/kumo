@@ -235,6 +235,12 @@ func TestSecretsManager_Metadata(t *testing.T) {
 		if !slices.Equal(v.KmsKeyIds, []string{"alias/second"}) || (current && v.LastAccessedDate == nil) {
 			t.Errorf("version %v: KMS keys %v, last accessed %v", v.VersionStages, v.KmsKeyIds, v.LastAccessedDate)
 		}
+
+		// GetSecretValue dates the version, not the secret.
+		got := smValue(t, client, &secretsmanager.GetSecretValueInput{SecretId: aws.String(name), VersionId: v.VersionId})
+		if got.CreatedDate == nil || !got.CreatedDate.Equal(*v.CreatedDate) {
+			t.Errorf("version %v: CreatedDate %v, listed as %v", v.VersionStages, got.CreatedDate, v.CreatedDate)
+		}
 	}
 }
 

@@ -45,6 +45,60 @@ func newTestSecret(t *testing.T, store *MemoryStorage) *Secret {
 	return secret
 }
 
+// A unit test, as the clock has to be told to move between the changes.
+func TestMemoryStorage_ChangesMoveLastChangedDate(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	store := NewMemoryStorage(WithClock(func() time.Time { return now }))
+	newTestSecret(t, store)
+
+	// The changes build on one another, in order.
+	changes := []struct {
+		name   string
+		change func() error
+	}{
+		{"UpdateSecretVersionStage", func() error {
+			_, err := store.UpdateSecretVersionStage(t.Context(),
+				&UpdateSecretVersionStageRequest{SecretID: testName, VersionStage: "mine", MoveToVersionID: tokenV1})
+
+			return err
+		}},
+		{"RestoreSecret", func() error {
+			if _, err := store.DeleteSecret(t.Context(), testName, 7, false); err != nil {
+				return err
+			}
+
+			now = now.Add(time.Hour)
+			_, err := store.RestoreSecret(t.Context(), testName)
+
+			return err
+		}},
+		{"RotateSecret", func() error {
+			_, err := store.RotateSecret(t.Context(), &RotateSecretRequest{SecretID: testName, RotationLambdaARN: lambdaARN})
+
+			return err
+		}},
+	}
+
+	for _, c := range changes {
+		now = now.Add(time.Hour)
+
+		if err := c.change(); err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+
+		secret, err := store.DescribeSecret(t.Context(), testName)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if !secret.LastChangedDate.Equal(now) {
+			t.Errorf("%s: LastChangedDate = %v, want %v", c.name, secret.LastChangedDate, now)
+		}
+	}
+}
+
 func TestDeleteSecret_RecoveryWindow(t *testing.T) {
 	t.Parallel()
 
