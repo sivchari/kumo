@@ -37,7 +37,6 @@ type Storage interface {
 	PutSecretValue(ctx context.Context, secretID, clientToken, secretString string, secretBinary []byte, versionStages []string) (*Secret, *SecretVersion, error)
 	DeleteSecret(ctx context.Context, secretID string, recoveryWindow int64, forceDelete bool) (*Secret, error)
 	RestoreSecret(ctx context.Context, secretID string) (*Secret, error)
-	ListSecrets(ctx context.Context, maxResults int, nextToken string, includePlannedDeletion bool) ([]*Secret, string, error)
 	SearchSecrets(ctx context.Context, query *SecretQuery) ([]*Secret, string, error)
 	DescribeSecret(ctx context.Context, secretID string) (*Secret, error)
 	UpdateSecret(ctx context.Context, req *UpdateSecretRequest) (*Secret, *SecretVersion, error)
@@ -90,18 +89,16 @@ type MemoryStorage struct {
 	mu       sync.RWMutex       `json:"-"`
 	Secrets  map[string]*Secret `json:"secrets"`  // keyed by name
 	Policies map[string]string  `json:"policies"` // keyed by secret name
-	baseURL  string
 	dataDir  string
 	now      func() time.Time
 	changed  chan struct{} // signalled after each change
 }
 
 // NewMemoryStorage creates a new in-memory Secrets Manager storage.
-func NewMemoryStorage(baseURL string, opts ...Option) *MemoryStorage {
+func NewMemoryStorage(opts ...Option) *MemoryStorage {
 	s := &MemoryStorage{
 		Secrets:  make(map[string]*Secret),
 		Policies: make(map[string]string),
-		baseURL:  baseURL,
 		now:      time.Now,
 		changed:  make(chan struct{}, 1),
 	}

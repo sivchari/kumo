@@ -10,7 +10,7 @@ import (
 func TestMemoryStorage_KeepsSecretsAcrossRestart(t *testing.T) {
 	// Not parallel: FlushSnapshots writes the pending snapshots of every storage.
 	dir := t.TempDir()
-	before := NewMemoryStorage("", WithDataDir(dir))
+	before := NewMemoryStorage(WithDataDir(dir))
 	newTestSecret(t, before)
 
 	const policy = `{"Version":"2012-10-17","Statement":[]}`
@@ -22,7 +22,7 @@ func TestMemoryStorage_KeepsSecretsAcrossRestart(t *testing.T) {
 	// What the background flush wrote is all that is left after a crash.
 	storage.FlushSnapshots()
 
-	after := NewMemoryStorage("", WithDataDir(dir))
+	after := NewMemoryStorage(WithDataDir(dir))
 
 	_, version, err := after.GetSecretValue(t.Context(), testName, "", "")
 	if err != nil {
@@ -43,11 +43,11 @@ func TestMemoryStorage_KeepsSecretsAcrossRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := New(after, "").Close(); err != nil {
+	if err := New(after).Close(); err != nil {
 		t.Fatal(err)
 	}
 
-	_, version, err = NewMemoryStorage("", WithDataDir(dir)).GetSecretValue(t.Context(), testName, "", "")
+	_, version, err = NewMemoryStorage(WithDataDir(dir)).GetSecretValue(t.Context(), testName, "", "")
 	if err != nil || version.SecretString != "two" {
 		t.Errorf("after close: %+v, %v, want value two", version, err)
 	}
@@ -58,7 +58,7 @@ func TestMemoryStorage_KeepsSecretsAcrossRestart(t *testing.T) {
 func TestMemoryStorage_ReturnsCopies(t *testing.T) {
 	t.Parallel()
 
-	store := NewMemoryStorage("")
+	store := NewMemoryStorage()
 	newTestSecret(t, store)
 
 	described, err := store.DescribeSecret(t.Context(), testName)

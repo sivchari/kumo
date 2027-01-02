@@ -16,12 +16,12 @@ func TestRotation_PanicPutsOffTheScheduledRotation(t *testing.T) {
 	t.Parallel()
 
 	clock := newFakeClock()
-	store := NewMemoryStorage("", WithClock(clock.Now))
+	store := NewMemoryStorage(WithClock(clock.Now))
 	newTestSecret(t, store)
 	configureSchedule(t, store, &RotationRules{AutomaticallyAfterDays: 7})
 	clock.Advance(weekly)
 
-	svc := New(store, "")
+	svc := New(store)
 	svc.SetLambdaInvoker(panickingInvoker{})
 
 	// Without Start, the test drives the scheduler by hand.
@@ -75,8 +75,8 @@ func TestScheduler_GoesOnAfterAPanic(t *testing.T) {
 	t.Parallel()
 
 	synctest.Test(t, func(t *testing.T) {
-		store := &panickingPlanStorage{MemoryStorage: NewMemoryStorage(""), plans: make(chan time.Time, 1)}
-		svc := New(store, "")
+		store := &panickingPlanStorage{MemoryStorage: NewMemoryStorage(), plans: make(chan time.Time, 1)}
+		svc := New(store)
 		svc.Start()
 
 		first := <-store.plans

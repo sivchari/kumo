@@ -49,7 +49,7 @@ func TestDeleteSecret_RecoveryWindow(t *testing.T) {
 	t.Parallel()
 
 	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	store := NewMemoryStorage("", WithClock(func() time.Time { return now }))
+	store := NewMemoryStorage(WithClock(func() time.Time { return now }))
 	newTestSecret(t, store)
 
 	deleted, err := store.DeleteSecret(t.Context(), testName, 7, false)
@@ -138,7 +138,7 @@ func TestPutSecretValue_PrunesDeprecatedVersions(t *testing.T) {
 	t.Parallel()
 
 	now := time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)
-	store := NewMemoryStorage("", WithClock(func() time.Time { return now }))
+	store := NewMemoryStorage(WithClock(func() time.Time { return now }))
 	newTestSecret(t, store)
 
 	// The oldest version keeps a label, the second oldest is the first to go.

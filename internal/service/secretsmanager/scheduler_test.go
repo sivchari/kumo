@@ -121,7 +121,7 @@ func configureSchedule(t *testing.T, store *MemoryStorage, rules *RotationRules)
 // newScheduledService returns a started service whose scheduler runs on clock.
 func newScheduledService(store *MemoryStorage, clock *fakeClock) (*Service, channelInvoker) {
 	events := make(channelInvoker, 16)
-	svc := New(store, "")
+	svc := New(store)
 	svc.waitUntil = clock.Until
 	svc.SetLambdaInvoker(events)
 	svc.Start()
@@ -134,7 +134,7 @@ func TestScheduler_RotatesWhenDue(t *testing.T) {
 
 	synctest.Test(t, func(t *testing.T) {
 		clock := newFakeClock()
-		store := NewMemoryStorage("", WithClock(clock.Now))
+		store := NewMemoryStorage(WithClock(clock.Now))
 		newTestSecret(t, store)
 
 		// Another secret, due much later, must not put this one off.
@@ -186,7 +186,7 @@ func TestScheduler_RunsOverdueRotationOnceAfterRestart(t *testing.T) {
 	clock := newFakeClock()
 	dir := t.TempDir()
 
-	before := NewMemoryStorage("", WithDataDir(dir), WithClock(clock.Now))
+	before := NewMemoryStorage(WithDataDir(dir), WithClock(clock.Now))
 	newTestSecret(t, before)
 	configureSchedule(t, before, &RotationRules{ScheduleExpression: rateDaily})
 
@@ -197,7 +197,7 @@ func TestScheduler_RunsOverdueRotationOnceAfterRestart(t *testing.T) {
 	// Ten windows pass while kumo is down.
 	clock.Advance(10 * 24 * time.Hour)
 
-	after := NewMemoryStorage("", WithDataDir(dir), WithClock(clock.Now))
+	after := NewMemoryStorage(WithDataDir(dir), WithClock(clock.Now))
 	svc, events := newScheduledService(after, clock)
 
 	awaitRotation(t, events)
@@ -243,7 +243,7 @@ func TestScheduler_RunsDueRotationAfterRunningOneFails(t *testing.T) {
 	t.Parallel()
 
 	clock := newFakeClock()
-	store := NewMemoryStorage("", WithClock(clock.Now))
+	store := NewMemoryStorage(WithClock(clock.Now))
 	newTestSecret(t, store)
 
 	invoker := &failOnceInvoker{
@@ -252,7 +252,7 @@ func TestScheduler_RunsDueRotationAfterRunningOneFails(t *testing.T) {
 		release:        make(chan struct{}),
 	}
 
-	svc := New(store, "")
+	svc := New(store)
 	svc.waitUntil = clock.Until
 	svc.SetLambdaInvoker(invoker)
 	svc.Start()
@@ -274,13 +274,13 @@ func TestScheduler_RunsInterruptedRotationAgain(t *testing.T) {
 	t.Parallel()
 
 	clock := newFakeClock()
-	store := NewMemoryStorage("", WithClock(clock.Now))
+	store := NewMemoryStorage(WithClock(clock.Now))
 	newTestSecret(t, store)
 	configureSchedule(t, store, &RotationRules{AutomaticallyAfterDays: 7})
 	clock.Advance(weekly)
 
 	reached := make(chan struct{})
-	first := New(store, "")
+	first := New(store)
 	first.waitUntil = clock.Until
 	first.SetLambdaInvoker(&blockingInvoker{reached: reached, release: make(chan struct{})})
 	first.Start()
@@ -313,13 +313,13 @@ func TestScheduler_PutsOffFailedRotation(t *testing.T) {
 	t.Parallel()
 
 	clock := newFakeClock()
-	store := NewMemoryStorage("", WithClock(clock.Now))
+	store := NewMemoryStorage(WithClock(clock.Now))
 	newTestSecret(t, store)
 	configureSchedule(t, store, &RotationRules{AutomaticallyAfterDays: 7})
 	clock.Advance(weekly)
 
 	invoker := &recordingInvoker{failSteps: []string{stepCreateSecret}}
-	svc := New(store, "")
+	svc := New(store)
 	svc.SetLambdaInvoker(invoker)
 
 	// Without Start, the test drives the scheduler by hand.
@@ -345,10 +345,10 @@ func TestScheduler_SkipsSecretWithRunningRotation(t *testing.T) {
 	t.Parallel()
 
 	clock := newFakeClock()
-	store := NewMemoryStorage("", WithClock(clock.Now))
+	store := NewMemoryStorage(WithClock(clock.Now))
 	newTestSecret(t, store)
 
-	svc := New(store, "")
+	svc := New(store)
 	reached := make(chan struct{})
 	svc.SetLambdaInvoker(&blockingInvoker{reached: reached, release: make(chan struct{})})
 
@@ -429,7 +429,7 @@ func TestBeginDueRotations(t *testing.T) {
 			t.Parallel()
 
 			clock := newFakeClock()
-			store := NewMemoryStorage("", WithClock(clock.Now))
+			store := NewMemoryStorage(WithClock(clock.Now))
 			newTestSecret(t, store)
 			configureSchedule(t, store, &RotationRules{AutomaticallyAfterDays: 7})
 			tt.arrange(t, store, clock)
@@ -457,7 +457,7 @@ func TestBeginDueRotations_FailedRotationIsRetriedNextWindow(t *testing.T) {
 	t.Parallel()
 
 	clock := newFakeClock()
-	store := NewMemoryStorage("", WithClock(clock.Now))
+	store := NewMemoryStorage(WithClock(clock.Now))
 	newTestSecret(t, store)
 	configureSchedule(t, store, &RotationRules{AutomaticallyAfterDays: 7})
 

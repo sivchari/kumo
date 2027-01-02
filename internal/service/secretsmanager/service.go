@@ -24,13 +24,12 @@ func init() {
 		opts = append(opts, WithDataDir(dir))
 	}
 
-	service.Register(New(NewMemoryStorage("", opts...), ""))
+	service.Register(New(NewMemoryStorage(opts...)))
 }
 
 // Service implements the Secrets Manager service.
 type Service struct {
 	storage Storage
-	baseURL string
 
 	// ctx is cancelled by Stop and parents every background rotation.
 	ctx    context.Context
@@ -51,12 +50,11 @@ type Service struct {
 }
 
 // New creates a new Secrets Manager service.
-func New(storage Storage, baseURL string) *Service {
+func New(storage Storage) *Service {
 	ctx, cancel := context.WithCancel(context.Background())
 
 	return &Service{
 		storage:   storage,
-		baseURL:   baseURL,
 		ctx:       ctx,
 		cancel:    cancel,
 		waitUntil: timerUntil,

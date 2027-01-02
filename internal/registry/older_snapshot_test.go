@@ -273,7 +273,7 @@ func changeS3(t *testing.T) {
 func changeSecretsManager(t *testing.T) {
 	t.Helper()
 
-	s := restore(t, secretsmanager.NewMemoryStorage(""), `{"secrets":{"s":{"Name":"s"}}}`)
+	s := restore(t, secretsmanager.NewMemoryStorage(), `{"secrets":{"s":{"Name":"s"}}}`)
 
 	_, _, err := s.PutSecretValue(t.Context(), "s", "token", "value", nil, nil)
 	must(t, err)
