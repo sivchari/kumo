@@ -1,10 +1,10 @@
 package apigateway
 
 import (
-	"encoding/json"
 	"time"
 
 	"github.com/sivchari/kumo/internal/service"
+	"github.com/sivchari/kumo/internal/service/execapi"
 )
 
 // RestAPI represents an API Gateway REST API.
@@ -280,18 +280,10 @@ type AuthorizerOutput struct {
 }
 
 // PolicyDocument is an IAM policy document.
-type PolicyDocument struct {
-	Version   string            `json:"Version"`
-	Statement []PolicyStatement `json:"Statement"`
-}
+type PolicyDocument = execapi.PolicyDocument
 
-// PolicyStatement is a single IAM policy statement. Resource may be a string or
-// an array of strings, so it is kept raw and normalized during evaluation.
-type PolicyStatement struct {
-	Action   json.RawMessage `json:"Action"`
-	Effect   string          `json:"Effect"`
-	Resource json.RawMessage `json:"Resource"`
-}
+// PolicyStatement is a single IAM policy statement.
+type PolicyStatement = execapi.PolicyStatement
 
 // PutIntegrationRequest represents a PutIntegration request.
 type PutIntegrationRequest struct {
