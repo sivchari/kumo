@@ -163,6 +163,10 @@ type Alarm struct {
 	InsufficientDataActions []string
 
 	EvaluateLowSampleCountPercentile string
+
+	// Metrics replaces MetricName and the fields that describe it in an alarm
+	// on metric math.
+	Metrics []MetricDataQuery
 }
 
 // PutMetricDataRequest is the request for PutMetricData.
@@ -253,6 +257,8 @@ type PutMetricAlarmRequest struct {
 
 	InsufficientDataActions          []string `json:"InsufficientDataActions,omitempty"`
 	EvaluateLowSampleCountPercentile string   `json:"EvaluateLowSampleCountPercentile,omitempty"`
+
+	Metrics []MetricDataQuery `json:"Metrics,omitempty"`
 }
 
 // SetAlarmStateRequest is the request for SetAlarmState.
@@ -338,11 +344,11 @@ type MetricAlarm struct {
 	AlarmName                          string        `json:"AlarmName"`
 	AlarmArn                           string        `json:"AlarmArn"`
 	AlarmDescription                   string        `json:"AlarmDescription,omitempty"`
-	MetricName                         string        `json:"MetricName"`
-	Namespace                          string        `json:"Namespace"`
+	MetricName                         string        `json:"MetricName,omitempty"`
+	Namespace                          string        `json:"Namespace,omitempty"`
 	Statistic                          string        `json:"Statistic,omitempty"`
 	Dimensions                         []Dimension   `json:"Dimensions,omitempty"`
-	Period                             int32         `json:"Period"`
+	Period                             int32         `json:"Period,omitempty"`
 	EvaluationPeriods                  int32         `json:"EvaluationPeriods"`
 	Threshold                          float64       `json:"Threshold"`
 	ComparisonOperator                 string        `json:"ComparisonOperator"`
@@ -359,6 +365,8 @@ type MetricAlarm struct {
 	TreatMissingData                   string        `json:"TreatMissingData,omitempty"`
 	InsufficientDataActions            []string      `json:"InsufficientDataActions,omitempty"`
 	EvaluateLowSampleCountPercentile   string        `json:"EvaluateLowSampleCountPercentile,omitempty"`
+
+	Metrics []MetricDataQuery `json:"Metrics,omitempty"`
 }
 
 // ListTagsForResourceResponse is the response for ListTagsForResource.
@@ -447,11 +455,11 @@ type MetricAlarmCBOR struct {
 	AlarmName                          string      `cbor:"AlarmName"`
 	AlarmArn                           string      `cbor:"AlarmArn"`
 	AlarmDescription                   string      `cbor:"AlarmDescription,omitempty"`
-	MetricName                         string      `cbor:"MetricName"`
-	Namespace                          string      `cbor:"Namespace"`
+	MetricName                         string      `cbor:"MetricName,omitempty"`
+	Namespace                          string      `cbor:"Namespace,omitempty"`
 	Statistic                          string      `cbor:"Statistic,omitempty"`
 	Dimensions                         []Dimension `cbor:"Dimensions,omitempty"`
-	Period                             int32       `cbor:"Period"`
+	Period                             int32       `cbor:"Period,omitempty"`
 	EvaluationPeriods                  int32       `cbor:"EvaluationPeriods"`
 	Threshold                          float64     `cbor:"Threshold"`
 	ComparisonOperator                 string      `cbor:"ComparisonOperator"`
@@ -468,6 +476,8 @@ type MetricAlarmCBOR struct {
 	TreatMissingData                   string      `cbor:"TreatMissingData,omitempty"`
 	InsufficientDataActions            []string    `cbor:"InsufficientDataActions,omitempty"`
 	EvaluateLowSampleCountPercentile   string      `cbor:"EvaluateLowSampleCountPercentile,omitempty"`
+
+	Metrics []MetricDataQuery `cbor:"Metrics,omitempty"`
 }
 
 // ListTagsForResourceCBORResponse is the CBOR response for ListTagsForResource.
@@ -635,11 +645,12 @@ type alarmHistoryConfig struct {
 	AlarmArn                           string                  `json:"alarmArn"`
 	AlarmDescription                   string                  `json:"alarmDescription,omitempty"`
 	AlarmConfigurationUpdatedTimestamp string                  `json:"alarmConfigurationUpdatedTimestamp"`
-	Namespace                          string                  `json:"namespace"`
-	MetricName                         string                  `json:"metricName"`
+	Namespace                          string                  `json:"namespace,omitempty"`
+	MetricName                         string                  `json:"metricName,omitempty"`
 	Dimensions                         []alarmHistoryDimension `json:"dimensions"`
 	Statistic                          string                  `json:"statistic,omitempty"`
-	Period                             int32                   `json:"period"`
+	Period                             int32                   `json:"period,omitempty"`
+	Metrics                            []MetricDataQuery       `json:"metrics,omitempty"`
 	EvaluationPeriods                  int32                   `json:"evaluationPeriods"`
 	Threshold                          float64                 `json:"threshold"`
 	ComparisonOperator                 string                  `json:"comparisonOperator"`
@@ -687,6 +698,7 @@ func newAlarmHistoryConfig(alarm *Alarm) alarmHistoryConfig {
 		TreatMissingData:                   alarm.TreatMissingData,
 		InsufficientDataActions:            alarm.InsufficientDataActions,
 		EvaluateLowSampleCountPercentile:   alarm.EvaluateLowSampleCountPercentile,
+		Metrics:                            alarm.Metrics,
 	}
 }
 

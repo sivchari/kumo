@@ -3,6 +3,7 @@
 package integration
 
 import (
+	"context"
 	"net/url"
 	"testing"
 
@@ -55,6 +56,134 @@ func TestCloudWatch_AlarmSettings(t *testing.T) {
 	golden.New(t, golden.WithIgnoreFields(alarmTimes...)).Assert(t.Name(), map[string]any{
 		"alarm": alarms[0],
 		"tags":  tags.Tags,
+	})
+}
+
+// mathAlarm returns an alarm on the share of requests that failed.
+func mathAlarm(name string) *cloudwatch.PutMetricAlarmInput {
+	metric := func(id, metricName string) types.MetricDataQuery {
+		return types.MetricDataQuery{
+			Id:         aws.String(id),
+			ReturnData: aws.Bool(false),
+			MetricStat: &types.MetricStat{
+				Metric: &types.Metric{
+					Namespace: aws.String("Kumo/MathAlarm"), MetricName: aws.String(metricName),
+					Dimensions: dimensions("Host", "a"),
+				},
+				Period: aws.Int32(60),
+				Stat:   aws.String("Sum"),
+			},
+		}
+	}
+
+	return &cloudwatch.PutMetricAlarmInput{
+		AlarmName:          aws.String(name),
+		EvaluationPeriods:  aws.Int32(1),
+		Threshold:          aws.Float64(5),
+		ComparisonOperator: types.ComparisonOperatorGreaterThanThreshold,
+		Metrics: []types.MetricDataQuery{
+			metric("errors", "Errors"),
+			metric("requests", "Requests"),
+			{Id: aws.String("rate"), Expression: aws.String("100 * errors / requests"), Label: aws.String("error rate")},
+		},
+	}
+}
+
+func TestCloudWatch_MetricMathAlarm(t *testing.T) {
+	client := newCloudWatchClient(t)
+	name := "test-math-alarm"
+	putAlarm(t, client, mathAlarm(name))
+
+	alarms := describeAlarms(t, client, &cloudwatch.DescribeAlarmsInput{AlarmNames: []string{name}})
+
+	var query struct {
+		Metrics []struct {
+			ID         string `xml:"Id"`
+			Expression string `xml:"Expression"`
+			Label      string `xml:"Label"`
+			ReturnData string `xml:"ReturnData"`
+			MetricName string `xml:"MetricStat>Metric>MetricName"`
+			Dimension  string `xml:"MetricStat>Metric>Dimensions>member>Value"`
+			Period     int    `xml:"MetricStat>Period"`
+			Stat       string `xml:"MetricStat>Stat"`
+		} `xml:"DescribeAlarmsResult>MetricAlarms>member>Metrics>member"`
+	}
+
+	postCloudWatchQuery(t.Context(), t, "DescribeAlarms", url.Values{"AlarmNames.member.1": {name}}, &query)
+
+	golden.New(t, golden.WithIgnoreFields(alarmTimes...)).Assert(t.Name(), map[string]any{
+		"alarms":       alarms,
+		"queryMetrics": query.Metrics,
+	})
+}
+
+// refusedRequest is a request that kumo must refuse.
+type refusedRequest struct {
+	name string
+	send func(t *testing.T) error
+}
+
+// assertRefusals sends each request in a subtest of its own, so that one kumo
+// accepts does not hide the others, and compares the answers with golden.
+func assertRefusals(t *testing.T, requests []refusedRequest) {
+	t.Helper()
+
+	refusals := map[string]refusal{}
+
+	for _, request := range requests {
+		t.Run(request.name, func(t *testing.T) {
+			refusals[request.name] = refusalFrom(t, request.send(t))
+		})
+	}
+
+	golden.New(t).Assert(t.Name(), refusals)
+}
+
+// refusedAlarm is a PutMetricAlarm of base after change, on an alarm of its
+// own name.
+func refusedAlarm(
+	client *cloudwatch.Client,
+	name string,
+	base func(string) *cloudwatch.PutMetricAlarmInput,
+	change func(*cloudwatch.PutMetricAlarmInput),
+) refusedRequest {
+	return refusedRequest{name: name, send: func(t *testing.T) error {
+		input := base("test-refused-" + name)
+		change(input)
+
+		_, err := client.PutMetricAlarm(t.Context(), input)
+
+		// For a request that is accepted after all.
+		t.Cleanup(func() {
+			_, _ = client.DeleteAlarms(context.Background(), &cloudwatch.DeleteAlarmsInput{AlarmNames: []string{aws.ToString(input.AlarmName)}})
+		})
+
+		return err
+	}}
+}
+
+func TestCloudWatch_RefusedMetricMathAlarms(t *testing.T) {
+	client := newCloudWatchClient(t)
+	expression := func(text string) func(*cloudwatch.PutMetricAlarmInput) {
+		return func(input *cloudwatch.PutMetricAlarmInput) {
+			input.Metrics[2].Expression = aws.String(text)
+		}
+	}
+	math := func(name string, change func(*cloudwatch.PutMetricAlarmInput)) refusedRequest {
+		return refusedAlarm(client, name, mathAlarm, change)
+	}
+
+	assertRefusals(t, []refusedRequest{
+		math("metricNameAndMetrics", func(input *cloudwatch.PutMetricAlarmInput) {
+			input.MetricName = aws.String("Errors")
+		}),
+		math("periodAndMetrics", func(input *cloudwatch.PutMetricAlarmInput) { input.Period = aws.Int32(60) }),
+		math("twoReturned", func(input *cloudwatch.PutMetricAlarmInput) { input.Metrics[0].ReturnData = aws.Bool(true) }),
+		math("noneReturned", func(input *cloudwatch.PutMetricAlarmInput) { input.Metrics[2].ReturnData = aws.Bool(false) }),
+		math("search", expression(`SEARCH('{Kumo} x', 'Sum', 60)`)),
+		math("unknownId", expression("errors / missing")),
+		math("scalar", expression("SUM(errors)")),
+		math("severalSeries", expression("METRICS()")),
 	})
 }
 

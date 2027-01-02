@@ -255,6 +255,57 @@ type xmlMetricAlarm struct {
 	DatapointsToAlarm                  int32            `xml:"DatapointsToAlarm,omitempty"`
 	TreatMissingData                   string           `xml:"TreatMissingData,omitempty"`
 	EvaluateLowSampleCountPercentile   string           `xml:"EvaluateLowSampleCountPercentile,omitempty"`
+	Metrics                            *xmlQueryList    `xml:"Metrics,omitempty"`
+}
+
+type xmlQueryList struct {
+	Members []xmlQuery `xml:"member"`
+}
+
+// xmlQuery is one query of an alarm on metric math.
+type xmlQuery struct {
+	ID         string         `xml:"Id"`
+	MetricStat *xmlMetricStat `xml:"MetricStat,omitempty"`
+	Expression string         `xml:"Expression,omitempty"`
+	Label      string         `xml:"Label,omitempty"`
+	ReturnData *bool          `xml:"ReturnData,omitempty"`
+	Period     *int32         `xml:"Period,omitempty"`
+}
+
+type xmlMetricStat struct {
+	Metric xmlMetric `xml:"Metric"`
+	Period int32     `xml:"Period"`
+	Stat   string    `xml:"Stat"`
+	Unit   string    `xml:"Unit,omitempty"`
+}
+
+// queriesToXML returns the members of an alarm's queries, or nil without any.
+func queriesToXML(queries []MetricDataQuery) *xmlQueryList {
+	if len(queries) == 0 {
+		return nil
+	}
+
+	list := &xmlQueryList{Members: make([]xmlQuery, 0, len(queries))}
+
+	for _, query := range queries {
+		member := xmlQuery{
+			ID: query.ID, Expression: query.Expression, Label: query.Label,
+			ReturnData: query.ReturnData, Period: query.Period,
+		}
+
+		if stat := query.MetricStat; stat != nil {
+			member.MetricStat = &xmlMetricStat{
+				Metric: metricsToXML([]Metric{stat.Metric})[0],
+				Period: stat.Period,
+				Stat:   stat.Stat,
+				Unit:   stat.Unit,
+			}
+		}
+
+		list.Members = append(list.Members, member)
+	}
+
+	return list
 }
 
 // xmlListTagsForResourceResponse echoes the AWS Query shape
@@ -329,6 +380,7 @@ func metricAlarmsToXML(alarms []MetricAlarm) []xmlMetricAlarm {
 			DatapointsToAlarm:                  a.DatapointsToAlarm,
 			TreatMissingData:                   a.TreatMissingData,
 			EvaluateLowSampleCountPercentile:   a.EvaluateLowSampleCountPercentile,
+			Metrics:                            queriesToXML(a.Metrics),
 		})
 	}
 

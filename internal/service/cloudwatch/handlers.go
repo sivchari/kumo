@@ -207,18 +207,6 @@ func (s *Service) PutMetricAlarm(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !requireCloudWatchParameter(w, r, req.MetricName != "", "MetricName") {
-		return
-	}
-
-	if !requireCloudWatchParameter(w, r, req.Namespace != "", "Namespace") {
-		return
-	}
-
-	if !requireCloudWatchParameter(w, r, req.ComparisonOperator != "", "ComparisonOperator") {
-		return
-	}
-
 	if err := s.storage.PutMetricAlarm(r.Context(), &req); err != nil {
 		handleCloudWatchError(w, r, err)
 
@@ -800,18 +788,6 @@ func (s *Service) PutMetricAlarmCBOR(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !requireCloudWatchCBORParameter(w, req.MetricName != "", "MetricName") {
-		return
-	}
-
-	if !requireCloudWatchCBORParameter(w, req.Namespace != "", "Namespace") {
-		return
-	}
-
-	if !requireCloudWatchCBORParameter(w, req.ComparisonOperator != "", "ComparisonOperator") {
-		return
-	}
-
 	if err := s.storage.PutMetricAlarm(r.Context(), &req); err != nil {
 		handleCloudWatchCBORError(w, err)
 
@@ -885,6 +861,7 @@ func (s *Service) DescribeAlarmsCBOR(w http.ResponseWriter, r *http.Request) {
 			TreatMissingData:                 alarm.TreatMissingData,
 			InsufficientDataActions:          alarm.InsufficientDataActions,
 			EvaluateLowSampleCountPercentile: alarm.EvaluateLowSampleCountPercentile,
+			Metrics:                          alarm.Metrics,
 		}
 	}
 
