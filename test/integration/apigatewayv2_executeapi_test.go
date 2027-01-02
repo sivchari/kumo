@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -201,12 +202,24 @@ func TestExecuteAPIV2_JWTAuthorizer(t *testing.T) {
 	// exp is in the year 2100: every claim reaches the function as a string.
 	token := unsignedJWT(t, map[string]any{
 		"iss": issuer, "aud": "web", "sub": "user-1", "scope": "read write",
-		"exp": int64(4102444800), "admin": true,
+		"exp": int64(4102444800), "admin": true, "groups": []string{"ops", "dev"},
 	})
 
 	resp, body = invokeAPI(t, http.MethodGet, *apiID, "/me", "", http.Header{"Authorization": {"Bearer " + token}})
 	event := decodeProxyEvent(t, resp, body)
 	requestContext, _ := event["requestContext"].(map[string]any)
+	authorized, _ := requestContext["authorizer"].(map[string]any)
+	jwt, _ := authorized["jwt"].(map[string]any)
+	claims, _ := jwt["claims"].(map[string]any)
 
-	golden.New(t).Assert(t.Name()+"_authorizer", requestContext["authorizer"])
+	// How API Gateway writes a list is not documented, so only its members are
+	// checked.
+	groups, _ := claims["groups"].(string)
+	if !strings.Contains(groups, "ops") || !strings.Contains(groups, "dev") {
+		t.Errorf("groups claim = %q, want a string naming ops and dev", groups)
+	}
+
+	delete(claims, "groups")
+
+	golden.New(t).Assert(t.Name()+"_authorizer", authorized)
 }

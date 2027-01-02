@@ -371,12 +371,20 @@ func TestAPIGateway_Authorizers(t *testing.T) {
 	client := executeAPIClient(t)
 	api := createRestAPI(t, client, "apigw-authorizers")
 
-	create := func(name string, source *string, ttl *int32) (*apigateway.CreateAuthorizerOutput, error) {
-		return client.CreateAuthorizer(t.Context(), &apigateway.CreateAuthorizerInput{
-			RestApiId: api.Id, Name: aws.String(name), Type: types.AuthorizerTypeRequest,
-			AuthorizerUri:  aws.String(lambdaAuthorizerURI("authorizer-crud-fn")),
+	create := func(
+		name string, kind types.AuthorizerType, source *string, ttl *int32,
+	) (*apigateway.CreateAuthorizerOutput, error) {
+		input := &apigateway.CreateAuthorizerInput{
+			RestApiId: api.Id, Name: aws.String(name), Type: kind,
 			IdentitySource: source, AuthorizerResultTtlInSeconds: ttl,
-		})
+		}
+		if kind == types.AuthorizerTypeCognitoUserPools {
+			input.ProviderARNs = []string{"arn:aws:cognito-idp:us-east-1:000000000000:userpool/us-east-1_pool"}
+		} else {
+			input.AuthorizerUri = aws.String(lambdaAuthorizerURI("authorizer-crud-fn"))
+		}
+
+		return client.CreateAuthorizer(t.Context(), input)
 	}
 
 	source := aws.String("method.request.header.Authorization")
@@ -384,27 +392,39 @@ func TestAPIGateway_Authorizers(t *testing.T) {
 	// The cache key of a caching authorizer comes from its identity sources,
 	// and its results live an hour at most.
 	for name, refused := range map[string]struct {
+		kind   types.AuthorizerType
 		source *string
 		ttl    *int32
 	}{
-		"caching without an identity source": {},
-		"a TTL of more than an hour":         {source: source, ttl: aws.Int32(3601)},
+		"caching without an identity source": {kind: types.AuthorizerTypeRequest},
+		"a TTL of more than an hour":         {kind: types.AuthorizerTypeRequest, source: source, ttl: aws.Int32(3601)},
+		"a negative TTL":                     {kind: types.AuthorizerTypeRequest, source: source, ttl: aws.Int32(-1)},
+		"an unknown type":                    {kind: "LAMBDA", source: source},
 	} {
 		var badRequest *types.BadRequestException
 
-		if _, err := create("refused", refused.source, refused.ttl); !errors.As(err, &badRequest) {
+		if _, err := create("refused", refused.kind, refused.source, refused.ttl); !errors.As(err, &badRequest) {
 			t.Errorf("%s: %v, want a BadRequestException", name, err)
 		}
 	}
 
-	cached, err := create("cached", source, nil)
+	cached, err := create("cached", types.AuthorizerTypeRequest, source, nil)
 	if err != nil {
 		t.Fatalf("CreateAuthorizer: %v", err)
 	}
 
-	uncached, err := create("uncached", nil, aws.Int32(0))
+	uncached, err := create("uncached", types.AuthorizerTypeRequest, nil, aws.Int32(0))
 	if err != nil {
 		t.Fatalf("CreateAuthorizer: %v", err)
+	}
+
+	for name, kind := range map[string]types.AuthorizerType{
+		"token":   types.AuthorizerTypeToken,
+		"cognito": types.AuthorizerTypeCognitoUserPools,
+	} {
+		if _, err := create(name, kind, source, nil); err != nil {
+			t.Fatalf("CreateAuthorizer of type %s: %v", kind, err)
+		}
 	}
 
 	input := &apigateway.GetAuthorizerInput{RestApiId: api.Id, AuthorizerId: cached.Id}
@@ -433,8 +453,8 @@ func TestAPIGateway_Authorizers(t *testing.T) {
 		return names
 	}
 
-	if names := list(); !slices.Equal(names, []string{"cached", "uncached"}) {
-		t.Errorf("authorizers = %q, want cached and uncached", names)
+	if names := list(); !slices.Equal(names, []string{"cached", "cognito", "token", "uncached"}) {
+		t.Errorf("authorizers = %q, want all four", names)
 	}
 
 	if aws.ToInt32(uncached.AuthorizerResultTtlInSeconds) != 0 {
