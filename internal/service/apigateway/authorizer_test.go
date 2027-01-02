@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -305,6 +306,7 @@ func TestEvaluateAuthorizerResponse(t *testing.T) {
 		"question mark":           {payload: allowOf("arn:aws:execute-api:us-east-1:000000000000:abc12?/dev/GET/items")},
 		"one of several":          {payload: policy(`{"Effect":"Allow","Resource":["` + other + `","` + testMethodArn + `"]}`)},
 		"another method":          {payload: allowOf(other), want: http.StatusForbidden},
+		"only a prefix of it":     {payload: allowOf(strings.TrimSuffix(testMethodArn, "s")), want: http.StatusForbidden},
 		"deny wins over allow":    {payload: policy(allow + `,{"Effect":"Deny","Resource":"` + testMethodArn + `"}`), want: http.StatusForbidden},
 		"policy of HTTP APIs":     {payload: `{"isAuthorized":true}`, want: http.StatusInternalServerError},
 		"policy without a caller": {payload: `{"policyDocument":{"Statement":[` + allow + `]}}`, want: http.StatusInternalServerError},
