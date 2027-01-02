@@ -384,6 +384,13 @@ func TestEC2_RunInstances_ImageAlias(t *testing.T) {
 	putTestImageParameter(t, "/it-lt/alias/ami", "ami-from-parameter")
 	putTestImageParameter(t, "/it-lt/alias/text", "not-an-ami")
 
+	// A second version, so that the first one is only read by its number.
+	if _, err := newSSMClient(t).PutParameter(t.Context(), &ssm.PutParameterInput{
+		Name: aws.String("/it-lt/alias/ami"), Value: aws.String("ami-newer"), Overwrite: aws.Bool(true),
+	}); err != nil {
+		t.Fatalf("failed to overwrite parameter: %v", err)
+	}
+
 	createTestLaunchTemplate(t, client, &ec2.CreateLaunchTemplateInput{
 		LaunchTemplateName: aws.String("it-lt-alias"),
 		LaunchTemplateData: &types.RequestLaunchTemplateData{ImageId: aws.String("resolve:ssm:/it-lt/alias/ami")},
@@ -400,7 +407,7 @@ func TestEC2_RunInstances_ImageAlias(t *testing.T) {
 
 	for _, image := range []string{
 		"resolve:ssm:/it-lt/alias/missing",
-		"resolve:ssm:/it-lt/alias/ami:2",
+		"resolve:ssm:/it-lt/alias/ami:3",
 		"resolve:ssm:/it-lt/alias/text",
 		"resolve:ssm:arn:aws:ssm:us-east-1:000000000000:parameter/it-lt/alias/ami",
 	} {

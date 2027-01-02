@@ -288,6 +288,7 @@ func parameterToValue(p *Parameter, withDecryption bool) *ParameterValue {
 		LastModifiedDate: toUnixTimestamp(p.LastModifiedDate),
 		ARN:              p.ARN,
 		DataType:         p.DataType,
+		Selector:         p.Selector,
 	}
 }
 

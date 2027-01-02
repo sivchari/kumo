@@ -65,8 +65,7 @@ func (r *ssmParameterResolver) ResolveParameter(ctx context.Context, name string
 	}
 
 	return ec2.ImageParameter{
-		Value:   p.Value,
-		Version: p.Version,
-		Secure:  p.Type == ssm.ParameterTypeSecureString,
+		Value:  p.Value,
+		Secure: p.Type == ssm.ParameterTypeSecureString,
 	}, nil
 }

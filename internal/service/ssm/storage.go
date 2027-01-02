@@ -54,10 +54,13 @@ var (
 type MemoryStorage struct {
 	mu         sync.RWMutex          `json:"-"`
 	Parameters map[string]*Parameter `json:"parameters"`
-	Tags       map[string][]Tag      `json:"tags"`
-	region     string
-	accountID  string
-	dataDir    string
+	// History holds the versions of a parameter before the latest, oldest
+	// first.
+	History   map[string][]*Parameter `json:"history,omitempty"`
+	Tags      map[string][]Tag        `json:"tags"`
+	region    string
+	accountID string
+	dataDir   string
 	// public is set by SetPublicParameters.
 	public PublicParameterSource
 }
@@ -71,6 +74,7 @@ func NewMemoryStorage(opts ...Option) *MemoryStorage {
 
 	s := &MemoryStorage{
 		Parameters: make(map[string]*Parameter),
+		History:    make(map[string][]*Parameter),
 		Tags:       make(map[string][]Tag),
 		region:     region,
 		accountID:  service.AccountID(),
@@ -116,6 +120,10 @@ func (s *MemoryStorage) UnmarshalJSON(data []byte) error {
 
 	if s.Parameters == nil {
 		s.Parameters = make(map[string]*Parameter)
+	}
+
+	if s.History == nil {
+		s.History = make(map[string][]*Parameter)
 	}
 
 	if s.Tags == nil {
@@ -192,7 +200,10 @@ func (s *MemoryStorage) PutParameter(_ context.Context, req *PutParameterRequest
 
 	s.Parameters[req.Name] = param
 
-	if !exists {
+	if exists {
+		s.keepVersionLocked(existing)
+	} else {
+		delete(s.History, req.Name)
 		s.setNewTagsLocked(req.Name, req.Tags)
 	}
 
@@ -201,23 +212,17 @@ func (s *MemoryStorage) PutParameter(_ context.Context, req *PutParameterRequest
 	return param, nil
 }
 
-// GetParameter retrieves a parameter by name.
+// GetParameter retrieves a parameter by name or ARN, optionally followed by a
+// version.
 func (s *MemoryStorage) GetParameter(_ context.Context, name string) (*Parameter, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	param, exists := s.parameterLocked(name)
-	if !exists {
-		return nil, &ParameterError{
-			Type:    ErrParameterNotFound,
-			Message: fmt.Sprintf("Parameter %s not found.", name),
-		}
-	}
-
-	return param, nil
+	return s.resolveLocked(name)
 }
 
-// GetParameters retrieves multiple parameters by name.
+// GetParameters retrieves multiple parameters, each named as GetParameter
+// takes it.
 func (s *MemoryStorage) GetParameters(_ context.Context, names []string) ([]*Parameter, []string, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -227,8 +232,8 @@ func (s *MemoryStorage) GetParameters(_ context.Context, names []string) ([]*Par
 	var invalidParams []string
 
 	for _, name := range names {
-		param, exists := s.parameterLocked(name)
-		if exists {
+		// Resolving fails only for a parameter or a version that is not there.
+		if param, err := s.resolveLocked(name); err == nil {
 			params = append(params, param)
 		} else {
 			invalidParams = append(invalidParams, name)
@@ -309,12 +314,18 @@ func (s *MemoryStorage) DeleteParameter(_ context.Context, name string) error {
 		}
 	}
 
-	delete(s.Parameters, name)
-	delete(s.Tags, tagKey(resourceTypeParameter, name))
-
+	s.removeLocked(name)
 	s.saveLocked()
 
 	return nil
+}
+
+// removeLocked drops a parameter with its versions and tags. The caller must
+// hold the lock.
+func (s *MemoryStorage) removeLocked(name string) {
+	delete(s.Parameters, name)
+	delete(s.History, name)
+	delete(s.Tags, tagKey(resourceTypeParameter, name))
 }
 
 // DeleteParameters deletes multiple parameters.
@@ -328,8 +339,7 @@ func (s *MemoryStorage) DeleteParameters(_ context.Context, names []string) ([]s
 
 	for _, name := range names {
 		if _, exists := s.Parameters[name]; exists {
-			delete(s.Parameters, name)
-			delete(s.Tags, tagKey(resourceTypeParameter, name))
+			s.removeLocked(name)
 
 			deleted = append(deleted, name)
 		} else {

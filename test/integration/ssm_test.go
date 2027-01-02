@@ -593,6 +593,108 @@ func TestSSM_BatchNames(t *testing.T) {
 	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_delete_twice", deleted)
 }
 
+// A parameter is read by its name or ARN, either one alone or followed by a
+// version.
+func TestSSM_Selectors(t *testing.T) {
+	client := newSSMClient(t)
+	ctx := t.Context()
+	name, flat := "/zz-select/param", "zz-select-flat"
+	arn := "arn:aws:ssm:us-east-1:000000000000:parameter" + name
+
+	ssmDelete(t, client, name, flat)
+
+	put := func(name, value string) {
+		t.Helper()
+
+		if _, err := client.PutParameter(ctx, &ssm.PutParameterInput{
+			Name: aws.String(name), Value: aws.String(value), Type: types.ParameterTypeString, Overwrite: aws.Bool(true),
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := func(references ...string) map[string]any {
+		t.Helper()
+
+		got := map[string]any{}
+
+		for _, reference := range references {
+			out, err := client.GetParameter(ctx, &ssm.GetParameterInput{Name: aws.String(reference)})
+			if err != nil {
+				got[reference] = apiErrorOf(t, err)
+
+				continue
+			}
+
+			p := out.Parameter
+			got[reference] = []any{aws.ToString(p.Name), aws.ToString(p.Value), p.Version, aws.ToString(p.Selector)}
+		}
+
+		return got
+	}
+
+	for _, value := range []string{"one", "two", "three"} {
+		put(name, value)
+	}
+
+	put(flat, "flat")
+
+	golden.New(t).Assert(t.Name()+"_read", read(
+		name, name+":1", name+":2", name+":3", name+":4", name+":unknown", name+":",
+		arn, arn+":2", flat+":1",
+		"arn:aws:ssm:us-east-1:000000000000:parameter/"+flat,
+		"arn:aws:ssm:us-east-1:111111111111:parameter"+name,
+		"arn:aws:ssm:eu-west-1:000000000000:parameter"+name,
+		"arn:aws:s3:us-east-1:000000000000:parameter"+name,
+	))
+
+	many, err := client.GetParameters(ctx, &ssm.GetParametersInput{
+		Names: []string{name + ":1", name + ":9", name, arn + ":2"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	golden.New(t, golden.WithIgnoreFields("LastModifiedDate", "ResultMetadata")).Assert(t.Name()+"_get_many", many)
+
+	// A deleted parameter takes its versions with it.
+	if _, err := client.DeleteParameter(ctx, &ssm.DeleteParameterInput{Name: aws.String(name)}); err != nil {
+		t.Fatal(err)
+	}
+
+	put(name, "again")
+	golden.New(t).Assert(t.Name()+"_recreated", read(name+":1", name+":2"))
+}
+
+// A parameter keeps its last hundred versions.
+func TestSSM_VersionLimit(t *testing.T) {
+	client := newSSMClient(t)
+	ctx := t.Context()
+	name := "/zz-select/many"
+
+	ssmDelete(t, client, name)
+
+	for i := range 101 {
+		if _, err := client.PutParameter(ctx, &ssm.PutParameterInput{
+			Name: aws.String(name), Value: aws.String(fmt.Sprint(i + 1)), Type: types.ParameterTypeString,
+			Overwrite: aws.Bool(true),
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	_, err := client.GetParameter(ctx, &ssm.GetParameterInput{Name: aws.String(name + ":1")})
+	golden.New(t).Assert(t.Name()+"_oldest", apiErrorOf(t, err))
+
+	kept, err := client.GetParameter(ctx, &ssm.GetParameterInput{Name: aws.String(name + ":2")})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := aws.ToString(kept.Parameter.Value); got != "2" {
+		t.Errorf("version 2 = %q, want %q", got, "2")
+	}
+}
+
 func TestSSM_Tags(t *testing.T) {
 	client := newSSMClient(t)
 	ctx := t.Context()
