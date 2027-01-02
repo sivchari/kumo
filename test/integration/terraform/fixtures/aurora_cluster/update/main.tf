@@ -20,7 +20,9 @@ resource "aws_rds_cluster_instance" "writer" {
   apply_immediately  = true
 }
 
-# Created after the writer, so that it is settled which of the two writes.
+# Which of the two writes was settled by the order the initial step created them
+# in. Here they do not depend on each other, so that the two are modified, and
+# at the end deleted, together instead of one waiting for the other.
 resource "aws_rds_cluster_instance" "reader" {
   identifier                 = "tf-aurora-cluster-demo-reader"
   cluster_identifier         = aws_rds_cluster.demo.id
@@ -34,15 +36,13 @@ resource "aws_rds_cluster_instance" "reader" {
   tags = {
     env = "prod"
   }
-
-  depends_on = [aws_rds_cluster_instance.writer]
 }
 
 # The cluster resource was read before it had instances.
 data "aws_rds_cluster" "demo" {
   cluster_identifier = aws_rds_cluster.demo.id
 
-  depends_on = [aws_rds_cluster_instance.reader]
+  depends_on = [aws_rds_cluster_instance.writer, aws_rds_cluster_instance.reader]
 }
 
 output "members" {
