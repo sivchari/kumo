@@ -87,6 +87,7 @@ func (s *Service) Actions() []string {
 		"AddTags",
 		"RemoveTags",
 		"DescribeCapacityReservation",
+		"ModifyCapacityReservation",
 		"DescribeListenerAttributes",
 		"ModifyListenerAttributes",
 	}
