@@ -14,12 +14,17 @@ func TestService_ResponseEnvelope(t *testing.T) {
 	s.accountID = "000000000000"
 	svc := New(s)
 
-	for root, request := range map[string][]string{
-		"CreateRoleResponse":                  {createRole, "RoleName=envelope", testTrust},
-		"ListInstanceProfilesForRoleResponse": {"Action=ListInstanceProfilesForRole", "RoleName=envelope"},
-		"ErrorResponse":                       {"Action=GetRole", "RoleName=missing"},
+	// The requests run in this order: the listing needs the role.
+	for _, tt := range []struct {
+		root    string
+		request []string
+	}{
+		{"CreateRoleResponse", []string{createRole, "RoleName=envelope", testTrust}},
+		{"ListInstanceProfilesForRoleResponse", []string{"Action=ListInstanceProfilesForRole", "RoleName=envelope"}},
+		{"ErrorResponse", []string{"Action=GetRole", "RoleName=missing"}},
 	} {
-		w := callQuery(t, svc, request...)
+		root := tt.root
+		w := callQuery(t, svc, tt.request...)
 
 		var body struct {
 			XMLName   xml.Name
