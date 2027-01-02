@@ -69,8 +69,27 @@ func (d *Deployment) clone() *Deployment {
 	}
 
 	out := *d
+	out.Resources = cloneResources(d.Resources)
 
 	return &out
+}
+
+// cloneResources copies resources by ID, leaving out the null entries a
+// snapshot may hold.
+func cloneResources(resources map[string]*Resource) map[string]*Resource {
+	if resources == nil {
+		return nil
+	}
+
+	out := make(map[string]*Resource, len(resources))
+
+	for id, resource := range resources {
+		if resource != nil {
+			out[id] = resource.clone()
+		}
+	}
+
+	return out
 }
 
 func (s *Stage) clone() *Stage {

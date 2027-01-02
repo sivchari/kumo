@@ -2,8 +2,12 @@ package apigateway
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
+	"fmt"
+	"maps"
 	"net/http"
+	"slices"
 
 	"github.com/google/uuid"
 
@@ -76,6 +80,22 @@ func (s *Service) HandleExecuteAPI(w http.ResponseWriter, r *http.Request, apiID
 	return true
 }
 
+// servedResources returns the resources stage serves: those of its deployment,
+// or the live ones if the deployment was saved without them.
+func (s *Service) servedResources(ctx context.Context, apiID string, stage *Stage) ([]*Resource, error) {
+	deployment, err := s.storage.GetDeployment(ctx, apiID, stage.DeploymentID)
+	if err == nil && len(deployment.Resources) > 0 {
+		return slices.Collect(maps.Values(deployment.Resources)), nil
+	}
+
+	resources, _, err := s.storage.GetResources(ctx, apiID, maxExecuteResources, "")
+	if err != nil {
+		return nil, fmt.Errorf("apigateway: resources of %s: %w", apiID, err)
+	}
+
+	return resources, nil
+}
+
 // resolvedTarget is the resource/method/params resolved for an execute-api
 // request.
 type resolvedTarget struct {
@@ -95,7 +115,7 @@ func (s *Service) resolveExecuteTarget(r *http.Request, apiID, stage, reqPath st
 		return resolvedTarget{}, http.StatusNotFound
 	}
 
-	resources, _, err := s.storage.GetResources(r.Context(), apiID, maxExecuteResources, "")
+	resources, err := s.servedResources(r.Context(), apiID, stageObj)
 	if err != nil {
 		return resolvedTarget{}, http.StatusNotFound
 	}

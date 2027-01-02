@@ -594,6 +594,7 @@ func (s *MemoryStorage) CreateDeployment(_ context.Context, restAPIID string, re
 		ID:          id,
 		Description: req.Description,
 		CreatedDate: now,
+		Resources:   cloneResources(data.Resources),
 	}
 
 	data.Deployments[id] = deployment

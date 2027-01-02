@@ -85,6 +85,10 @@ type Deployment struct {
 	ID          string    `json:"id"`
 	Description string    `json:"description,omitempty"`
 	CreatedDate time.Time `json:"createdDate"`
+	// Resources are the resources and methods, as they were when the
+	// deployment was made, that its stages serve. It is empty for a deployment
+	// saved by an earlier version, whose stages serve the live ones.
+	Resources map[string]*Resource `json:"resources,omitempty"`
 }
 
 // Stage represents an API Gateway stage.

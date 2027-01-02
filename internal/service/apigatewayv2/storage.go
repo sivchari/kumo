@@ -903,8 +903,7 @@ func (s *MemoryStorage) UpdateStage(_ context.Context, apiID, stageName string, 
 
 	merge(req.patched, "description", &stage.Description, req.Description)
 	merge(req.patched, "clientCertificateId", &stage.ClientCertificateID, req.ClientCertificateID)
-	merge(req.patched, "autoDeploy", &stage.AutoDeploy, req.AutoDeploy)
-	mergeStr(&stage.DeploymentID, req.DeploymentID)
+	data.changeDeployment(stage, req)
 
 	if req.DefaultRouteSettings != nil {
 		stage.DefaultRouteSettings = req.DefaultRouteSettings
@@ -927,6 +926,22 @@ func (s *MemoryStorage) UpdateStage(_ context.Context, apiID, stageName string, 
 	s.saveLocked()
 
 	return stage.clone(), nil
+}
+
+// changeDeployment applies what req says about what stage serves. A stage that
+// stops deploying by itself keeps serving the API as it is now, unless req names
+// a deployment.
+func (d *APIData) changeDeployment(stage *Stage, req *CreateStageRequest) {
+	wasAuto := stage.AutoDeploy
+	merge(req.patched, "autoDeploy", &stage.AutoDeploy, req.AutoDeploy)
+
+	if wasAuto && !stage.AutoDeploy && req.DeploymentID == "" {
+		deployment := d.deploy("")
+		deployment.AutoDeployed = true
+		stage.DeploymentID = deployment.DeploymentID
+	}
+
+	mergeStr(&stage.DeploymentID, req.DeploymentID)
 }
 
 // DeleteStage deletes a stage.
@@ -989,6 +1004,8 @@ func (d *APIData) deploy(description string) *Deployment {
 		Description:      description,
 		DeploymentStatus: deploymentStatusDeployed,
 		CreatedDate:      time.Now().UTC(),
+		Routes:           cloneEntries(d.Routes, (*Route).clone),
+		Integrations:     cloneEntries(d.Integrations, (*Integration).clone),
 	}
 	d.Deployments[deployment.DeploymentID] = deployment
 

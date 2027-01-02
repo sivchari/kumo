@@ -117,6 +117,26 @@ func (d *Deployment) clone() *Deployment {
 	}
 
 	out := *d
+	out.Routes = cloneEntries(d.Routes, (*Route).clone)
+	out.Integrations = cloneEntries(d.Integrations, (*Integration).clone)
 
 	return &out
+}
+
+// cloneEntries copies entries by ID, leaving out the null ones a snapshot may
+// hold.
+func cloneEntries[T any](entries map[string]*T, clone func(*T) *T) map[string]*T {
+	if entries == nil {
+		return nil
+	}
+
+	out := make(map[string]*T, len(entries))
+
+	for id, entry := range entries {
+		if entry != nil {
+			out[id] = clone(entry)
+		}
+	}
+
+	return out
 }
