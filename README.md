@@ -498,6 +498,8 @@ SES v1 and v2 share identities and sent emails, as both APIs act on one account.
 Raw messages are read back decoded: transfer encodings, character sets, encoded
 words and nested multiparts. Data that earlier versions saved for SES v1
 (`ses.json` in `KUMO_DATA_DIR`) is imported into `sesv2.json` at start-up.
+A message that names a configuration set which does not exist, or has sending
+disabled, is refused. A sender that is not verified is accepted, unlike AWS.
 
 SES v2 `SendEmail` and `SendBulkEmail` render stored templates selected by
 `TemplateName` in the captured subject, text, and HTML bodies. Rendering supports
