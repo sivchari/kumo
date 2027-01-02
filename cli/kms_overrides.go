@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -12,10 +11,9 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// KMSOverrideCommands returns the KMS commands cli-gen cannot auto-generate:
-// Sign and Verify operate on raw message bytes and need bespoke
-// base64/raw-bytes handling that the generic field-kind rules don't cover
-// (see internal/cligen/overrides.go's skipAutoGeneration).
+// KMSOverrideCommands returns the KMS commands cli-gen does not generate, Sign
+// and Verify (see internal/cligen/overrides.go's skipAutoGeneration). Their
+// binary flags are base64, as in AWS CLI v2.
 func KMSOverrideCommands() []*cobra.Command {
 	return []*cobra.Command{
 		newKMSSignCmd(),
@@ -39,9 +37,14 @@ func newKMSSignCmd() *cobra.Command {
 				o.BaseEndpoint = aws.String(endpointURL)
 			})
 
+			decoded, err := decodeBlobFlag("message", message)
+			if err != nil {
+				return err
+			}
+
 			input := &kms.SignInput{
 				KeyId:            aws.String(keyID),
-				Message:          []byte(message),
+				Message:          decoded,
 				SigningAlgorithm: types.SigningAlgorithmSpec(signingAlgorithm),
 			}
 			if messageType != "" {
@@ -62,7 +65,7 @@ func newKMSSignCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&keyID, "key-id", "", "Key ID, ARN, or alias")
-	cmd.Flags().StringVar(&message, "message", "", "Message to sign")
+	cmd.Flags().StringVar(&message, "message", "", "Base64-encoded message to sign")
 	cmd.Flags().StringVar(&messageType, "message-type", "", "Message type (RAW or DIGEST)")
 	cmd.Flags().StringVar(&signingAlgorithm, "signing-algorithm", "", "Signing algorithm (e.g. RSASSA_PKCS1_V1_5_SHA_256)")
 
@@ -85,14 +88,19 @@ func newKMSVerifyCmd() *cobra.Command {
 				o.BaseEndpoint = aws.String(endpointURL)
 			})
 
-			sig, err := base64.StdEncoding.DecodeString(signature)
+			sig, err := decodeBlobFlag("signature", signature)
 			if err != nil {
-				return fmt.Errorf("decode signature: %w", err)
+				return err
+			}
+
+			decoded, err := decodeBlobFlag("message", message)
+			if err != nil {
+				return err
 			}
 
 			input := &kms.VerifyInput{
 				KeyId:            aws.String(keyID),
-				Message:          []byte(message),
+				Message:          decoded,
 				Signature:        sig,
 				SigningAlgorithm: types.SigningAlgorithmSpec(signingAlgorithm),
 			}
@@ -114,7 +122,7 @@ func newKMSVerifyCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&keyID, "key-id", "", "Key ID, ARN, or alias")
-	cmd.Flags().StringVar(&message, "message", "", "Message that was signed")
+	cmd.Flags().StringVar(&message, "message", "", "Base64-encoded message that was signed")
 	cmd.Flags().StringVar(&signature, "signature", "", "Base64-encoded signature")
 	cmd.Flags().StringVar(&messageType, "message-type", "", "Message type (RAW or DIGEST)")
 	cmd.Flags().StringVar(&signingAlgorithm, "signing-algorithm", "", "Signing algorithm (e.g. RSASSA_PKCS1_V1_5_SHA_256)")

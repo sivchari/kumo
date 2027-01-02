@@ -293,9 +293,14 @@ func newAppSyncStartSchemaCreationCmd() *cobra.Command {
 				o.BaseEndpoint = aws.String(endpointURL)
 			})
 
+			schema, err := decodeBlobFlag("definition", definition)
+			if err != nil {
+				return err
+			}
+
 			out, err := client.StartSchemaCreation(cmd.Context(), &appsync.StartSchemaCreationInput{
 				ApiId:      aws.String(apiID),
-				Definition: []byte(definition),
+				Definition: schema,
 			})
 			if err != nil {
 				return fmt.Errorf("start-schema-creation failed: %w", err)
@@ -310,7 +315,7 @@ func newAppSyncStartSchemaCreationCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&apiID, "api-id", "", "API ID")
-	cmd.Flags().StringVar(&definition, "definition", "", "Schema definition (SDL)")
+	cmd.Flags().StringVar(&definition, "definition", "", "Base64-encoded schema definition (SDL)")
 
 	return cmd
 }

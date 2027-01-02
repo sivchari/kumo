@@ -43,7 +43,7 @@ func TestLambdaUpdateFunctionConfiguration_SentSettings(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			root := NewRootCmd()
 			root.SetArgs(append([]string{
-				"lambda", "update-function-configuration", "--endpoint-url", server.URL, "--function-name", "fn",
+				"lambda", "update-function-configuration", endpointURLArg, server.URL, "--function-name", "fn",
 			}, tt.flags...))
 
 			if err := root.ExecuteContext(t.Context()); err != nil {

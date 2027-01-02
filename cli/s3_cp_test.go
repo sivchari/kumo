@@ -42,7 +42,7 @@ func runS3Cp(t *testing.T, stdin string, args ...string) (*uploadedObject, strin
 	defer srv.Close()
 
 	root := NewRootCmd()
-	root.SetArgs(append([]string{"s3", "cp", "--endpoint-url", srv.URL}, args...))
+	root.SetArgs(append([]string{"s3", "cp", endpointURLArg, srv.URL}, args...))
 	root.SetIn(strings.NewReader(stdin))
 	root.SetOut(&out)
 	root.SetErr(io.Discard)

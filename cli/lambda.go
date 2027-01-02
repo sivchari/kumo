@@ -339,7 +339,6 @@ type lambdaInvokeParams struct {
 func buildLambdaInvokeInput(p *lambdaInvokeParams) *lambda.InvokeInput {
 	input := &lambda.InvokeInput{
 		FunctionName: aws.String(p.functionName),
-		Payload:      []byte(p.payload),
 	}
 
 	if p.invocationType != "" {
@@ -417,7 +416,14 @@ func newLambdaInvokeCmd() *cobra.Command {
 				o.BaseEndpoint = aws.String(endpointURL)
 			})
 
-			out, err := client.Invoke(cmd.Context(), buildLambdaInvokeInput(&p))
+			input := buildLambdaInvokeInput(&p)
+
+			input.Payload, err = decodeBlobFlag("payload", p.payload)
+			if err != nil {
+				return err
+			}
+
+			out, err := client.Invoke(cmd.Context(), input)
 			if err != nil {
 				return fmt.Errorf("invoke failed: %w", err)
 			}
@@ -435,7 +441,7 @@ func newLambdaInvokeCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&p.functionName, "function-name", "", "Function name")
-	cmd.Flags().StringVar(&p.payload, "payload", "", "JSON payload to send to the function")
+	cmd.Flags().StringVar(&p.payload, "payload", "", "Base64-encoded JSON payload to send to the function")
 	cmd.Flags().StringVar(&p.invocationType, "invocation-type", "", "Invocation type (Event, RequestResponse, or DryRun)")
 	cmd.Flags().StringVar(&p.logType, "log-type", "", "Set to Tail to include the execution log in the response")
 	cmd.Flags().StringVar(&p.clientContext, "client-context", "", "Base64-encoded client context data")
