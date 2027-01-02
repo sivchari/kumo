@@ -209,6 +209,34 @@ type ListResolverEndpointsResponse struct {
 	ResolverEndpoints []*ResolverEndpointOutput `json:"ResolverEndpoints"`
 }
 
+// IPAddressUpdate names an address to add to an endpoint or to remove from it.
+type IPAddressUpdate struct {
+	IPAddressID string `json:"IpId,omitempty"`
+	SubnetID    string `json:"SubnetId,omitempty"`
+	IP          string `json:"Ip,omitempty"`
+	IPv6        string `json:"Ipv6,omitempty"`
+}
+
+// AssociateResolverEndpointIPAddressRequest is the request for
+// AssociateResolverEndpointIpAddress.
+type AssociateResolverEndpointIPAddressRequest struct {
+	ResolverEndpointID string           `json:"ResolverEndpointId"`
+	IPAddress          *IPAddressUpdate `json:"IpAddress"`
+}
+
+// DisassociateResolverEndpointIPAddressRequest is the request for
+// DisassociateResolverEndpointIpAddress.
+type DisassociateResolverEndpointIPAddressRequest struct {
+	ResolverEndpointID string           `json:"ResolverEndpointId"`
+	IPAddress          *IPAddressUpdate `json:"IpAddress"`
+}
+
+// EndpointIPAddressResponse is the response for
+// AssociateResolverEndpointIpAddress and DisassociateResolverEndpointIpAddress.
+type EndpointIPAddressResponse struct {
+	ResolverEndpoint *ResolverEndpointOutput `json:"ResolverEndpoint"`
+}
+
 // CreateResolverRuleRequest is the request for CreateResolverRule.
 type CreateResolverRuleRequest struct {
 	CreatorRequestID   string          `json:"CreatorRequestId"`

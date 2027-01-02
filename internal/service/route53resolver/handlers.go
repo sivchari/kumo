@@ -505,6 +505,33 @@ func (s *Service) UpdateResolverEndpoint(w http.ResponseWriter, r *http.Request)
 	})
 }
 
+// AssociateResolverEndpointIPAddress handles the
+// AssociateResolverEndpointIpAddress action.
+func (s *Service) AssociateResolverEndpointIPAddress(w http.ResponseWriter, r *http.Request) {
+	serveAction(w, r, checkAssociateAddress,
+		func(ctx context.Context, req *AssociateResolverEndpointIPAddressRequest) (any, error) {
+			return endpointResponse(s.storage.AssociateResolverEndpointIPAddress(ctx, req.ResolverEndpointID, req.IPAddress))
+		})
+}
+
+// DisassociateResolverEndpointIPAddress handles the
+// DisassociateResolverEndpointIpAddress action.
+func (s *Service) DisassociateResolverEndpointIPAddress(w http.ResponseWriter, r *http.Request) {
+	serveAction(w, r, checkDisassociateAddress,
+		func(ctx context.Context, req *DisassociateResolverEndpointIPAddressRequest) (any, error) {
+			return endpointResponse(s.storage.DisassociateResolverEndpointIPAddress(ctx, req.ResolverEndpointID, req.IPAddress))
+		})
+}
+
+// endpointResponse returns the response of an address operation.
+func endpointResponse(endpoint *ResolverEndpoint, err error) (any, error) {
+	if err != nil {
+		return nil, err
+	}
+
+	return EndpointIPAddressResponse{ResolverEndpoint: toResolverEndpointOutput(endpoint)}, nil
+}
+
 // serveAction reads the request of an action, checks it and writes what do
 // answers.
 func serveAction[Req any](
@@ -553,6 +580,9 @@ var actionHandlers = map[string]func(*Service, http.ResponseWriter, *http.Reques
 	"UntagResource":                   (*Service).UntagResource,
 	"UpdateResolverRule":              (*Service).UpdateResolverRule,
 	"UpdateResolverEndpoint":          (*Service).UpdateResolverEndpoint,
+
+	"AssociateResolverEndpointIpAddress":    (*Service).AssociateResolverEndpointIPAddress,
+	"DisassociateResolverEndpointIpAddress": (*Service).DisassociateResolverEndpointIPAddress,
 }
 
 // DispatchAction routes the request to the appropriate handler based on X-Amz-Target header.
