@@ -11,6 +11,7 @@ import (
 // Limits of PutMetricAlarm.
 const (
 	maxAlarmNameLength        = 255
+	maxAlarmNames             = 100
 	maxAlarmDescriptionLength = 1024
 	maxAlarmActions           = 5
 	maxAlarmTags              = 50

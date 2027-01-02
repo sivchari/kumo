@@ -261,6 +261,37 @@ func TestCloudWatch_RefusedAlarms(t *testing.T) {
 	})
 }
 
+func TestCloudWatch_DeleteAlarms_SomeMissing(t *testing.T) {
+	client := newCloudWatchClient(t)
+	prefix := "test-delete-some-"
+	putAlarm(t, client, validAlarm(prefix+"a"))
+	putAlarm(t, client, validAlarm(prefix+"b"))
+
+	_, err := client.DeleteAlarms(t.Context(), &cloudwatch.DeleteAlarmsInput{
+		AlarmNames: []string{prefix + "a", prefix + "none", prefix + "b"},
+	})
+
+	golden.New(t).Assert(t.Name(), map[string]any{
+		"refused": refusalFrom(t, err),
+		"left": alarmNames(describeAlarms(t, client, &cloudwatch.DescribeAlarmsInput{
+			AlarmNamePrefix: aws.String(prefix),
+		})),
+	})
+}
+
+func TestCloudWatch_DeleteAlarms_TooManyNames(t *testing.T) {
+	client := newCloudWatchClient(t)
+	names := make([]string, 101)
+
+	for i := range names {
+		names[i] = "test-delete-too-many-" + strconv.Itoa(i)
+	}
+
+	_, err := client.DeleteAlarms(t.Context(), &cloudwatch.DeleteAlarmsInput{AlarmNames: names})
+
+	golden.New(t).Assert(t.Name(), refusalFrom(t, err))
+}
+
 // queryAlarm is what terraform-provider-aws reads back of an alarm.
 type queryAlarm struct {
 	Dimensions []struct {

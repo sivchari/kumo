@@ -343,16 +343,22 @@ func newAlarm(req *PutMetricAlarmRequest, arn string, now time.Time) *Alarm {
 }
 
 // DeleteAlarms deletes the specified alarms. Their history is kept, as in AWS.
+//
+// As AWS documents, the alarms that exist are deleted even when other names
+// do not, and the request then fails with ResourceNotFound.
 func (s *MemoryStorage) DeleteAlarms(_ context.Context, alarmNames []string) error {
+	if len(alarmNames) > maxAlarmNames {
+		return invalidParameter("AlarmNames must not hold more than %d names", maxAlarmNames)
+	}
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	missing := []string{}
+
 	for _, name := range alarmNames {
 		if _, exists := s.Alarms[name]; !exists {
-			return &Error{
-				Code:    "ResourceNotFound",
-				Message: fmt.Sprintf("Alarm %s does not exist", name),
-			}
+			missing = append(missing, name)
 		}
 	}
 
@@ -361,6 +367,13 @@ func (s *MemoryStorage) DeleteAlarms(_ context.Context, alarmNames []string) err
 	}
 
 	s.saveLocked()
+
+	if len(missing) > 0 {
+		return &Error{
+			Code:    errResourceNotFound,
+			Message: fmt.Sprintf("Alarm %s does not exist", strings.Join(missing, ", ")),
+		}
+	}
 
 	return nil
 }
