@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/kms"
@@ -120,6 +121,14 @@ func TestKMS_GrantLifecycle(t *testing.T) {
 		t.Errorf("RetiringPrincipal = %s, want %s", aws.ToString(listed.Grants[0].RetiringPrincipal), retiring)
 	}
 
+	if got := aws.ToString(listed.Grants[0].IssuingAccount); !kmsAccountARNPattern.MatchString(got) {
+		t.Errorf("IssuingAccount = %q, want the account root ARN", got)
+	}
+
+	if age := time.Since(aws.ToTime(listed.Grants[0].CreationDate)); age < -time.Minute || age > time.Minute {
+		t.Errorf("CreationDate = %v, want now", listed.Grants[0].CreationDate)
+	}
+
 	// The grant token is accepted by cryptographic operations.
 	if _, err := client.Encrypt(ctx, &kms.EncryptInput{
 		KeyId:             aws.String(keyID),
@@ -155,31 +164,41 @@ func TestKMS_GrantLifecycle(t *testing.T) {
 	if aws.ToString(recreated.GrantId) != aws.ToString(created.GrantId) {
 		t.Errorf("recreated GrantId = %s, want %s", aws.ToString(recreated.GrantId), aws.ToString(created.GrantId))
 	}
+
+	// The same name with any other parameter is another grant.
+	for name, change := range map[string]func(*kms.CreateGrantInput){
+		"operations": func(in *kms.CreateGrantInput) { in.Operations = []types.GrantOperation{types.GrantOperationDecrypt} },
+		"grantee": func(in *kms.CreateGrantInput) {
+			in.GranteePrincipal = aws.String("arn:aws:iam::123456789012:role/other")
+		},
+		"constraints": func(in *kms.CreateGrantInput) {
+			in.Constraints = &types.GrantConstraints{EncryptionContextSubset: map[string]string{"purpose": "other"}}
+		},
+	} {
+		changed := *input
+		change(&changed)
+
+		if got := createKMSTestGrant(t, client, &changed); aws.ToString(got.GrantId) == aws.ToString(created.GrantId) {
+			t.Errorf("a grant with other %s reused the grant ID", name)
+		}
+	}
 }
 
-func TestKMS_GrantsPersistWithKey(t *testing.T) {
+// GenerateMac is the one operation only an HMAC key can grant.
+func TestKMS_GrantOnHMACKey(t *testing.T) {
 	client := newKMSClient(t)
-	ctx := t.Context()
 
-	keyID := createKMSTestKey(t, client, &kms.CreateKeyInput{Description: aws.String("Grants outlive key state")})
-	grant := createKMSTestGrant(t, client, &kms.CreateGrantInput{
-		KeyId:            aws.String(keyID),
-		GranteePrincipal: aws.String(kmsGranteeARN),
-		Operations:       []types.GrantOperation{types.GrantOperationDescribeKey},
+	keyID := createKMSTestKey(t, client, &kms.CreateKeyInput{
+		Description: aws.String("Grant on HMAC key"),
+		KeyUsage:    types.KeyUsageTypeGenerateVerifyMac,
+		KeySpec:     types.KeySpecHmac256,
 	})
 
-	if _, err := client.DisableKey(ctx, &kms.DisableKeyInput{KeyId: aws.String(keyID)}); err != nil {
-		t.Fatal(err)
-	}
-
-	if _, err := client.ScheduleKeyDeletion(ctx, &kms.ScheduleKeyDeletionInput{KeyId: aws.String(keyID), PendingWindowInDays: aws.Int32(7)}); err != nil {
-		t.Fatal(err)
-	}
-
-	listed := listKMSGrants(t, client, &kms.ListGrantsInput{KeyId: aws.String(keyID)})
-	if len(listed.Grants) != 1 || aws.ToString(listed.Grants[0].GrantId) != aws.ToString(grant.GrantId) {
-		t.Errorf("grants on a key pending deletion = %+v, want the grant %s", listed.Grants, aws.ToString(grant.GrantId))
-	}
+	createKMSTestGrant(t, client, &kms.CreateGrantInput{
+		KeyId:            aws.String(keyID),
+		GranteePrincipal: aws.String(kmsGranteeARN),
+		Operations:       []types.GrantOperation{types.GrantOperationGenerateMac},
+	})
 }
 
 func TestKMS_RetireGrant(t *testing.T) {
@@ -282,6 +301,11 @@ func TestKMS_ListGrantsPagination(t *testing.T) {
 		t.Fatalf("first page: %d grants, truncated=%v, marker=%q; want 2 grants, truncated, with a marker", len(first.Grants), first.Truncated, aws.ToString(first.NextMarker))
 	}
 
+	// Revoking the last grant listed does not lose the place of the marker.
+	if _, err := client.RevokeGrant(ctx, &kms.RevokeGrantInput{KeyId: aws.String(keyID), GrantId: first.Grants[1].GrantId}); err != nil {
+		t.Fatal(err)
+	}
+
 	second, err := client.ListGrants(ctx, &kms.ListGrantsInput{KeyId: aws.String(keyID), Limit: aws.Int32(2), Marker: first.NextMarker})
 	if err != nil {
 		t.Fatal(err)
@@ -303,13 +327,6 @@ func TestKMS_ListGrantsPagination(t *testing.T) {
 	if len(created) != 0 {
 		t.Errorf("grants missing from the pages: %v", created)
 	}
-
-	golden.New(t).Assert(t.Name(), map[string]any{
-		"first_count":      len(first.Grants),
-		"first_truncated":  first.Truncated,
-		"second_count":     len(second.Grants),
-		"second_truncated": second.Truncated,
-	})
 }
 
 func TestKMS_GrantErrors(t *testing.T) {
@@ -334,6 +351,16 @@ func TestKMS_GrantErrors(t *testing.T) {
 		KeyId:            aws.String(symmetric),
 		GranteePrincipal: aws.String(kmsGranteeARN),
 		Operations:       []types.GrantOperation{types.GrantOperationEncrypt},
+	})
+	other := createKMSTestGrant(t, client, &kms.CreateGrantInput{
+		KeyId:            aws.String(symmetric),
+		GranteePrincipal: aws.String(kmsGranteeARN),
+		Operations:       []types.GrantOperation{types.GrantOperationDecrypt},
+	})
+	rsaEncrypt := createKMSTestKey(t, client, &kms.CreateKeyInput{
+		Description: aws.String("Grant errors RSA encryption"),
+		KeyUsage:    types.KeyUsageTypeEncryptDecrypt,
+		KeySpec:     types.KeySpecRsa2048,
 	})
 
 	if _, err := client.DisableKey(ctx, &kms.DisableKeyInput{KeyId: aws.String(disabled)}); err != nil {
@@ -415,6 +442,19 @@ func TestKMS_GrantErrors(t *testing.T) {
 		}),
 		"create_invalid_name": create(symmetric, func(i *kms.CreateGrantInput) { i.Name = aws.String("not valid!") }),
 		"create_dry_run":      create(symmetric, func(i *kms.CreateGrantInput) { i.DryRun = aws.Bool(true) }),
+		"create_name_too_long": create(symmetric, func(i *kms.CreateGrantInput) {
+			i.Name = aws.String(strings.Repeat("n", 257))
+		}),
+		"create_grantee_with_space": create(symmetric, func(i *kms.CreateGrantInput) {
+			i.GranteePrincipal = aws.String("arn:aws:iam::123456789012:role/has space")
+		}),
+		"create_too_many_grant_tokens": create(symmetric, func(i *kms.CreateGrantInput) { i.GrantTokens = slices.Repeat([]string{"token"}, 11) }),
+		"create_data_key_on_rsa": create(rsaEncrypt, func(i *kms.CreateGrantInput) {
+			i.Operations = []types.GrantOperation{types.GrantOperationGenerateDataKey}
+		}),
+		"create_public_key_on_symmetric": create(symmetric, func(i *kms.CreateGrantInput) {
+			i.Operations = []types.GrantOperation{types.GrantOperationGetPublicKey}
+		}),
 
 		"list_key_not_found":      list(&kms.ListGrantsInput{KeyId: aws.String(kmsMissingKeyID)}),
 		"list_alias":              list(&kms.ListGrantsInput{KeyId: aws.String("alias/kumo-grant-errors")}),
@@ -436,6 +476,11 @@ func TestKMS_GrantErrors(t *testing.T) {
 		"retire_invalid_grant_id":   retire(&kms.RetireGrantInput{KeyId: aws.String(pendingARN), GrantId: aws.String("not-a-grant-id")}),
 		"retire_pending_deletion":   retire(&kms.RetireGrantInput{GrantToken: pendingGrant.GrantToken}),
 		"retire_dry_run":            retire(&kms.RetireGrantInput{GrantToken: held.GrantToken, DryRun: aws.Bool(true)}),
+		"retire_token_of_another_grant": retire(&kms.RetireGrantInput{
+			GrantToken: held.GrantToken,
+			KeyId:      describeKMSKey(t, client, symmetric).Arn,
+			GrantId:    other.GrantId,
+		}),
 
 		"retirable_not_arn": retirable(&kms.ListRetirableGrantsInput{RetiringPrincipal: aws.String("someone")}),
 		"retirable_invalid_marker": retirable(&kms.ListRetirableGrantsInput{
@@ -460,7 +505,7 @@ func TestKMS_GrantErrors(t *testing.T) {
 	golden.New(t).Assert(t.Name(), outcomes)
 
 	// Rejected and dry-run requests must leave the grants untouched.
-	for keyID, want := range map[string]int{symmetric: 1, signing: 0, disabled: 0, pending: 1} {
+	for keyID, want := range map[string]int{symmetric: 2, signing: 0, disabled: 0, pending: 1} {
 		if got := len(listKMSGrants(t, client, &kms.ListGrantsInput{KeyId: aws.String(keyID)}).Grants); got != want {
 			t.Errorf("grants on %s = %d, want %d", keyID, got, want)
 		}

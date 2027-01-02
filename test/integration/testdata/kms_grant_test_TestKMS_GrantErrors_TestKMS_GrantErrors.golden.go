@@ -3,6 +3,10 @@
     "Code": "InvalidArnException",
     "Message": "Key Aliases are not supported for this operation."
   },
+  "create_data_key_on_rsa": {
+    "Code": "ValidationException",
+    "Message": "Operation GenerateDataKey is not permitted in a grant on \u003cKEY_ARN\u003e, whose KeySpec RSA_2048 is asymmetric."
+  },
   "create_data_key_on_signing": {
     "Code": "ValidationException",
     "Message": "Operation GenerateDataKey is not permitted in a grant on \u003cKEY_ARN\u003e, whose KeyUsage is SIGN_VERIFY."
@@ -23,6 +27,10 @@
     "Code": "InvalidArnException",
     "Message": "ARN is not valid: someone"
   },
+  "create_grantee_with_space": {
+    "Code": "ValidationException",
+    "Message": "1 validation error detected: Value 'arn:aws:iam::123456789012:role/has space' at 'granteePrincipal' failed to satisfy constraint: Member must satisfy regular expression pattern: ^[\\w+=,.@:/-]+$"
+  },
   "create_invalid_name": {
     "Code": "ValidationException",
     "Message": "1 validation error detected: Value 'not valid!' at 'name' failed to satisfy constraint: Member must satisfy regular expression pattern: ^[a-zA-Z0-9:/_-]+$"
@@ -35,9 +43,17 @@
     "Code": "InvalidArnException",
     "Message": "The specified ARN is not valid: arn:aws:s3:::bucket."
   },
+  "create_name_too_long": {
+    "Code": "ValidationException",
+    "Message": "1 validation error detected: Value 'nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn' at 'name' failed to satisfy constraint: Member must have length less than or equal to 256"
+  },
   "create_pending_deletion": {
     "Code": "KMSInvalidStateException",
     "Message": "\u003cKEY_ARN\u003e is pending deletion."
+  },
+  "create_public_key_on_symmetric": {
+    "Code": "ValidationException",
+    "Message": "Operation GetPublicKey is not permitted in a grant on \u003cKEY_ARN\u003e, whose KeySpec SYMMETRIC_DEFAULT is symmetric."
   },
   "create_retiring_not_arn": {
     "Code": "InvalidArnException",
@@ -46,6 +62,10 @@
   "create_sign_on_symmetric": {
     "Code": "ValidationException",
     "Message": "Operation Sign is not permitted in a grant on \u003cKEY_ARN\u003e, whose KeyUsage is ENCRYPT_DECRYPT."
+  },
+  "create_too_many_grant_tokens": {
+    "Code": "ValidationException",
+    "Message": "1 validation error detected: Value '[token, token, token, token, token, token, token, token, token, token, token]' at 'grantTokens' failed to satisfy constraint: Member must have length less than or equal to 10"
   },
   "create_unknown_operation": {
     "Code": "ValidationException",
@@ -114,6 +134,10 @@
   "retire_pending_deletion": {
     "Code": "KMSInvalidStateException",
     "Message": "\u003cKEY_ARN\u003e is pending deletion."
+  },
+  "retire_token_of_another_grant": {
+    "Code": "AccessDeniedException",
+    "Message": "User: \u003cACCOUNT_ARN\u003e is not authorized to perform: kms:RetireGrant on this resource because the resource does not exist in this Region, no resource-based policies allow access, or a resource-based policy explicitly denies access"
   },
   "revoke_dry_run": {
     "Code": "DryRunOperationException",
