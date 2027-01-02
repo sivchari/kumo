@@ -77,6 +77,10 @@ func (s *MemoryStorage) setNewPasswordLocked(clientID, session string, responses
 		return nil, invalidParameter("Missing required parameter " + paramNewPass)
 	}
 
+	if err := pool.checkPassword(password); err != nil {
+		return nil, err
+	}
+
 	var changes []UserAttributeInput
 
 	for _, key := range slices.Sorted(maps.Keys(responses)) {

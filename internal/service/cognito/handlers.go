@@ -613,19 +613,11 @@ func defaultVerificationMessageTemplate() *VerificationMessageTemplateOutput {
 	}
 }
 
-// defaultUserPoolPolicies returns the AWS-default password policy
-// (8-char minimum, all character classes required, 7-day temp validity).
+// defaultUserPoolPolicies returns the policies of a pool that was given none.
 func defaultUserPoolPolicies() *UserPoolPoliciesOutput {
-	return &UserPoolPoliciesOutput{
-		PasswordPolicy: &PasswordPolicyOutput{
-			MinimumLength:                 8,
-			RequireUppercase:              true,
-			RequireLowercase:              true,
-			RequireNumbers:                true,
-			RequireSymbols:                true,
-			TemporaryPasswordValidityDays: 7,
-		},
-	}
+	policy := PasswordPolicyOutput(*defaultPasswordPolicy())
+
+	return &UserPoolPoliciesOutput{PasswordPolicy: &policy}
 }
 
 // defaultSchemaAttributes returns AWS's default user pool schema (the
