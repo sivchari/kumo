@@ -22,7 +22,7 @@ func newStoredAPI(t *testing.T) *storedAPI {
 
 	api, err := f.s.CreateAPI(ctx, &CreateAPIRequest{Name: "a", ProtocolType: "HTTP", Tags: map[string]string{}})
 	f.must(err)
-	route, err := f.s.CreateRoute(ctx, api.APIID, &CreateRouteRequest{RouteKey: "GET /"})
+	route, err := f.s.CreateRoute(ctx, api.APIID, &CreateRouteRequest{RouteKey: rootRoute})
 	f.must(err)
 	integration, err := f.s.CreateIntegration(ctx, api.APIID, &CreateIntegrationRequest{IntegrationType: "HTTP_PROXY"})
 	f.must(err)

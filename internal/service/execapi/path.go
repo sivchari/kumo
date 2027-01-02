@@ -12,14 +12,29 @@ func SplitPath(path string) []string {
 	return strings.Split(trimmed, "/")
 }
 
+// The marks of a match rank. A larger byte is more specific.
+const (
+	rankGreedy  = "0"
+	rankParam   = "1"
+	rankLiteral = "2"
+	// rankEnd ends the rank of a template without a greedy segment, so that
+	// "/" ranks above a greedy segment that matches nothing.
+	rankEnd = "3"
+)
+
 // MatchPath matches a path template against request segments. Template
 // segments may be literal, a single-segment wildcard {name}, or a greedy
 // wildcard {name+} matching the remainder. It returns captured parameters and
-// a specificity score (number of literal segments matched), or ok=false.
-func MatchPath(template string, reqSegs []string) (map[string]string, int, bool) {
+// the rank of the match, or ok=false.
+//
+// Of the templates that match one request, the most specific has the greatest
+// rank: at the first segment where two differ, a literal beats a parameter and a
+// parameter beats a greedy one.
+func MatchPath(template string, reqSegs []string) (params map[string]string, rank string, ok bool) {
 	tmplSegs := SplitPath(template)
-	params := map[string]string{}
-	score := 0
+	params = map[string]string{}
+
+	var ranks strings.Builder
 
 	for i := range tmplSegs {
 		seg := tmplSegs[i]
@@ -29,30 +44,38 @@ func MatchPath(template string, reqSegs []string) (map[string]string, int, bool)
 			name := strings.TrimSuffix(strings.TrimPrefix(seg, "{"), "+}")
 			params[name] = strings.Join(reqSegs[i:], "/")
 
-			return params, score, true
+			return params, ranks.String() + rankGreedy, true
 		}
 
 		if i >= len(reqSegs) {
-			return nil, -1, false
+			return nil, "", false
 		}
 
 		if strings.HasPrefix(seg, "{") && strings.HasSuffix(seg, "}") {
 			name := strings.TrimSuffix(strings.TrimPrefix(seg, "{"), "}")
 			params[name] = reqSegs[i]
 
+			ranks.WriteString(rankParam)
+
 			continue
 		}
 
 		if seg != reqSegs[i] {
-			return nil, -1, false
+			return nil, "", false
 		}
 
-		score++
+		ranks.WriteString(rankLiteral)
 	}
 
 	if len(tmplSegs) != len(reqSegs) {
-		return nil, -1, false
+		return nil, "", false
 	}
 
-	return params, score, true
+	return params, ranks.String() + rankEnd, true
+}
+
+// IsGreedyRank reports whether the rank is that of a template with a greedy
+// segment.
+func IsGreedyRank(rank string) bool {
+	return strings.HasSuffix(rank, rankGreedy)
 }
