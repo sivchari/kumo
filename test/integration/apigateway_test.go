@@ -3,331 +3,450 @@
 package integration
 
 import (
+	"context"
+	"errors"
+	"maps"
+	"net/http"
+	"slices"
 	"testing"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	awshttp "github.com/aws/aws-sdk-go-v2/aws/transport/http"
 	"github.com/aws/aws-sdk-go-v2/service/apigateway"
 	"github.com/aws/aws-sdk-go-v2/service/apigateway/types"
 	"github.com/sivchari/golden"
 )
 
-func newAPIGatewayClient(t *testing.T) *apigateway.Client {
+// createRestAPI creates a REST API that is deleted when the test ends.
+func createRestAPI(t *testing.T, client *apigateway.Client, name string) *apigateway.CreateRestApiOutput {
 	t.Helper()
 
-	return apigateway.NewFromConfig(awsConfig(t), func(o *apigateway.Options) {
-		o.BaseEndpoint = aws.String(testEndpoint())
+	out, err := client.CreateRestApi(t.Context(), &apigateway.CreateRestApiInput{
+		Name:        aws.String(name),
+		Description: aws.String("REST API of " + name),
 	})
+	if err != nil {
+		t.Fatalf("CreateRestApi: %v", err)
+	}
+
+	t.Cleanup(func() {
+		_, _ = client.DeleteRestApi(context.Background(), &apigateway.DeleteRestApiInput{RestApiId: out.Id})
+	})
+
+	return out
 }
 
-func TestAPIGateway_CreateAndGetRestApi(t *testing.T) {
-	client := newAPIGatewayClient(t)
-	ctx := t.Context()
+// requireNotFound fails the test unless err is API Gateway's 404.
+func requireNotFound(t *testing.T, err error) {
+	t.Helper()
 
-	apiName := "test-rest-api"
+	var notFound *types.NotFoundException
 
-	// Create REST API.
-	createOutput, err := client.CreateRestApi(ctx, &apigateway.CreateRestApiInput{
-		Name:        aws.String(apiName),
-		Description: aws.String("Test REST API"),
-	})
-	if err != nil {
-		t.Fatal(err)
+	var response *awshttp.ResponseError
+
+	if !errors.As(err, &notFound) || !errors.As(err, &response) || response.HTTPStatusCode() != http.StatusNotFound {
+		t.Errorf("error = %v, want a NotFoundException with status 404", err)
 	}
-
-	golden.New(t, golden.WithIgnoreFields("Id", "CreatedDate", "RootResourceId", "ResultMetadata")).Assert(t.Name()+"_create", createOutput)
-
-	// Get REST API.
-	getOutput, err := client.GetRestApi(ctx, &apigateway.GetRestApiInput{
-		RestApiId: createOutput.Id,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	golden.New(t, golden.WithIgnoreFields("Id", "CreatedDate", "RootResourceId", "ResultMetadata")).Assert(t.Name()+"_get", getOutput)
 }
 
-func TestAPIGateway_GetRestApis(t *testing.T) {
-	client := newAPIGatewayClient(t)
-	ctx := t.Context()
+// requireRecent fails the test unless got is about now.
+func requireRecent(t *testing.T, field string, got *time.Time) {
+	t.Helper()
 
-	// Create a REST API first.
-	createOutput, err := client.CreateRestApi(ctx, &apigateway.CreateRestApiInput{
-		Name: aws.String("test-list-api"),
+	if got == nil || time.Since(*got).Abs() > time.Hour {
+		t.Errorf("%s = %v, want about now", field, got)
+	}
+}
+
+func TestAPIGateway_RestAPILifecycle(t *testing.T) {
+	client := executeAPIClient(t)
+	first := createRestAPI(t, client, "apigw-lifecycle")
+	second := createRestAPI(t, client, "apigw-lifecycle-other")
+
+	got, err := client.GetRestApi(t.Context(), &apigateway.GetRestApiInput{RestApiId: first.Id})
+	if err != nil {
+		t.Fatalf("GetRestApi: %v", err)
+	}
+
+	golden.New(t, golden.WithIgnoreFields("Id", "CreatedDate", "RootResourceId", "ResultMetadata")).
+		Assert(t.Name()+"_get", got)
+	requireRecent(t, "CreatedDate", got.CreatedDate)
+
+	if root := rootResourceID(t, client, first.Id); aws.ToString(got.RootResourceId) != root {
+		t.Errorf("RootResourceId = %q, want %q", aws.ToString(got.RootResourceId), root)
+	}
+
+	list, err := client.GetRestApis(t.Context(), &apigateway.GetRestApisInput{})
+	if err != nil {
+		t.Fatalf("GetRestApis: %v", err)
+	}
+
+	var listed []string
+	for _, api := range list.Items {
+		listed = append(listed, aws.ToString(api.Id))
+	}
+
+	if !slices.Contains(listed, aws.ToString(first.Id)) || !slices.Contains(listed, aws.ToString(second.Id)) {
+		t.Errorf("GetRestApis = %q, want both APIs", listed)
+	}
+
+	if _, err := client.DeleteRestApi(t.Context(), &apigateway.DeleteRestApiInput{RestApiId: first.Id}); err != nil {
+		t.Fatalf("DeleteRestApi: %v", err)
+	}
+
+	_, err = client.GetRestApi(t.Context(), &apigateway.GetRestApiInput{RestApiId: first.Id})
+	requireNotFound(t, err)
+}
+
+// resourceParents returns, for each resource path of the API, the path of its
+// parent.
+func resourceParents(t *testing.T, client *apigateway.Client, apiID *string) map[string]string {
+	t.Helper()
+
+	out, err := client.GetResources(t.Context(), &apigateway.GetResourcesInput{RestApiId: apiID})
+	if err != nil {
+		t.Fatalf("GetResources: %v", err)
+	}
+
+	paths := map[string]string{}
+	for _, r := range out.Items {
+		paths[aws.ToString(r.Id)] = aws.ToString(r.Path)
+	}
+
+	parents := map[string]string{}
+	for _, r := range out.Items {
+		parents[aws.ToString(r.Path)] = paths[aws.ToString(r.ParentId)]
+	}
+
+	return parents
+}
+
+func TestAPIGateway_Resources(t *testing.T) {
+	client := executeAPIClient(t)
+	api := createRestAPI(t, client, "apigw-resources")
+	root := rootResourceID(t, client, api.Id)
+
+	create := func(parent, pathPart string) (*apigateway.CreateResourceOutput, error) {
+		return client.CreateResource(t.Context(), &apigateway.CreateResourceInput{
+			RestApiId: api.Id, ParentId: aws.String(parent), PathPart: aws.String(pathPart),
+		})
+	}
+
+	users, err := create(root, "users")
+	if err != nil {
+		t.Fatalf("CreateResource: %v", err)
+	}
+
+	user, err := create(aws.ToString(users.Id), "{id}")
+	if err != nil {
+		t.Fatalf("CreateResource: %v", err)
+	}
+
+	got, err := client.GetResource(t.Context(), &apigateway.GetResourceInput{RestApiId: api.Id, ResourceId: user.Id})
+	if err != nil {
+		t.Fatalf("GetResource: %v", err)
+	}
+
+	golden.New(t, golden.WithIgnoreFields("Id", "ParentId", "ResultMetadata")).Assert(t.Name()+"_get", got)
+
+	want := map[string]string{"/": "", "/users": "/", "/users/{id}": "/users"}
+	if parents := resourceParents(t, client, api.Id); !maps.Equal(parents, want) {
+		t.Errorf("resources and their parents = %v, want %v", parents, want)
+	}
+
+	_, err = create("nosuchid", "orphan")
+	requireNotFound(t, err)
+
+	var badRequest *types.BadRequestException
+
+	_, err = client.DeleteResource(t.Context(), &apigateway.DeleteResourceInput{
+		RestApiId: api.Id, ResourceId: aws.String(root),
 	})
-	if err != nil {
-		t.Fatal(err)
+	if !errors.As(err, &badRequest) {
+		t.Errorf("deleting the root resource: %v, want a BadRequestException", err)
 	}
 
-	// Get REST APIs.
-	listOutput, err := client.GetRestApis(ctx, &apigateway.GetRestApisInput{})
-	if err != nil {
-		t.Fatal(err)
+	if _, err := client.DeleteResource(t.Context(), &apigateway.DeleteResourceInput{
+		RestApiId: api.Id, ResourceId: user.Id,
+	}); err != nil {
+		t.Fatalf("DeleteResource: %v", err)
 	}
 
-	found := false
+	_, err = client.GetResource(t.Context(), &apigateway.GetResourceInput{RestApiId: api.Id, ResourceId: user.Id})
+	requireNotFound(t, err)
+}
 
-	for _, api := range listOutput.Items {
-		if api.Id != nil && *api.Id == *createOutput.Id {
-			found = true
+func TestAPIGateway_MethodsAndIntegrations(t *testing.T) {
+	client := executeAPIClient(t)
+	api := createRestAPI(t, client, "apigw-methods")
+	root := aws.String(rootResourceID(t, client, api.Id))
+	verb := aws.String(http.MethodGet)
 
-			break
+	if _, err := client.PutMethod(t.Context(), &apigateway.PutMethodInput{
+		RestApiId: api.Id, ResourceId: root, HttpMethod: verb,
+		AuthorizationType: aws.String("AWS_IAM"), ApiKeyRequired: true, OperationName: aws.String("list"),
+	}); err != nil {
+		t.Fatalf("PutMethod: %v", err)
+	}
+
+	integrationInput := &apigateway.GetIntegrationInput{RestApiId: api.Id, ResourceId: root, HttpMethod: verb}
+
+	_, err := client.GetIntegration(t.Context(), integrationInput)
+	requireNotFound(t, err)
+
+	if _, err := client.PutIntegration(t.Context(), &apigateway.PutIntegrationInput{
+		RestApiId: api.Id, ResourceId: root, HttpMethod: verb,
+		Type:                  types.IntegrationTypeHttpProxy,
+		IntegrationHttpMethod: aws.String(http.MethodPost),
+		Uri:                   aws.String("http://localhost:9/backend"),
+		ConnectionType:        types.ConnectionTypeVpcLink,
+		ConnectionId:          aws.String("link"),
+		PassthroughBehavior:   aws.String("NEVER"),
+		ContentHandling:       types.ContentHandlingStrategyConvertToText,
+		TimeoutInMillis:       aws.Int32(1000),
+		CacheNamespace:        aws.String("namespace"),
+		CacheKeyParameters:    []string{"method.request.header.A"},
+		RequestParameters:     map[string]string{"integration.request.header.A": "method.request.header.A"},
+		RequestTemplates:      map[string]string{"application/json": "{}"},
+	}); err != nil {
+		t.Fatalf("PutIntegration: %v", err)
+	}
+
+	integration, err := client.GetIntegration(t.Context(), integrationInput)
+	if err != nil {
+		t.Fatalf("GetIntegration: %v", err)
+	}
+
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_integration", integration)
+
+	methodInput := &apigateway.GetMethodInput{RestApiId: api.Id, ResourceId: root, HttpMethod: verb}
+
+	method, err := client.GetMethod(t.Context(), methodInput)
+	if err != nil {
+		t.Fatalf("GetMethod: %v", err)
+	}
+
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_method", method)
+
+	if _, err := client.DeleteMethod(t.Context(), &apigateway.DeleteMethodInput{
+		RestApiId: api.Id, ResourceId: root, HttpMethod: verb,
+	}); err != nil {
+		t.Fatalf("DeleteMethod: %v", err)
+	}
+
+	_, err = client.GetMethod(t.Context(), methodInput)
+	requireNotFound(t, err)
+}
+
+// deploymentIDs returns the ids of the API's deployments.
+func deploymentIDs(t *testing.T, client *apigateway.Client, apiID *string) []string {
+	t.Helper()
+
+	out, err := client.GetDeployments(t.Context(), &apigateway.GetDeploymentsInput{RestApiId: apiID})
+	if err != nil {
+		t.Fatalf("GetDeployments: %v", err)
+	}
+
+	var ids []string
+	for _, d := range out.Items {
+		ids = append(ids, aws.ToString(d.Id))
+	}
+
+	slices.Sort(ids)
+
+	return ids
+}
+
+// stageNames returns the names of the API's stages.
+func stageNames(t *testing.T, client *apigateway.Client, apiID *string) []string {
+	t.Helper()
+
+	out, err := client.GetStages(t.Context(), &apigateway.GetStagesInput{RestApiId: apiID})
+	if err != nil {
+		t.Fatalf("GetStages: %v", err)
+	}
+
+	var names []string
+	for _, s := range out.Item {
+		names = append(names, aws.ToString(s.StageName))
+	}
+
+	slices.Sort(names)
+
+	return names
+}
+
+func TestAPIGateway_DeploymentsAndStages(t *testing.T) {
+	client := executeAPIClient(t)
+	api := createRestAPI(t, client, "apigw-deployments")
+	dev := &apigateway.GetStageInput{RestApiId: api.Id, StageName: aws.String("dev")}
+
+	// An API without a method cannot be deployed.
+	restRoute(t, client, api.Id, aws.String(rootResourceID(t, client, api.Id)), http.MethodGet, "unused")
+
+	// deployDev deploys to the dev stage and expects it to serve the result.
+	deployDev := func() string {
+		d, err := client.CreateDeployment(t.Context(), &apigateway.CreateDeploymentInput{
+			RestApiId: api.Id, StageName: aws.String("dev"),
+		})
+		if err != nil {
+			t.Fatalf("CreateDeployment: %v", err)
+		}
+
+		requireRecent(t, "CreatedDate", d.CreatedDate)
+
+		stage, err := client.GetStage(t.Context(), dev)
+		if err != nil {
+			t.Fatalf("GetStage: %v", err)
+		}
+
+		if aws.ToString(stage.DeploymentId) != aws.ToString(d.Id) {
+			t.Errorf("stage deployment = %q, want %q", aws.ToString(stage.DeploymentId), aws.ToString(d.Id))
+		}
+
+		return aws.ToString(d.Id)
+	}
+
+	first := deployDev()
+	second := deployDev()
+
+	stageInput := &apigateway.CreateStageInput{
+		RestApiId: api.Id, StageName: aws.String("prod"), DeploymentId: aws.String("nosuchid"),
+		Description: aws.String("production"), Variables: map[string]string{"env": "prod"},
+	}
+
+	if _, err := client.CreateStage(t.Context(), stageInput); err == nil {
+		t.Error("CreateStage accepted a deployment that does not exist")
+	}
+
+	stageInput.DeploymentId = aws.String(first)
+	if _, err := client.CreateStage(t.Context(), stageInput); err != nil {
+		t.Fatalf("CreateStage: %v", err)
+	}
+
+	prod := &apigateway.GetStageInput{RestApiId: api.Id, StageName: aws.String("prod")}
+
+	got, err := client.GetStage(t.Context(), prod)
+	if err != nil {
+		t.Fatalf("GetStage: %v", err)
+	}
+
+	golden.New(t, golden.WithIgnoreFields("DeploymentId", "CreatedDate", "LastUpdatedDate", "ResultMetadata")).
+		Assert(t.Name()+"_stage", got)
+
+	if names := stageNames(t, client, api.Id); !slices.Equal(names, []string{"dev", "prod"}) {
+		t.Errorf("stages = %q, want dev and prod", names)
+	}
+
+	if _, err := client.DeleteStage(t.Context(), &apigateway.DeleteStageInput{
+		RestApiId: api.Id, StageName: aws.String("prod"),
+	}); err != nil {
+		t.Fatalf("DeleteStage: %v", err)
+	}
+
+	_, err = client.GetStage(t.Context(), prod)
+	requireNotFound(t, err)
+
+	both := []string{first, second}
+	slices.Sort(both)
+
+	if ids := deploymentIDs(t, client, api.Id); !slices.Equal(ids, both) {
+		t.Errorf("deployments = %q, want %q", ids, both)
+	}
+
+	// No stage serves the first deployment any more.
+	if _, err := client.DeleteDeployment(t.Context(), &apigateway.DeleteDeploymentInput{
+		RestApiId: api.Id, DeploymentId: aws.String(first),
+	}); err != nil {
+		t.Fatalf("DeleteDeployment: %v", err)
+	}
+
+	if ids := deploymentIDs(t, client, api.Id); !slices.Equal(ids, []string{second}) {
+		t.Errorf("deployments = %q, want only %q", ids, second)
+	}
+}
+
+func TestAPIGateway_Authorizers(t *testing.T) {
+	client := executeAPIClient(t)
+	api := createRestAPI(t, client, "apigw-authorizers")
+
+	create := func(name string, source *string, ttl *int32) (*apigateway.CreateAuthorizerOutput, error) {
+		return client.CreateAuthorizer(t.Context(), &apigateway.CreateAuthorizerInput{
+			RestApiId: api.Id, Name: aws.String(name), Type: types.AuthorizerTypeRequest,
+			AuthorizerUri:  aws.String(lambdaAuthorizerURI("authorizer-crud-fn")),
+			IdentitySource: source, AuthorizerResultTtlInSeconds: ttl,
+		})
+	}
+
+	source := aws.String("method.request.header.Authorization")
+
+	// The cache key of a caching authorizer comes from its identity sources,
+	// and its results live an hour at most.
+	for name, refused := range map[string]struct {
+		source *string
+		ttl    *int32
+	}{
+		"caching without an identity source": {},
+		"a TTL of more than an hour":         {source: source, ttl: aws.Int32(3601)},
+	} {
+		var badRequest *types.BadRequestException
+
+		if _, err := create("refused", refused.source, refused.ttl); !errors.As(err, &badRequest) {
+			t.Errorf("%s: %v, want a BadRequestException", name, err)
 		}
 	}
 
-	if !found {
-		t.Error("created REST API not found in list")
-	}
-}
-
-func TestAPIGateway_CreateAndGetResource(t *testing.T) {
-	client := newAPIGatewayClient(t)
-	ctx := t.Context()
-
-	// Create REST API.
-	apiOutput, err := client.CreateRestApi(ctx, &apigateway.CreateRestApiInput{
-		Name: aws.String("test-resource-api"),
-	})
+	cached, err := create("cached", source, nil)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("CreateAuthorizer: %v", err)
 	}
 
-	// Get resources to find root resource.
-	resourcesOutput, err := client.GetResources(ctx, &apigateway.GetResourcesInput{
-		RestApiId: apiOutput.Id,
-	})
+	uncached, err := create("uncached", nil, aws.Int32(0))
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("CreateAuthorizer: %v", err)
 	}
 
-	var rootResourceID string
+	input := &apigateway.GetAuthorizerInput{RestApiId: api.Id, AuthorizerId: cached.Id}
 
-	for _, res := range resourcesOutput.Items {
-		if res.Path != nil && *res.Path == "/" {
-			rootResourceID = *res.Id
+	got, err := client.GetAuthorizer(t.Context(), input)
+	if err != nil {
+		t.Fatalf("GetAuthorizer: %v", err)
+	}
 
-			break
+	// An absent TTL defaults to 300 seconds.
+	golden.New(t, golden.WithIgnoreFields("Id", "ResultMetadata")).Assert(t.Name()+"_get", got)
+
+	list := func() []string {
+		out, err := client.GetAuthorizers(t.Context(), &apigateway.GetAuthorizersInput{RestApiId: api.Id})
+		if err != nil {
+			t.Fatalf("GetAuthorizers: %v", err)
 		}
-	}
 
-	if rootResourceID == "" {
-		t.Fatal("root resource not found")
-	}
-
-	// Create resource.
-	createOutput, err := client.CreateResource(ctx, &apigateway.CreateResourceInput{
-		RestApiId: apiOutput.Id,
-		ParentId:  aws.String(rootResourceID),
-		PathPart:  aws.String("users"),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	golden.New(t, golden.WithIgnoreFields("Id", "ParentId", "ResultMetadata")).Assert(t.Name()+"_create", createOutput)
-
-	// Get resource.
-	getOutput, err := client.GetResource(ctx, &apigateway.GetResourceInput{
-		RestApiId:  apiOutput.Id,
-		ResourceId: createOutput.Id,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	golden.New(t, golden.WithIgnoreFields("Id", "ParentId", "ResultMetadata")).Assert(t.Name()+"_get", getOutput)
-}
-
-func TestAPIGateway_PutMethodAndIntegration(t *testing.T) {
-	client := newAPIGatewayClient(t)
-	ctx := t.Context()
-
-	// Create REST API.
-	apiOutput, err := client.CreateRestApi(ctx, &apigateway.CreateRestApiInput{
-		Name: aws.String("test-method-api"),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Get root resource.
-	resourcesOutput, err := client.GetResources(ctx, &apigateway.GetResourcesInput{
-		RestApiId: apiOutput.Id,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	var rootResourceID string
-
-	for _, res := range resourcesOutput.Items {
-		if res.Path != nil && *res.Path == "/" {
-			rootResourceID = *res.Id
-
-			break
+		var names []string
+		for _, a := range out.Items {
+			names = append(names, aws.ToString(a.Name))
 		}
+
+		slices.Sort(names)
+
+		return names
 	}
 
-	// Put method.
-	methodOutput, err := client.PutMethod(ctx, &apigateway.PutMethodInput{
-		RestApiId:         apiOutput.Id,
-		ResourceId:        aws.String(rootResourceID),
-		HttpMethod:        aws.String("GET"),
-		AuthorizationType: aws.String("NONE"),
-	})
-	if err != nil {
-		t.Fatal(err)
+	if names := list(); !slices.Equal(names, []string{"cached", "uncached"}) {
+		t.Errorf("authorizers = %q, want cached and uncached", names)
 	}
 
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_method", methodOutput)
-
-	// Put integration.
-	integrationOutput, err := client.PutIntegration(ctx, &apigateway.PutIntegrationInput{
-		RestApiId:  apiOutput.Id,
-		ResourceId: aws.String(rootResourceID),
-		HttpMethod: aws.String("GET"),
-		Type:       types.IntegrationTypeMock,
-	})
-	if err != nil {
-		t.Fatal(err)
+	if aws.ToInt32(uncached.AuthorizerResultTtlInSeconds) != 0 {
+		t.Errorf("TTL = %d, want the 0 that was asked for", aws.ToInt32(uncached.AuthorizerResultTtlInSeconds))
 	}
 
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_integration", integrationOutput)
-}
-
-func TestAPIGateway_CreateAndGetAuthorizer(t *testing.T) {
-	client := newAPIGatewayClient(t)
-	ctx := t.Context()
-
-	apiOutput, err := client.CreateRestApi(ctx, &apigateway.CreateRestApiInput{
-		Name: aws.String("test-authorizer-api"),
-	})
-	if err != nil {
-		t.Fatal(err)
+	if _, err := client.DeleteAuthorizer(t.Context(), &apigateway.DeleteAuthorizerInput{
+		RestApiId: api.Id, AuthorizerId: cached.Id,
+	}); err != nil {
+		t.Fatalf("DeleteAuthorizer: %v", err)
 	}
 
-	authorizerURI := "arn:aws:apigateway:us-east-1:lambda:path/2015-03-31/functions/" +
-		"arn:aws:lambda:us-east-1:000000000000:function:test-authorizer-fn/invocations"
-
-	createOutput, err := client.CreateAuthorizer(ctx, &apigateway.CreateAuthorizerInput{
-		RestApiId:                    apiOutput.Id,
-		Name:                         aws.String("test-request-authorizer"),
-		Type:                         types.AuthorizerTypeRequest,
-		AuthorizerUri:                aws.String(authorizerURI),
-		IdentitySource:               aws.String("method.request.header.Authorization"),
-		AuthorizerResultTtlInSeconds: aws.Int32(300),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	golden.New(t, golden.WithIgnoreFields("Id", "ResultMetadata")).Assert(t.Name()+"_create", createOutput)
-
-	getOutput, err := client.GetAuthorizer(ctx, &apigateway.GetAuthorizerInput{
-		RestApiId:    apiOutput.Id,
-		AuthorizerId: createOutput.Id,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	golden.New(t, golden.WithIgnoreFields("Id", "ResultMetadata")).Assert(t.Name()+"_get", getOutput)
-
-	listOutput, err := client.GetAuthorizers(ctx, &apigateway.GetAuthorizersInput{
-		RestApiId: apiOutput.Id,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	golden.New(t, golden.WithIgnoreFields("Id", "ResultMetadata")).Assert(t.Name()+"_list", listOutput)
-}
-
-func TestAPIGateway_CreateDeploymentAndStage(t *testing.T) {
-	client := newAPIGatewayClient(t)
-	ctx := t.Context()
-
-	// Create REST API.
-	apiOutput, err := client.CreateRestApi(ctx, &apigateway.CreateRestApiInput{
-		Name: aws.String("test-deployment-api"),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Create deployment.
-	deploymentOutput, err := client.CreateDeployment(ctx, &apigateway.CreateDeploymentInput{
-		RestApiId:   apiOutput.Id,
-		Description: aws.String("Test deployment"),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	golden.New(t, golden.WithIgnoreFields("Id", "CreatedDate", "ResultMetadata")).Assert(t.Name()+"_deployment", deploymentOutput)
-
-	// Create stage.
-	stageOutput, err := client.CreateStage(ctx, &apigateway.CreateStageInput{
-		RestApiId:    apiOutput.Id,
-		StageName:    aws.String("prod"),
-		DeploymentId: deploymentOutput.Id,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	golden.New(t, golden.WithIgnoreFields("DeploymentId", "CreatedDate", "LastUpdatedDate", "ResultMetadata")).Assert(t.Name()+"_stage", stageOutput)
-
-	// Get stage.
-	getStageOutput, err := client.GetStage(ctx, &apigateway.GetStageInput{
-		RestApiId: apiOutput.Id,
-		StageName: aws.String("prod"),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	golden.New(t, golden.WithIgnoreFields("DeploymentId", "CreatedDate", "LastUpdatedDate", "ResultMetadata")).Assert(t.Name()+"_get_stage", getStageOutput)
-}
-
-func TestAPIGateway_DeleteRestApi(t *testing.T) {
-	client := newAPIGatewayClient(t)
-	ctx := t.Context()
-
-	// Create REST API.
-	createOutput, err := client.CreateRestApi(ctx, &apigateway.CreateRestApiInput{
-		Name: aws.String("test-delete-api"),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Delete REST API.
-	_, err = client.DeleteRestApi(ctx, &apigateway.DeleteRestApiInput{
-		RestApiId: createOutput.Id,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Verify deletion.
-	_, err = client.GetRestApi(ctx, &apigateway.GetRestApiInput{
-		RestApiId: createOutput.Id,
-	})
-	if err == nil {
-		t.Error("expected error for deleted REST API")
-	}
-}
-
-func TestAPIGateway_RestApiNotFound(t *testing.T) {
-	client := newAPIGatewayClient(t)
-	ctx := t.Context()
-
-	// Try to get non-existent REST API.
-	_, err := client.GetRestApi(ctx, &apigateway.GetRestApiInput{
-		RestApiId: aws.String("nonexistent-api"),
-	})
-	if err == nil {
-		t.Fatal("expected error for non-existent REST API")
-	}
+	_, err = client.GetAuthorizer(t.Context(), input)
+	requireNotFound(t, err)
 }

@@ -10,11 +10,15 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
+	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/apigateway"
 	"github.com/aws/aws-sdk-go-v2/service/apigateway/types"
+	"github.com/sivchari/golden"
 )
 
 var kumoEndpoint = testEndpoint()
@@ -92,59 +96,88 @@ func createLambdaWithEndpoint(t *testing.T, name, invokeEndpoint string) {
 	})
 }
 
-// buildLambdaAPI wires a REST API with a single GET /items route backed by an
-// AWS_PROXY Lambda integration, deployed to the given stage. Returns the API id.
-func buildLambdaAPI(t *testing.T, client *apigateway.Client, apiName, functionName, stage string) string {
+// lambdaBackend creates a function with a unique name served by handler and
+// returns that name.
+func lambdaBackend(t *testing.T, name string, handler http.HandlerFunc) string {
 	t.Helper()
 
-	api, err := client.CreateRestApi(t.Context(), &apigateway.CreateRestApiInput{Name: aws.String(apiName)})
-	if err != nil {
-		t.Fatalf("CreateRestApi: %v", err)
+	server := httptest.NewServer(handler)
+	t.Cleanup(server.Close)
+
+	fn := uniqueName(name)
+	createLambdaWithEndpoint(t, fn, server.URL)
+
+	return fn
+}
+
+// lambdaAnswer is a function that always returns response.
+func lambdaAnswer(response string) http.HandlerFunc {
+	return func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(response))
+	}
+}
+
+// echoEvent is a function whose proxy response body is the event it received.
+// A request for a path ending in /plain gets a response that is no envelope.
+func echoEvent(w http.ResponseWriter, r *http.Request) {
+	event, _ := io.ReadAll(r.Body)
+
+	if bytes.Contains(event, []byte(`/plain"`)) {
+		_, _ = w.Write([]byte(`{"greeting":"hi"}`))
+
+		return
 	}
 
-	t.Cleanup(func() {
-		_, _ = client.DeleteRestApi(context.Background(), &apigateway.DeleteRestApiInput{RestApiId: api.Id})
-	})
+	_ = json.NewEncoder(w).Encode(map[string]any{"statusCode": 200, "body": string(event)})
+}
 
-	root := rootResourceID(t, client, api.Id)
-
-	res, err := client.CreateResource(t.Context(), &apigateway.CreateResourceInput{
-		RestApiId: api.Id,
-		ParentId:  aws.String(root),
-		PathPart:  aws.String("items"),
-	})
-	if err != nil {
-		t.Fatalf("CreateResource: %v", err)
-	}
+// restRoute puts a method and an AWS_PROXY integration with fn on a resource.
+func restRoute(t *testing.T, client *apigateway.Client, apiID, resourceID *string, method, fn string) {
+	t.Helper()
 
 	if _, err := client.PutMethod(t.Context(), &apigateway.PutMethodInput{
-		RestApiId:         api.Id,
-		ResourceId:        res.Id,
-		HttpMethod:        aws.String("GET"),
+		RestApiId: apiID, ResourceId: resourceID, HttpMethod: aws.String(method),
 		AuthorizationType: aws.String("NONE"),
 	}); err != nil {
 		t.Fatalf("PutMethod: %v", err)
 	}
 
-	uri := fmt.Sprintf(
-		"arn:aws:apigateway:us-east-1:lambda:path/2015-03-31/functions/arn:aws:lambda:us-east-1:000000000000:function:%s/invocations",
-		functionName,
-	)
-
 	if _, err := client.PutIntegration(t.Context(), &apigateway.PutIntegrationInput{
-		RestApiId:             api.Id,
-		ResourceId:            res.Id,
-		HttpMethod:            aws.String("GET"),
+		RestApiId: apiID, ResourceId: resourceID, HttpMethod: aws.String(method),
 		Type:                  types.IntegrationTypeAwsProxy,
-		IntegrationHttpMethod: aws.String("POST"),
-		Uri:                   aws.String(uri),
+		IntegrationHttpMethod: aws.String(http.MethodPost),
+		Uri:                   aws.String(lambdaAuthorizerURI(fn)),
 	}); err != nil {
 		t.Fatalf("PutIntegration: %v", err)
 	}
+}
+
+// childResource creates a resource under parent that is not deleted on its own:
+// it goes with its API.
+func childResource(t *testing.T, client *apigateway.Client, apiID *string, parent, pathPart string) *string {
+	t.Helper()
+
+	out, err := client.CreateResource(t.Context(), &apigateway.CreateResourceInput{
+		RestApiId: apiID, ParentId: aws.String(parent), PathPart: aws.String(pathPart),
+	})
+	if err != nil {
+		t.Fatalf("CreateResource: %v", err)
+	}
+
+	return out.Id
+}
+
+// buildLambdaAPI wires a REST API with a single GET /items route backed by an
+// AWS_PROXY Lambda integration, deployed to the given stage. Returns the API id.
+func buildLambdaAPI(t *testing.T, client *apigateway.Client, apiName, functionName, stage string) string {
+	t.Helper()
+
+	api := createRestAPI(t, client, apiName)
+	items := childResource(t, client, api.Id, rootResourceID(t, client, api.Id), "items")
+	restRoute(t, client, api.Id, items, http.MethodGet, functionName)
 
 	if _, err := client.CreateDeployment(t.Context(), &apigateway.CreateDeploymentInput{
-		RestApiId: api.Id,
-		StageName: aws.String(stage),
+		RestApiId: api.Id, StageName: aws.String(stage),
 	}); err != nil {
 		t.Fatalf("CreateDeployment: %v", err)
 	}
@@ -152,16 +185,24 @@ func buildLambdaAPI(t *testing.T, client *apigateway.Client, apiName, functionNa
 	return *api.Id
 }
 
-// callStage invokes a deployed stage via the virtual-hosted execute-api
-// endpoint: it connects to the kumo server but sets the Host header to
-// {apiId}.execute-api.localhost so the router dispatches it as execute-api
-// (this is how a real client reaches the api_endpoint).
-func callStage(t *testing.T, method, apiID, stage, path string) (int, string) {
+// invokeAPI sends req to the virtual-hosted execute-api endpoint of apiID: it
+// connects to the kumo server but names {apiId}.execute-api.localhost as host,
+// which is how a real client reaches the api_endpoint. target is the path with
+// its stage and query.
+func invokeAPI(
+	t *testing.T, method, apiID, target, body string, header http.Header,
+) (*http.Response, string) {
 	t.Helper()
 
-	url := fmt.Sprintf("%s/%s%s", kumoEndpoint, stage, path)
+	req, err := http.NewRequestWithContext(t.Context(), method, kumoEndpoint+target, strings.NewReader(body))
+	if err != nil {
+		t.Fatalf("request: %v", err)
+	}
 
-	req, _ := http.NewRequestWithContext(t.Context(), method, url, nil)
+	for name, values := range header {
+		req.Header[name] = values
+	}
+
 	req.Host = apiID + ".execute-api.localhost"
 
 	resp, err := http.DefaultClient.Do(req)
@@ -171,142 +212,75 @@ func callStage(t *testing.T, method, apiID, stage, path string) (int, string) {
 
 	defer func() { _ = resp.Body.Close() }()
 
-	body, _ := io.ReadAll(resp.Body)
+	got, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatalf("read response: %v", err)
+	}
 
-	return resp.StatusCode, string(body)
+	return resp, string(got)
 }
 
-// callDefaultStage invokes a deployed $default stage via the virtual-hosted
-// execute-api endpoint. Unlike a named stage (see callStage), $default does
-// not contribute a path segment to the invoke URL.
+// callStage invokes a deployed stage and returns the status and body.
+func callStage(t *testing.T, method, apiID, stage, path string) (int, string) {
+	t.Helper()
+
+	resp, body := invokeAPI(t, method, apiID, "/"+stage+path, "", nil)
+
+	return resp.StatusCode, body
+}
+
+// callDefaultStage invokes a deployed $default stage, which unlike a named one
+// contributes no path segment to the invoke URL.
 func callDefaultStage(t *testing.T, method, apiID, path string) (int, string) {
 	t.Helper()
 
-	url := kumoEndpoint + path
+	resp, body := invokeAPI(t, method, apiID, path, "", nil)
 
-	req, _ := http.NewRequestWithContext(t.Context(), method, url, nil)
-	req.Host = apiID + ".execute-api.localhost"
-
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatalf("call default stage: %v", err)
-	}
-
-	defer func() { _ = resp.Body.Close() }()
-
-	body, _ := io.ReadAll(resp.Body)
-
-	return resp.StatusCode, string(body)
+	return resp.StatusCode, body
 }
 
-// TestExecuteAPI_LambdaProxy proves a Lambda function created in kumo is
-// actually invoked through the deployed stage URL and its proxy response is
-// returned to the caller.
+// decodeEvent returns the event an echoEvent function received.
+func decodeProxyEvent(t *testing.T, resp *http.Response, body string) map[string]any {
+	t.Helper()
+
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, body = %q", resp.StatusCode, body)
+	}
+
+	var event map[string]any
+	if err := json.Unmarshal([]byte(body), &event); err != nil {
+		t.Fatalf("decode event %q: %v", body, err)
+	}
+
+	return event
+}
+
+// requireHeader fails the test unless the event's headers carry value under
+// name, whatever its case.
+func requireHeader(t *testing.T, event map[string]any, name, value string) {
+	t.Helper()
+
+	headers, _ := event["headers"].(map[string]any)
+	for key, got := range headers {
+		if strings.EqualFold(key, name) && got == value {
+			return
+		}
+	}
+
+	t.Errorf("headers = %v, want %s: %s", headers, name, value)
+}
+
+// The payload 1.0 event of a REST API.
+// https://docs.aws.amazon.com/apigateway/latest/developerguide/set-up-lambda-proxy-integrations.html
 func TestExecuteAPI_LambdaProxy(t *testing.T) {
 	client := executeAPIClient(t)
+	fn := lambdaBackend(t, "executeapi-event", echoEvent)
 
-	// Mock Lambda handler: returns a proxy-integration envelope and echoes
-	// the received event path so we can assert the gateway shaped it.
-	lambda := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var event map[string]any
-		_ = json.NewDecoder(r.Body).Decode(&event)
-
-		resp := map[string]any{
-			"statusCode": 201,
-			"headers":    map[string]string{"X-Handler": "kumo-test"},
-			"body":       fmt.Sprintf("hello from lambda: path=%v", event["path"]),
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(resp)
-	}))
-	t.Cleanup(lambda.Close)
-
-	fn := "executeapi-lambda-fn"
-	createLambdaWithEndpoint(t, fn, lambda.URL)
-
-	apiID := buildLambdaAPI(t, client, "executeapi-lambda", fn, "dev")
-
-	status, body := callStage(t, http.MethodGet, apiID, "dev", "/items")
-
-	if status != http.StatusCreated {
-		t.Fatalf("status = %d, want 201; body=%q", status, body)
-	}
-
-	if want := "hello from lambda: path=/items"; body != want {
-		t.Errorf("body = %q, want %q", body, want)
-	}
-}
-
-// TestExecuteAPI_LambdaProxy_StageVariables proves stage variables
-// configured on a deployed stage are injected into the Lambda proxy event
-// as "stageVariables", matching AWS's APIGatewayProxyRequest schema.
-func TestExecuteAPI_LambdaProxy_StageVariables(t *testing.T) {
-	client := executeAPIClient(t)
-
-	// Mock Lambda handler: echoes the received event's stageVariables back
-	// as the response body so the test can assert on it.
-	lambda := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var event map[string]any
-		_ = json.NewDecoder(r.Body).Decode(&event)
-
-		body, _ := json.Marshal(event["stageVariables"])
-		resp := map[string]any{
-			"statusCode": 200,
-			"headers":    map[string]string{"Content-Type": "application/json"},
-			"body":       string(body),
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(resp)
-	}))
-	t.Cleanup(lambda.Close)
-
-	fn := "executeapi-lambda-stagevars-fn"
-	createLambdaWithEndpoint(t, fn, lambda.URL)
-
-	api, err := client.CreateRestApi(t.Context(), &apigateway.CreateRestApiInput{Name: aws.String("executeapi-lambda-stagevars")})
-	if err != nil {
-		t.Fatalf("CreateRestApi: %v", err)
-	}
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteRestApi(context.Background(), &apigateway.DeleteRestApiInput{RestApiId: api.Id})
-	})
-
-	root := rootResourceID(t, client, api.Id)
-
-	res, err := client.CreateResource(t.Context(), &apigateway.CreateResourceInput{
-		RestApiId: api.Id,
-		ParentId:  aws.String(root),
-		PathPart:  aws.String("items"),
-	})
-	if err != nil {
-		t.Fatalf("CreateResource: %v", err)
-	}
-
-	if _, err := client.PutMethod(t.Context(), &apigateway.PutMethodInput{
-		RestApiId:         api.Id,
-		ResourceId:        res.Id,
-		HttpMethod:        aws.String("GET"),
-		AuthorizationType: aws.String("NONE"),
-	}); err != nil {
-		t.Fatalf("PutMethod: %v", err)
-	}
-
-	uri := fmt.Sprintf(
-		"arn:aws:apigateway:us-east-1:lambda:path/2015-03-31/functions/arn:aws:lambda:us-east-1:000000000000:function:%s/invocations",
-		fn,
-	)
-
-	if _, err := client.PutIntegration(t.Context(), &apigateway.PutIntegrationInput{
-		RestApiId:             api.Id,
-		ResourceId:            res.Id,
-		HttpMethod:            aws.String("GET"),
-		Type:                  types.IntegrationTypeAwsProxy,
-		IntegrationHttpMethod: aws.String("POST"),
-		Uri:                   aws.String(uri),
-	}); err != nil {
-		t.Fatalf("PutIntegration: %v", err)
-	}
+	api := createRestAPI(t, client, "executeapi-event")
+	items := childResource(t, client, api.Id, rootResourceID(t, client, api.Id), "items")
+	item := childResource(t, client, api.Id, aws.ToString(items), "{id}")
+	restRoute(t, client, api.Id, items, http.MethodGet, fn)
+	restRoute(t, client, api.Id, item, "ANY", fn)
 
 	deployment, err := client.CreateDeployment(t.Context(), &apigateway.CreateDeploymentInput{RestApiId: api.Id})
 	if err != nil {
@@ -314,118 +288,157 @@ func TestExecuteAPI_LambdaProxy_StageVariables(t *testing.T) {
 	}
 
 	if _, err := client.CreateStage(t.Context(), &apigateway.CreateStageInput{
-		RestApiId:    api.Id,
-		StageName:    aws.String("dev"),
-		DeploymentId: deployment.Id,
-		Variables:    map[string]string{"env": "staging"},
+		RestApiId: api.Id, StageName: aws.String("dev"), DeploymentId: deployment.Id,
+		Variables: map[string]string{"env": "staging"},
 	}); err != nil {
 		t.Fatalf("CreateStage: %v", err)
 	}
 
-	status, body := callStage(t, http.MethodGet, *api.Id, "dev", "/items")
+	resp, body := invokeAPI(t, http.MethodPost, *api.Id, "/dev/items/42?tag=a&tag=b&q=1", "hello",
+		http.Header{"X-Custom": {"v"}})
+	event := decodeProxyEvent(t, resp, body)
+	requireHeader(t, event, "X-Custom", "v")
 
-	if status != http.StatusOK {
-		t.Fatalf("status = %d, want 200; body=%q", status, body)
-	}
+	// Headers name the client and the server's port. The two paths are the
+	// resource template on kumo, and are checked below where both agree.
+	delete(event, "headers")
+	delete(event, "multiValueHeaders")
+	delete(event, "path")
 
-	var stageVars map[string]string
-	if err := json.Unmarshal([]byte(body), &stageVars); err != nil {
-		t.Fatalf("decode stageVariables from response body %q: %v", body, err)
-	}
+	requestContext, _ := event["requestContext"].(map[string]any)
+	delete(requestContext, "path")
 
-	if got := stageVars["env"]; got != "staging" {
-		t.Errorf("stageVariables[env] = %q, want %q", got, "staging")
+	golden.New(t, golden.WithIgnoreFields("requestId", "apiId")).Assert(t.Name()+"_event", event)
+
+	resp, body = invokeAPI(t, http.MethodGet, *api.Id, "/dev/items", "", nil)
+	event = decodeProxyEvent(t, resp, body)
+	requestContext, _ = event["requestContext"].(map[string]any)
+
+	if event["path"] != "/items" || requestContext["path"] != "/dev/items" {
+		t.Errorf("path = %v and requestContext.path = %v, want /items and /dev/items",
+			event["path"], requestContext["path"])
 	}
 }
 
-// TestExecuteAPI_HTTPProxy proves an HTTP_PROXY integration forwards the
-// request to the backend and returns its response.
+// What the caller gets for each kind of answer a function can give.
+func TestExecuteAPI_LambdaResponse(t *testing.T) {
+	client := executeAPIClient(t)
+
+	t.Run("envelope", func(t *testing.T) {
+		fn := lambdaBackend(t, "executeapi-envelope", lambdaAnswer(`{"statusCode":201,`+
+			`"headers":{"X-Handler":"kumo"},"multiValueHeaders":{"Set-Cookie":["a=1","b=2"]},`+
+			`"body":"aGVsbG8=","isBase64Encoded":true}`))
+		apiID := buildLambdaAPI(t, client, "executeapi-envelope", fn, "dev")
+
+		resp, body := invokeAPI(t, http.MethodGet, apiID, "/dev/items", "", nil)
+
+		if resp.StatusCode != http.StatusCreated || body != "hello" || resp.Header.Get("X-Handler") != "kumo" {
+			t.Errorf("response = %d %v %q", resp.StatusCode, resp.Header, body)
+		}
+
+		if cookies := resp.Header.Values("Set-Cookie"); !slices.Equal(cookies, []string{"a=1", "b=2"}) {
+			t.Errorf("Set-Cookie = %q, want both", cookies)
+		}
+	})
+
+	t.Run("no statusCode", func(t *testing.T) {
+		fn := lambdaBackend(t, "executeapi-nostatus", lambdaAnswer(`{"greeting":"hi"}`))
+		apiID := buildLambdaAPI(t, client, "executeapi-nostatus", fn, "dev")
+
+		if status, body := callStage(t, http.MethodGet, apiID, "dev", "/items"); status != http.StatusBadGateway {
+			t.Errorf("status = %d, want 502; body=%q", status, body)
+		}
+	})
+
+	t.Run("function cannot be invoked", func(t *testing.T) {
+		fn := uniqueName("executeapi-noendpoint")
+		createLambdaWithEndpoint(t, fn, "")
+		apiID := buildLambdaAPI(t, client, "executeapi-noendpoint", fn, "dev")
+
+		if status, body := callStage(t, http.MethodGet, apiID, "dev", "/items"); status < 500 {
+			t.Errorf("status = %d, want 5xx; body=%q", status, body)
+		}
+	})
+}
+
+// What matches no stage, resource or method never reaches a function.
+func TestExecuteAPI_Routing(t *testing.T) {
+	client := executeAPIClient(t)
+
+	var calls atomic.Int32
+
+	fn := lambdaBackend(t, "executeapi-routing", func(w http.ResponseWriter, _ *http.Request) {
+		calls.Add(1)
+		_, _ = w.Write([]byte(`{"statusCode":200}`))
+	})
+	apiID := buildLambdaAPI(t, client, "executeapi-routing", fn, "dev")
+
+	for name, tt := range map[string]struct {
+		method, apiID, target string
+		status                int // 0 for any client error
+	}{
+		"unknown resource": {method: http.MethodGet, apiID: apiID, target: "/dev/nothing", status: http.StatusForbidden},
+		"method not put":   {method: http.MethodDelete, apiID: apiID, target: "/dev/items", status: http.StatusForbidden},
+		"unknown API":      {method: http.MethodGet, apiID: "nosuchapi", target: "/dev/items", status: http.StatusForbidden},
+		"unknown stage":    {method: http.MethodGet, apiID: apiID, target: "/nostage/items"},
+	} {
+		resp, body := invokeAPI(t, tt.method, tt.apiID, tt.target, "", nil)
+
+		ok := resp.StatusCode == tt.status
+		if tt.status == 0 {
+			ok = resp.StatusCode >= 400 && resp.StatusCode < 500
+		}
+
+		if !ok {
+			t.Errorf("%s: status = %d, body = %q", name, resp.StatusCode, body)
+		}
+	}
+
+	if n := calls.Load(); n != 0 {
+		t.Errorf("the function was invoked %d times", n)
+	}
+}
+
+// An HTTP_PROXY integration passes the request on and the response back.
 func TestExecuteAPI_HTTPProxy(t *testing.T) {
 	client := executeAPIClient(t)
 
-	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte("from http backend"))
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+
+		w.Header().Set("X-Backend", "reached")
+		w.WriteHeader(http.StatusTeapot)
+		_, _ = fmt.Fprintf(w, "%s %s %s", r.Method, r.Header.Get("X-Custom"), body)
 	}))
 	t.Cleanup(backend.Close)
 
-	api, err := client.CreateRestApi(t.Context(), &apigateway.CreateRestApiInput{Name: aws.String("executeapi-http")})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteRestApi(context.Background(), &apigateway.DeleteRestApiInput{RestApiId: api.Id})
-	})
-
-	root := rootResourceID(t, client, api.Id)
-
-	res, err := client.CreateResource(t.Context(), &apigateway.CreateResourceInput{
-		RestApiId: api.Id, ParentId: aws.String(root), PathPart: aws.String("ping"),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	api := createRestAPI(t, client, "executeapi-http")
+	ping := childResource(t, client, api.Id, rootResourceID(t, client, api.Id), "ping")
 
 	if _, err := client.PutMethod(t.Context(), &apigateway.PutMethodInput{
-		RestApiId: api.Id, ResourceId: res.Id, HttpMethod: aws.String("GET"), AuthorizationType: aws.String("NONE"),
+		RestApiId: api.Id, ResourceId: ping, HttpMethod: aws.String("ANY"), AuthorizationType: aws.String("NONE"),
 	}); err != nil {
-		t.Fatal(err)
+		t.Fatalf("PutMethod: %v", err)
 	}
 
 	if _, err := client.PutIntegration(t.Context(), &apigateway.PutIntegrationInput{
-		RestApiId:             api.Id,
-		ResourceId:            res.Id,
-		HttpMethod:            aws.String("GET"),
+		RestApiId: api.Id, ResourceId: ping, HttpMethod: aws.String("ANY"),
 		Type:                  types.IntegrationTypeHttpProxy,
-		IntegrationHttpMethod: aws.String("GET"),
+		IntegrationHttpMethod: aws.String("ANY"),
 		Uri:                   aws.String(backend.URL),
 	}); err != nil {
-		t.Fatal(err)
+		t.Fatalf("PutIntegration: %v", err)
 	}
 
 	if _, err := client.CreateDeployment(t.Context(), &apigateway.CreateDeploymentInput{
 		RestApiId: api.Id, StageName: aws.String("dev"),
 	}); err != nil {
-		t.Fatal(err)
+		t.Fatalf("CreateDeployment: %v", err)
 	}
 
-	status, body := callStage(t, http.MethodGet, *api.Id, "dev", "/ping")
-	if status != http.StatusOK || body != "from http backend" {
-		t.Errorf("status=%d body=%q, want 200 'from http backend'", status, body)
-	}
-}
+	resp, body := invokeAPI(t, http.MethodPut, *api.Id, "/dev/ping", "payload", http.Header{"X-Custom": {"v"}})
 
-// TestExecuteAPI_NoInvokeEndpoint asserts that a Lambda integration whose
-// function has no runtime handler and no InvokeEndpoint fails the invocation
-// (the Lambda invoke errors), so the gateway returns a 5xx rather than a
-// fabricated response.
-func TestExecuteAPI_NoInvokeEndpoint(t *testing.T) {
-	client := executeAPIClient(t)
-
-	fn := "executeapi-noendpoint-fn"
-	createLambdaWithEndpoint(t, fn, "") // no backend wired
-
-	apiID := buildLambdaAPI(t, client, "executeapi-noendpoint", fn, "dev")
-
-	status, _ := callStage(t, http.MethodGet, apiID, "dev", "/items")
-	if status < 500 {
-		t.Errorf("status = %d, want 5xx", status)
-	}
-}
-
-// TestExecuteAPI_UnknownRoute asserts an unmatched path returns the real AWS
-// 403 "Missing Authentication Token".
-func TestExecuteAPI_UnknownRoute(t *testing.T) {
-	client := executeAPIClient(t)
-
-	fn := "executeapi-unknownroute-fn"
-	createLambdaWithEndpoint(t, fn, "")
-
-	apiID := buildLambdaAPI(t, client, "executeapi-unknownroute", fn, "dev")
-
-	status, body := callStage(t, http.MethodGet, apiID, "dev", "/does-not-exist")
-	if status != http.StatusForbidden {
-		t.Errorf("status = %d, want 403; body=%q", status, body)
+	if resp.StatusCode != http.StatusTeapot || resp.Header.Get("X-Backend") != "reached" || body != "PUT v payload" {
+		t.Errorf("response = %d %v %q", resp.StatusCode, resp.Header, body)
 	}
 }
