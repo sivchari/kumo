@@ -15,9 +15,10 @@ const resultBucketPut = "bucket-put"
 
 // Markers for which route handled a request in the JWKS/S3 collision test.
 const (
-	resultJWKS   = "jwks"
-	resultS3Get  = "s3-get"
-	resultS3Head = "s3-head"
+	resultJWKS      = "jwks"
+	resultDiscovery = "discovery"
+	resultS3Get     = "s3-get"
+	resultS3Head    = "s3-head"
 )
 
 // TestRouter_PrefixMatchRespectsBoundary regression-tests a bug where
@@ -97,16 +98,17 @@ func TestRouter_JWKSRouteNotShadowedByS3(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	r := NewRouter(logger)
 
-	called := ""
-	gotUserPoolID := ""
+	called, gotUserPoolID := "", ""
 
-	// Registering these three in one mux is what used to panic.
-	r.Handle(http.MethodGet, "/{userPoolId}/.well-known/jwks.json", func(w http.ResponseWriter, req *http.Request) {
-		called = resultJWKS
-		gotUserPoolID = req.PathValue("userPoolId")
+	// Registering these in one mux is what used to panic.
+	for result, document := range map[string]string{resultJWKS: "jwks.json", resultDiscovery: "openid-configuration"} {
+		r.Handle(http.MethodGet, "/{userPoolId}/.well-known/"+document, func(w http.ResponseWriter, req *http.Request) {
+			called = result
+			gotUserPoolID = req.PathValue("userPoolId")
 
-		w.WriteHeader(http.StatusOK)
-	})
+			w.WriteHeader(http.StatusOK)
+		})
+	}
 
 	r.Handle(http.MethodGet, "/{bucket}/{key...}", func(w http.ResponseWriter, _ *http.Request) {
 		called = resultS3Get
@@ -128,6 +130,7 @@ func TestRouter_JWKSRouteNotShadowedByS3(t *testing.T) {
 		wantUserPoolID string
 	}{
 		{"jwks GET", http.MethodGet, "/us-east-1_abc123def/.well-known/jwks.json", resultJWKS, "us-east-1_abc123def"},
+		{"discovery GET", http.MethodGet, "/us-east-1_abc123def/.well-known/openid-configuration", resultDiscovery, "us-east-1_abc123def"},
 		{"s3 object GET", http.MethodGet, "/mybucket/some/key.txt", resultS3Get, ""},
 		{"s3 object HEAD", http.MethodHead, "/mybucket/some/key.txt", resultS3Head, ""},
 		{"s3 deep key GET", http.MethodGet, "/mybucket/a/b/c/d.json", resultS3Get, ""},

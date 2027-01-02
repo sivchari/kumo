@@ -511,6 +511,31 @@ func (s *Service) TokenKey(ctx context.Context, userPoolID string) (*rsa.PublicK
 	return pub, kid, true
 }
 
+// GetOpenIDConfiguration serves what an OpenID Connect library reads to find
+// the keys of a pool, at GET /{userPoolId}/.well-known/openid-configuration. It
+// names no authorization or token endpoint, since kumo serves neither.
+func (s *Service) GetOpenIDConfiguration(w http.ResponseWriter, r *http.Request) {
+	userPoolID := r.PathValue("userPoolId")
+
+	if _, err := s.storage.GetUserPool(r.Context(), userPoolID); err != nil {
+		writeError(w, errUserPoolNotFound, msgUserPoolNotFound, http.StatusNotFound)
+
+		return
+	}
+
+	issuer := buildIssuer(r, userPoolID)
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	_ = json.NewEncoder(w).Encode(openIDConfiguration{
+		Issuer:                           issuer,
+		JWKSURI:                          issuer + "/.well-known/jwks.json",
+		ResponseTypesSupported:           []string{"code", "token"},
+		SubjectTypesSupported:            []string{"public"},
+		IDTokenSigningAlgValuesSupported: []string{signingAlg},
+	})
+}
+
 // userPoolToOutput converts a UserPool to UserPoolOutput.
 //
 // Always-populated nested defaults (LambdaConfig, AdminCreateUserConfig,
