@@ -313,6 +313,12 @@ type PutIntegrationRequest struct {
 type CreateDeploymentRequest struct {
 	StageName   string `json:"stageName,omitempty"`
 	Description string `json:"description,omitempty"`
+	// StageDescription and the cache settings apply to a stage the deployment
+	// creates; Variables replace those of a stage that exists.
+	StageDescription    string            `json:"stageDescription,omitempty"`
+	CacheClusterEnabled bool              `json:"cacheClusterEnabled,omitempty"`
+	CacheClusterSize    string            `json:"cacheClusterSize,omitempty"`
+	Variables           map[string]string `json:"variables,omitempty"`
 }
 
 // DeploymentResponse represents a Deployment response.
