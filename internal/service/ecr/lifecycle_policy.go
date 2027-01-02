@@ -131,6 +131,8 @@ func (r *lifecycleRule) check() error {
 		return invalidLifecyclePolicy("targetStorageClass is only for the action transition")
 	case r.Action.Type == actionTransition && !spelled(&r.Action.TargetStorageClass, storageClassArchive):
 		return invalidLifecyclePolicy("the action transition needs the targetStorageClass archive")
+	case r.Selection.CountType == countSinceImageTransitioned && r.Action.Type != actionExpire:
+		return invalidLifecyclePolicy("countType sinceImageTransitioned needs the action expire")
 	}
 
 	return nil
