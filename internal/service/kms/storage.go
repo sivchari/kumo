@@ -106,7 +106,8 @@ const (
 	originExternal = "EXTERNAL"
 )
 
-// determineKeySize returns the key size based on key spec or number of bytes.
+// determineKeySize returns the size of the data key a request asks for by
+// exactly one of a key spec and a number of bytes.
 func determineKeySize(keySpec string, numberOfBytes int32) int32 {
 	switch keySpec {
 	case dataKeySpecAES256:
@@ -114,11 +115,7 @@ func determineKeySize(keySpec string, numberOfBytes int32) int32 {
 	case dataKeySpecAES128:
 		return 16
 	default:
-		if numberOfBytes > 0 {
-			return numberOfBytes
-		}
-
-		return 32 // Default to AES-256
+		return numberOfBytes
 	}
 }
 

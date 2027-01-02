@@ -116,6 +116,28 @@ func TestKMS_AliasNotAccepted(t *testing.T) {
 	}
 }
 
+// A data key of a size AWS never hands out breaks the cipher it is used with.
+func TestKMS_GenerateDataKeySize(t *testing.T) {
+	client := newKMSClient(t)
+	keyID := createKMSTestKey(t, client, &kms.CreateKeyInput{Description: aws.String("Data key size")})
+	outcomes := make(map[string]*kmsErrorOutcome)
+
+	for name, input := range map[string]*kms.GenerateDataKeyInput{
+		"neither":          {},
+		"both":             {KeySpec: types.DataKeySpecAes256, NumberOfBytes: aws.Int32(32)},
+		"zero_bytes":       {NumberOfBytes: aws.Int32(0)},
+		"negative_bytes":   {NumberOfBytes: aws.Int32(-1)},
+		"too_many_bytes":   {NumberOfBytes: aws.Int32(1025)},
+		"unknown_key_spec": {KeySpec: "AES_512"},
+	} {
+		input.KeyId = aws.String(keyID)
+		_, err := client.GenerateDataKey(t.Context(), input)
+		outcomes[name] = kmsErrorOf(t, err)
+	}
+
+	golden.New(t).Assert(t.Name(), outcomes)
+}
+
 // KMS answers refusals with status 400, which the SDKs and the tools built on
 // them do not treat as a missing endpoint or retry.
 func TestKMS_RefusalStatus(t *testing.T) {

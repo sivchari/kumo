@@ -297,7 +297,7 @@ func (s *Service) Decrypt(w http.ResponseWriter, r *http.Request) {
 // GenerateDataKey handles the GenerateDataKey API.
 func (s *Service) GenerateDataKey(w http.ResponseWriter, r *http.Request) {
 	var req GenerateDataKeyRequest
-	if !decodeKMSRequest(w, r, &req) {
+	if !decodeKMSRequest(w, r, &req) || !requireKMSKeyID(w, nil, req.KeyID) || !validateDataKeySize(w, req.KeySpec, req.NumberOfBytes) {
 		return
 	}
 
@@ -308,7 +308,7 @@ func (s *Service) GenerateDataKey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	plaintext, ciphertext, err := s.storage.GenerateDataKey(r.Context(), req.KeyID, req.KeySpec, req.NumberOfBytes, req.EncryptionContext)
+	plaintext, ciphertext, err := s.storage.GenerateDataKey(r.Context(), req.KeyID, req.KeySpec, deref(req.NumberOfBytes), req.EncryptionContext)
 	if err != nil {
 		handleKMSError(w, err)
 
@@ -846,12 +846,7 @@ func (s *Service) GenerateDataKeyWithoutPlaintext(w http.ResponseWriter, r *http
 		return
 	}
 
-	var numberOfBytes int32
-	if req.NumberOfBytes != nil {
-		numberOfBytes = *req.NumberOfBytes
-	}
-
-	ciphertext, key, err := s.storage.GenerateDataKeyWithoutPlaintext(r.Context(), req.KeyID, req.KeySpec, numberOfBytes, req.EncryptionContext)
+	ciphertext, key, err := s.storage.GenerateDataKeyWithoutPlaintext(r.Context(), req.KeyID, req.KeySpec, deref(req.NumberOfBytes), req.EncryptionContext)
 	if err != nil {
 		handleKMSError(w, err)
 
