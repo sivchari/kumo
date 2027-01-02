@@ -26,6 +26,26 @@ func buildTestJWT(t *testing.T, claims map[string]any) string {
 	return enc.EncodeToString([]byte(`{"alg":"none"}`)) + "." + enc.EncodeToString(payload) + ".signature"
 }
 
+// testAuthorizer returns a JWT authorizer of testIssuer for the audiences web
+// and cli, taking the token from identitySource.
+func testAuthorizer(identitySource string) *Authorizer {
+	return &Authorizer{
+		AuthorizerType:   authorizerTypeJWT,
+		IdentitySource:   []string{identitySource},
+		JWTConfiguration: &JWTConfiguration{Issuer: testIssuer, Audience: []string{"web", "cli"}},
+	}
+}
+
+// testClaims returns the claims of a token testAuthorizer accepts, changed by
+// change; a nil value removes the claim.
+func testClaims(change map[string]any) map[string]any {
+	claims := map[string]any{"iss": testIssuer, claimAud: "web", claimExp: time.Now().Add(time.Hour).Unix()}
+	maps.Copy(claims, change)
+	maps.DeleteFunc(claims, func(_ string, v any) bool { return v == nil })
+
+	return claims
+}
+
 // https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-jwt-authorizer.html
 func TestAuthorizeJWT(t *testing.T) {
 	t.Parallel()
@@ -33,35 +53,24 @@ func TestAuthorizeJWT(t *testing.T) {
 	// web and cli are the audiences the authorizer accepts, other is not one.
 	const web, cli, other = "web", "cli", "other"
 
-	authorizer := &Authorizer{
-		AuthorizerType:   authorizerTypeJWT,
-		IdentitySource:   []string{"$request.header.Authorization"},
-		JWTConfiguration: &JWTConfiguration{Issuer: testIssuer, Audience: []string{web, cli}},
-	}
-	custom := &Authorizer{
-		IdentitySource:   []string{"$request.header.X-Token"},
-		JWTConfiguration: authorizer.JWTConfiguration,
-	}
-
-	exp := time.Now().Add(time.Hour).Unix()
-
-	// claims returns the claims of a token the authorizer accepts, changed by
-	// change; a nil value removes the claim.
-	claims := func(change map[string]any) map[string]any {
-		out := map[string]any{"iss": testIssuer, claimAud: web, claimExp: exp}
-		maps.Copy(out, change)
-		maps.DeleteFunc(out, func(_ string, v any) bool { return v == nil })
-
-		return out
-	}
+	authorizer := testAuthorizer("$request.header.Authorization")
+	custom := testAuthorizer("$request.header.X-Token")
+	query := testAuthorizer("$request.querystring.access_token")
+	future := time.Now().Add(time.Hour).Unix()
 
 	for name, tt := range map[string]struct {
 		authorizer *Authorizer
 		header     string // carries the token, Authorization when empty
 		change     map[string]any
+		bare       bool // the token is sent without "Bearer "
 		rejected   bool
 	}{
 		"valid":                           {},
+		"without Bearer":                  {bare: true},
+		"from the query string":           {authorizer: query, header: "X-Unused"},
+		"not valid yet":                   {change: map[string]any{"nbf": future}, rejected: true},
+		"issued in the future":            {change: map[string]any{"iat": future}, rejected: true},
+		"already valid":                   {change: map[string]any{"nbf": 1, "iat": 1}},
 		"second audience":                 {change: map[string]any{claimAud: cli}},
 		"audience list":                   {change: map[string]any{claimAud: []string{other, cli}}},
 		"client_id without aud":           {change: map[string]any{claimAud: nil, "client_id": web}},
@@ -80,8 +89,14 @@ func TestAuthorizeJWT(t *testing.T) {
 				use, header = tt.authorizer, tt.header
 			}
 
-			r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", http.NoBody)
-			r.Header.Set(header, "Bearer "+buildTestJWT(t, claims(tt.change)))
+			token := buildTestJWT(t, testClaims(tt.change))
+			r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/?access_token="+token, http.NoBody)
+
+			if !tt.bare {
+				token = "Bearer " + token
+			}
+
+			r.Header.Set(header, token)
 
 			if _, ok := authorizeJWT(r, use); ok == tt.rejected {
 				t.Errorf("authorizeJWT accepted = %v, want %v", ok, !tt.rejected)
