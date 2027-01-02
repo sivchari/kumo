@@ -178,10 +178,15 @@ func (s *Service) ListUserPools(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	outputs := make([]UserPoolOutput, len(pools))
+	outputs := make([]UserPoolSummary, len(pools))
 
 	for i, pool := range pools {
-		outputs[i] = *userPoolToOutput(pool)
+		outputs[i] = UserPoolSummary{
+			ID: pool.ID, Name: pool.Name, Status: string(pool.Status),
+			LambdaConfig:     lambdaConfigToOutputOrEmpty(pool.LambdaConfig),
+			CreationDate:     float64(pool.CreationDate.Unix()),
+			LastModifiedDate: float64(pool.LastModifiedDate.Unix()),
+		}
 	}
 
 	resp := &ListUserPoolsResponse{
@@ -269,10 +274,12 @@ func (s *Service) ListUserPoolClients(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	outputs := make([]UserPoolClientOutput, len(clients))
+	outputs := make([]UserPoolClientSummary, len(clients))
 
 	for i, client := range clients {
-		outputs[i] = *userPoolClientToOutput(client)
+		outputs[i] = UserPoolClientSummary{
+			ClientID: client.ClientID, ClientName: client.ClientName, UserPoolID: client.UserPoolID,
+		}
 	}
 
 	resp := &ListUserPoolClientsResponse{
