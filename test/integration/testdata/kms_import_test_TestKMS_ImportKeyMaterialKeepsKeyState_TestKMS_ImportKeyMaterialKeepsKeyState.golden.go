@@ -1,11 +1,11 @@
 {
   "KeyMetadata": {
-    "KeyId": "1d7db813-bd3a-4fbb-9591-db41e8eb0448",
+    "KeyId": "3d8b1dff-4cda-40ee-ac82-1dddb26ecd90",
     "AWSAccountId": "000000000000",
-    "Arn": "arn:aws:kms:us-east-1:000000000000:key/1d7db813-bd3a-4fbb-9591-db41e8eb0448",
+    "Arn": "arn:aws:kms:us-east-1:000000000000:key/3d8b1dff-4cda-40ee-ac82-1dddb26ecd90",
     "CloudHsmClusterId": null,
-    "CreationDate": "2026-12-21T07:03:48Z",
-    "CurrentKeyMaterialId": "831a9510b326aaf65d4ac82b6ec5dc0f434181b555faefc36c6733d484ccaaf1",
+    "CreationDate": "2026-12-29T00:51:35Z",
+    "CurrentKeyMaterialId": "c2e63f6c9e7212e8fc1c2ff2d372829fc98df0f62a19d39729e8263248494cfb",
     "CustomKeyStoreId": null,
     "CustomerMasterKeySpec": "SYMMETRIC_DEFAULT",
     "DeletionDate": null,
