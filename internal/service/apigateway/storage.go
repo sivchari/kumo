@@ -778,6 +778,7 @@ func (s *MemoryStorage) CreateAuthorizer(_ context.Context, restAPIID string, re
 		Type:                         req.Type,
 		AuthorizerURI:                req.AuthorizerURI,
 		IdentitySource:               req.IdentitySource,
+		IdentityValidationExpression: req.IdentityValidationExpression,
 		AuthorizerResultTTLInSeconds: req.resolvedTTL(),
 	}
 

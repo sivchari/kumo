@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"slices"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -273,6 +275,73 @@ func TestExecuteAPIAuthorizer_Context(t *testing.T) {
 
 	if status, got := authorizerContextOf(t, apiID, "nested"); status != http.StatusInternalServerError {
 		t.Errorf("context with a list = %d %v, want 500", status, got)
+	}
+}
+
+// tokenAuthorizer is an authorizer function that allows the token "Bearer good"
+// and tells the backend which members its event had.
+func tokenAuthorizer(calls *atomic.Int32) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+
+		var event map[string]string
+
+		_ = json.NewDecoder(r.Body).Decode(&event)
+
+		effect := "Deny"
+		if event["authorizationToken"] == "Bearer good" {
+			effect = "Allow"
+		}
+
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"principalId": event["type"],
+			"context":     map[string]any{"members": strings.Join(slices.Sorted(maps.Keys(event)), ",")},
+			"policyDocument": map[string]any{
+				"Version": "2012-10-17",
+				"Statement": []map[string]any{
+					{"Action": "execute-api:Invoke", "Effect": effect, "Resource": event["methodArn"]},
+				},
+			},
+		})
+	}
+}
+
+// https://docs.aws.amazon.com/apigateway/latest/developerguide/api-gateway-lambda-authorizer-input.html
+func TestExecuteAPIAuthorizer_Token(t *testing.T) {
+	client := executeAPIClient(t)
+	calls := &atomic.Int32{}
+	apiID := authorizedAPI(t, client, "CUSTOM", nil, &apigateway.CreateAuthorizerInput{
+		Type:                         types.AuthorizerTypeToken,
+		AuthorizerUri:                aws.String(lambdaAuthorizerURI(lambdaBackend(t, "token-authorizer", tokenAuthorizer(calls)))),
+		IdentitySource:               aws.String("method.request.header.Authorization"),
+		IdentityValidationExpression: aws.String("Bearer [a-z]+"),
+		AuthorizerResultTtlInSeconds: aws.Int32(0),
+	})
+
+	// The function is not invoked for a token that is missing or that does not
+	// match the validation expression.
+	for auth, want := range map[string]int{"": http.StatusUnauthorized, "Basic good": http.StatusUnauthorized} {
+		if status, _ := authorizerContextOf(t, apiID, auth); status != want || calls.Load() != 0 {
+			t.Errorf("%q = %d after %d invocations, want %d after none", auth, status, calls.Load(), want)
+		}
+	}
+
+	if status, _ := authorizerContextOf(t, apiID, "Bearer bad"); status != http.StatusForbidden {
+		t.Errorf("a denied token = %d, want 403", status)
+	}
+
+	want := map[string]any{"principalId": "TOKEN", "members": "authorizationToken,methodArn,type"}
+	if status, got := authorizerContextOf(t, apiID, "Bearer good"); !maps.Equal(got, want) {
+		t.Errorf("requestContext.authorizer = %v (%d), want %v", got, status, want)
+	}
+
+	listed, err := client.GetAuthorizers(t.Context(), &apigateway.GetAuthorizersInput{RestApiId: aws.String(apiID)})
+	if err != nil {
+		t.Fatalf("GetAuthorizers: %v", err)
+	}
+
+	if len(listed.Items) != 1 || aws.ToString(listed.Items[0].IdentityValidationExpression) != "Bearer [a-z]+" {
+		t.Errorf("authorizers = %+v, want the validation expression", listed.Items)
 	}
 }
 
