@@ -536,6 +536,7 @@ func toResolverRuleOutput(r *ResolverRule) *ResolverRuleOutput {
 		CreatorRequestID:   r.CreatorRequestID,
 		ARN:                r.ARN,
 		DomainName:         r.DomainName,
+		DelegationRecord:   r.DelegationRecord,
 		Status:             r.Status,
 		StatusMessage:      r.StatusMessage,
 		RuleType:           r.RuleType,

@@ -1,4 +1,16 @@
 {
+  "delegate_domain": {
+    "Status": 400,
+    "Code": "InvalidRequestException"
+  },
+  "delegate_targets": {
+    "Status": 400,
+    "Code": "InvalidRequestException"
+  },
+  "delegate_without_record": {
+    "Status": 400,
+    "Code": "InvalidParameterException"
+  },
   "direction": {
     "Status": 400,
     "Code": "InvalidParameterException"
@@ -7,9 +19,21 @@
     "Status": 400,
     "Code": "InvalidParameterException"
   },
+  "forward_delegation_record": {
+    "Status": 400,
+    "Code": "InvalidRequestException"
+  },
+  "forward_without_domain": {
+    "Status": 400,
+    "Code": "InvalidParameterException"
+  },
   "inbound_endpoint": {
     "Status": 400,
     "Code": "InvalidRequestException"
+  },
+  "long_delegation_record": {
+    "Status": 400,
+    "Code": "InvalidParameterException"
   },
   "long_domain": {
     "Status": 400,
@@ -74,6 +98,10 @@
   "system_rule_targets": {
     "Status": 400,
     "Code": "InvalidRequestException"
+  },
+  "system_without_domain": {
+    "Status": 400,
+    "Code": "InvalidParameterException"
   },
   "three_protocols": {
     "Status": 400,
