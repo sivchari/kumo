@@ -61,6 +61,7 @@ func (s *Service) getActionHandlers() map[string]handlerFunc {
 		"ConfirmForgotPassword": s.ConfirmForgotPassword,
 		"GlobalSignOut":         s.GlobalSignOut,
 		"RevokeToken":           s.RevokeToken,
+		"DeleteUser":            s.DeleteUser,
 		// Codes of a user who has yet to sign in.
 		"ResendConfirmationCode": s.ResendConfirmationCode,
 		// Operations of an administrator on a user.

@@ -756,6 +756,11 @@ type GlobalSignOutRequest struct {
 	AccessToken string `json:"AccessToken"`
 }
 
+// DeleteUserRequest is the request for DeleteUser.
+type DeleteUserRequest struct {
+	AccessToken string `json:"AccessToken"`
+}
+
 // TagResourceRequest is the request for TagResource.
 type TagResourceRequest struct {
 	ResourceArn string            `json:"ResourceArn"`

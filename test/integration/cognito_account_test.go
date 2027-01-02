@@ -94,6 +94,40 @@ func TestCognito_GetUser(t *testing.T) {
 	assertAPIErrorCode(t, err, "NotAuthorizedException")
 }
 
+// TestCognito_DeleteUser checks that users delete themselves, and nobody else,
+// with their access token.
+func TestCognito_DeleteUser(t *testing.T) {
+	t.Parallel()
+
+	client := newCognitoClient(t)
+	ctx := t.Context()
+	poolID := createCognitoPool(t, client, &cognitoidentityprovider.CreateUserPoolInput{})
+	clientID := createCognitoClientID(t, client, poolID)
+
+	for _, username := range []string{"self", "other"} {
+		createCognitoUser(t, client, poolID, username)
+		confirmCognitoUser(t, client, poolID, username)
+	}
+
+	tokens := cognitoTokens(t, client, clientID, "self", cognitoPassword)
+
+	if _, err := client.DeleteUser(ctx, &cognitoidentityprovider.DeleteUserInput{AccessToken: tokens.AccessToken}); err != nil {
+		t.Fatal(err)
+	}
+
+	left, err := client.ListUsers(ctx, &cognitoidentityprovider.ListUsersInput{UserPoolId: aws.String(poolID)})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var usernames []string
+	for _, user := range left.Users {
+		usernames = append(usernames, aws.ToString(user.Username))
+	}
+
+	golden.New(t).Assert(t.Name(), usernames)
+}
+
 // TestCognito_ChangePassword checks that users change their password by knowing
 // the one they have, and sign in with the new one only.
 func TestCognito_ChangePassword(t *testing.T) {
