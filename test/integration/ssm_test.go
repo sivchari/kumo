@@ -546,6 +546,53 @@ func TestSSM_DeleteParameters(t *testing.T) {
 	}
 }
 
+// A batch takes ten names, and a name given twice counts once in the answer.
+func TestSSM_BatchNames(t *testing.T) {
+	client := newSSMClient(t)
+	ctx := t.Context()
+	name := "/zz-batch/one"
+	twice := []string{name, name, "/zz-batch/none", "/zz-batch/none"}
+
+	ssmDelete(t, client, name)
+
+	if _, err := client.PutParameter(ctx, &ssm.PutParameterInput{
+		Name: aws.String(name), Value: aws.String("v"), Type: types.ParameterTypeString,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := client.GetParameters(ctx, &ssm.GetParametersInput{Names: twice})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	golden.New(t, golden.WithIgnoreFields("LastModifiedDate", "ResultMetadata")).Assert(t.Name()+"_get_twice", got)
+
+	ten := []string{name}
+	for i := range 9 {
+		ten = append(ten, fmt.Sprintf("/zz-batch/missing-%d", i))
+	}
+
+	if _, err := client.GetParameters(ctx, &ssm.GetParametersInput{Names: ten}); err != nil {
+		t.Errorf("GetParameters of ten names: %v", err)
+	}
+
+	eleven := append([]string{"/zz-batch/more"}, ten...)
+
+	_, err = client.GetParameters(ctx, &ssm.GetParametersInput{Names: eleven})
+	golden.New(t).Assert(t.Name()+"_get_eleven", apiErrorOf(t, err))
+
+	_, err = client.DeleteParameters(ctx, &ssm.DeleteParametersInput{Names: eleven})
+	golden.New(t).Assert(t.Name()+"_delete_eleven", apiErrorOf(t, err))
+
+	deleted, err := client.DeleteParameters(ctx, &ssm.DeleteParametersInput{Names: twice})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_delete_twice", deleted)
+}
+
 func TestSSM_Tags(t *testing.T) {
 	client := newSSMClient(t)
 	ctx := t.Context()
