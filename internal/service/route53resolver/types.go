@@ -184,6 +184,25 @@ type CreateResolverRuleResponse struct {
 	ResolverRule *ResolverRuleOutput `json:"ResolverRule"`
 }
 
+// UpdateResolverRuleRequest is the request for UpdateResolverRule.
+type UpdateResolverRuleRequest struct {
+	ResolverRuleID string              `json:"ResolverRuleId"`
+	Config         *ResolverRuleConfig `json:"Config"`
+}
+
+// ResolverRuleConfig names the settings of a rule to change; the ones left out
+// keep their values.
+type ResolverRuleConfig struct {
+	Name               *string         `json:"Name,omitempty"`
+	ResolverEndpointID string          `json:"ResolverEndpointId,omitempty"`
+	TargetIPs          []TargetAddress `json:"TargetIps,omitempty"`
+}
+
+// UpdateResolverRuleResponse is the response for UpdateResolverRule.
+type UpdateResolverRuleResponse struct {
+	ResolverRule *ResolverRuleOutput `json:"ResolverRule"`
+}
+
 // ResolverRuleOutput represents a resolver rule in API responses.
 type ResolverRuleOutput struct {
 	ID                 string          `json:"Id"`

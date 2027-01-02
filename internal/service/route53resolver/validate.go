@@ -210,6 +210,30 @@ func checkRuleDomain(req *CreateResolverRuleRequest) error {
 	return checkLength("DelegationRecord", req.DelegationRecord, 1, maxDomainName)
 }
 
+// checkRuleUpdate checks the values of an UpdateResolverRule request.
+func checkRuleUpdate(req *UpdateResolverRuleRequest) error {
+	if err := checkLength("ResolverRuleId", req.ResolverRuleID, 1, maxIDLength); err != nil {
+		return err
+	}
+
+	config := req.Config
+	if config == nil {
+		return invalidParameter("Config is required")
+	}
+
+	if config.TargetIPs != nil && len(config.TargetIPs) == 0 {
+		return invalidParameter("TargetIps must have at least 1 item")
+	}
+
+	if config.Name != nil {
+		if err := checkName(*config.Name); err != nil {
+			return err
+		}
+	}
+
+	return checkLength("ResolverEndpointId", config.ResolverEndpointID, 0, maxIDLength)
+}
+
 // checkRuleRequest checks the values of a CreateResolverRule request.
 func checkRuleRequest(req *CreateResolverRuleRequest) error {
 	for _, err := range []error{
