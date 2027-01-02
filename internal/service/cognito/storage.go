@@ -826,6 +826,10 @@ func (s *MemoryStorage) signInLocked(client *UserPoolClient, pool *UserPool, use
 		return nil, &ServiceError{Code: errNotAuthorized, Message: "User is not confirmed"}
 	}
 
+	if user.mustChangePassword() {
+		return s.challengeNewPasswordLocked(client, pool, user)
+	}
+
 	if err := ensureSigningKey(pool); err != nil {
 		return nil, err
 	}
