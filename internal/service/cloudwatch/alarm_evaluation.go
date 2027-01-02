@@ -2,9 +2,17 @@ package cloudwatch
 
 import (
 	"context"
+	"fmt"
 	"maps"
 	"slices"
 	"time"
+
+	"github.com/sivchari/kumo/internal/service"
+)
+
+var (
+	_ service.Starter = (*Service)(nil)
+	_ service.Drainer = (*Service)(nil)
 )
 
 // How often alarms are evaluated. As in AWS, an alarm of periods below a
@@ -45,16 +53,63 @@ func (s *MemoryStorage) startEvaluatorLocked() {
 	}()
 }
 
-// stopEvaluator stops the evaluator for good and waits for it to return.
-func (s *MemoryStorage) stopEvaluator() {
+// resumeEvaluation starts the evaluator for alarms that no PutMetricAlarm of
+// this process created. Creating the storage does not, as every run of the
+// kumo binary creates one, and only a server is to write the data directory.
+func (s *MemoryStorage) resumeEvaluation() {
 	s.mu.Lock()
-	s.evaluator.closed = true
-	cancel, done := s.evaluator.cancel, s.evaluator.done
-	s.mu.Unlock()
+	defer s.mu.Unlock()
 
-	if done != nil {
-		cancel()
-		<-done
+	s.startEvaluatorLocked()
+}
+
+// cancelEvaluation stops the evaluator for good without waiting for it. The
+// channel it returns is closed once the evaluator has returned.
+func (s *MemoryStorage) cancelEvaluation() <-chan struct{} {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.evaluator.closed = true
+
+	if s.evaluator.done == nil {
+		done := make(chan struct{})
+		close(done)
+
+		return done
+	}
+
+	s.evaluator.cancel()
+
+	return s.evaluator.done
+}
+
+// Start evaluates the alarms loaded from a data directory.
+func (s *Service) Start() {
+	if storage, ok := s.storage.(*MemoryStorage); ok {
+		storage.resumeEvaluation()
+	}
+}
+
+// Stop cuts the evaluation of alarms short.
+func (s *Service) Stop() {
+	if storage, ok := s.storage.(*MemoryStorage); ok {
+		storage.cancelEvaluation()
+	}
+}
+
+// Drain waits for the evaluation of alarms to end, so that what its actions
+// send to other services is saved with them.
+func (s *Service) Drain(ctx context.Context) error {
+	storage, ok := s.storage.(*MemoryStorage)
+	if !ok {
+		return nil
+	}
+
+	select {
+	case <-storage.cancelEvaluation():
+		return nil
+	case <-ctx.Done():
+		return fmt.Errorf("the evaluation of alarms has not ended: %w", ctx.Err())
 	}
 }
 

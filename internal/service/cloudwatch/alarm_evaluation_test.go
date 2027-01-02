@@ -290,14 +290,18 @@ func TestEvaluator_RunsOnlyWithAlarms(t *testing.T) {
 			t.Errorf("state = %s, want ALARM", got)
 		}
 
-		if err := store.Close(); err != nil {
+		svc := New(store)
+		svc.Stop()
+
+		if err := svc.Drain(t.Context()); err != nil {
 			t.Fatal(err)
 		}
 
 		mustPutAlarm(t, store, sumAlarmRequest("c"))
+		svc.Start()
 
 		if running() {
-			t.Error("the evaluator runs after Close")
+			t.Error("the evaluator runs after Stop")
 		}
 	})
 }
@@ -400,6 +404,14 @@ func TestEvaluator_AlarmsOfAnOlderSnapshot(t *testing.T) {
 			t.Error(err)
 		}
 	})
+
+	// The CLI creates a storage on every run, and must not write the data.
+	if store.evaluator.done != nil {
+		t.Fatal("the evaluator runs before the server starts")
+	}
+
+	svc := New(store)
+	svc.Start()
 
 	if store.evaluator.done == nil {
 		t.Fatal("the evaluator does not run for loaded alarms")

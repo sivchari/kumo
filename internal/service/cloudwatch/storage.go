@@ -112,11 +112,6 @@ func NewMemoryStorage(baseURL string, opts ...Option) *MemoryStorage {
 		_ = storage.Load(s.dataDir, "monitoring", s)
 	}
 
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	s.startEvaluatorLocked()
-
 	return s
 }
 
@@ -232,7 +227,7 @@ func (s *MemoryStorage) saveLocked() {
 // Close stops the evaluation of alarms, and saves the storage state to disk if
 // persistence is enabled.
 func (s *MemoryStorage) Close() error {
-	s.stopEvaluator()
+	<-s.cancelEvaluation()
 
 	if s.dataDir == "" {
 		return nil
