@@ -41,6 +41,7 @@ func (s *Service) actionHandlers() map[string]http.HandlerFunc {
 		"RemoveTagsFromStream":          s.RemoveTagsFromStream,
 		"SplitShard":                    s.SplitShard,
 		"StartStreamEncryption":         s.StartStreamEncryption,
+		"SubscribeToShard":              s.SubscribeToShard,
 		"StopStreamEncryption":          s.StopStreamEncryption,
 		"TagResource":                   s.TagResource,
 		"UntagResource":                 s.UntagResource,
@@ -382,14 +383,9 @@ func (s *Service) getShardIterator(ctx context.Context, req *GetShardIteratorReq
 		return nil, err
 	}
 
-	var seconds float64
-
-	if ShardIteratorType(req.ShardIteratorType) == ShardIteratorTypeAtTimestamp {
-		if req.Timestamp == nil {
-			return nil, &ServiceError{Code: errInvalidArgument, Message: "AT_TIMESTAMP requires a Timestamp"}
-		}
-
-		seconds = req.Timestamp.seconds()
+	seconds, err := startingSeconds(req.ShardIteratorType, req.Timestamp)
+	if err != nil {
+		return nil, err
 	}
 
 	iterator, err := s.storage.GetShardIterator(ctx, name, req.ShardID, req.ShardIteratorType, req.StartingSequenceNumber, seconds)
@@ -398,6 +394,20 @@ func (s *Service) getShardIterator(ctx context.Context, req *GetShardIteratorReq
 	}
 
 	return &GetShardIteratorResponse{ShardIterator: iterator}, nil
+}
+
+// startingSeconds returns the time that an AT_TIMESTAMP position starts at, in
+// seconds since the Unix epoch. The other positions have none.
+func startingSeconds(positionType string, at *timestamp) (float64, error) {
+	if ShardIteratorType(positionType) != ShardIteratorTypeAtTimestamp {
+		return 0, nil
+	}
+
+	if at == nil {
+		return 0, &ServiceError{Code: errInvalidArgument, Message: "AT_TIMESTAMP requires a Timestamp"}
+	}
+
+	return at.seconds(), nil
 }
 
 // GetRecords handles the GetRecords API.

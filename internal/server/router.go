@@ -712,6 +712,12 @@ type responseWriter struct {
 	statusCode int
 }
 
+// Unwrap returns the wrapped writer, through which http.ResponseController
+// flushes a streamed response.
+func (w *responseWriter) Unwrap() http.ResponseWriter {
+	return w.ResponseWriter
+}
+
 // WriteHeader captures the status code.
 func (w *responseWriter) WriteHeader(code int) {
 	w.statusCode = code

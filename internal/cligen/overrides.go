@@ -107,6 +107,9 @@ var skipAutoGeneration = map[string][]string{
 	// kms Sign/Verify operate on raw message bytes and need bespoke
 	// base64/raw-bytes handling that the generic field-kind rules don't cover.
 	serviceKMS: {"Sign", "Verify"},
+	// kinesis SubscribeToShard answers with an event stream, which a generated
+	// command cannot print. The AWS CLI has no such command either.
+	"kinesis": {"SubscribeToShard"},
 }
 
 // ignoredBackCompatFlags lists, per kumo service and SDK action name, Input
