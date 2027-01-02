@@ -468,6 +468,10 @@ func (s *MemoryStorage) AdminCreateUser(_ context.Context, req *AdminCreateUserR
 		}
 	}
 
+	if req.MessageAction == messageActionResend {
+		return s.resendInvitationLocked(pool, req)
+	}
+
 	attributes, err := newUserAttributes(req.UserAttributes)
 	if err != nil {
 		return nil, err
@@ -483,7 +487,7 @@ func (s *MemoryStorage) AdminCreateUser(_ context.Context, req *AdminCreateUserR
 		UserLastModified: now,
 		Enabled:          true,
 		UserStatus:       UserStatusForceChangePassword,
-		Password:         cmp.Or(req.TemporaryPassword, temporaryPassword(int(pool.passwordPolicy().MinimumLength))),
+		Password:         temporaryPasswordFor(pool, req.TemporaryPassword),
 	}
 
 	// This sees an address or number that the username is about to replace.

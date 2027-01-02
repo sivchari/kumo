@@ -471,6 +471,38 @@ func TestCognito_RefreshToken(t *testing.T) {
 	assertAPIErrorCode(t, err, "NotAuthorizedException")
 }
 
+func TestCognito_ResendInvitation(t *testing.T) {
+	client := newCognitoClient(t)
+	ctx := t.Context()
+	poolID := createCognitoPool(t, client, &cognitoidentityprovider.CreateUserPoolInput{})
+	clientID := createCognitoClientID(t, client, poolID)
+	resend := func(username, password string) error {
+		_, err := client.AdminCreateUser(ctx, &cognitoidentityprovider.AdminCreateUserInput{
+			UserPoolId: aws.String(poolID), Username: aws.String(username),
+			TemporaryPassword: aws.String(password), MessageAction: types.MessageActionTypeResend,
+		})
+
+		return err
+	}
+
+	createCognitoUser(t, client, poolID, "invited")
+
+	if err := resend("invited", "Resent123!"); err != nil {
+		t.Fatalf("inviting again: %v", err)
+	}
+
+	out, err := signInCognitoUser(ctx, client, clientID, "invited", "Resent123!")
+	if err != nil || out.ChallengeName != types.ChallengeNameTypeNewPasswordRequired {
+		t.Errorf("signing in with the password sent again = %+v, %v, want a new password challenge", out, err)
+	}
+
+	assertAPIErrorCode(t, resend("nobody", "Resent123!"), "UserNotFoundException")
+
+	// A user who has chosen a password keeps it.
+	confirmCognitoUser(t, client, poolID, "invited")
+	assertAPIErrorCode(t, resend("invited", "Resent123!"), "UnsupportedUserStateException")
+}
+
 func TestCognito_Passwords(t *testing.T) {
 	client := newCognitoClient(t)
 	ctx := t.Context()
