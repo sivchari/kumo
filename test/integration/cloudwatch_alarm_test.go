@@ -38,7 +38,8 @@ func TestCloudWatch_AlarmSettings(t *testing.T) {
 		DatapointsToAlarm:  aws.Int32(2),
 		Threshold:          aws.Float64(100),
 		ComparisonOperator: types.ComparisonOperatorGreaterThanThreshold,
-		TreatMissingData:   aws.String("notBreaching"),
+		// Keeps the state, so that evaluation does not change what is read.
+		TreatMissingData: aws.String("ignore"),
 
 		EvaluateLowSampleCountPercentile: aws.String("ignore"),
 		InsufficientDataActions:          []string{"arn:aws:sns:us-east-1:000000000000:test-alarm-insufficient"},

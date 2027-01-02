@@ -150,27 +150,39 @@ func (s *MemoryStorage) metricSeries(req *GetMetricDataRequest, now time.Time) m
 			continue
 		}
 
-		found := series{label: query.Label, period: int64(stat.Period)}
-		if found.label == "" {
-			found.label = stat.Metric.MetricName
-		}
-
-		key := s.makeMetricKey(stat.Metric.Namespace, stat.Metric.MetricName, stat.Metric.Dimensions)
-		if metric, exists := s.Metrics[key]; exists {
-			period := time.Duration(stat.Period) * time.Second
-			start := roundStart(req.StartTime.Time, period, now)
-
-			for _, p := range aggregatePeriods(metric.Records, start, req.EndTime.Time, period, stat.Unit, false) {
-				if value, ok := p.statistic(stat.Stat); ok {
-					found.points = append(found.points, point{at: p.start.Unix(), value: value})
-				}
-			}
-		}
-
-		result[query.ID] = found
+		start := roundStart(req.StartTime.Time, time.Duration(stat.Period)*time.Second, now)
+		result[query.ID] = s.statSeriesLocked(&query, start, req.EndTime.Time)
 	}
 
 	return result
+}
+
+// statSeriesLocked returns the series of a MetricStat query, with its periods
+// counted from start. The caller must hold at least a read lock.
+func (s *MemoryStorage) statSeriesLocked(query *MetricDataQuery, start, end time.Time) series {
+	stat := query.MetricStat
+
+	found := series{label: query.Label, period: int64(stat.Period)}
+	if found.label == "" {
+		found.label = stat.Metric.MetricName
+	}
+
+	key := s.makeMetricKey(stat.Metric.Namespace, stat.Metric.MetricName, stat.Metric.Dimensions)
+
+	metric, exists := s.Metrics[key]
+	if !exists {
+		return found
+	}
+
+	period := time.Duration(stat.Period) * time.Second
+
+	for _, p := range aggregatePeriods(metric.Records, start, end, period, stat.Unit, false) {
+		if value, ok := p.statistic(stat.Stat); ok {
+			found.points = append(found.points, point{at: p.start.Unix(), value: value})
+		}
+	}
+
+	return found
 }
 
 func newMetricDataResult(id, label string, points []point, status string) MetricDataResult {

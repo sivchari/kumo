@@ -749,6 +749,17 @@ type alarmHistoryState struct {
 	StateReasonData json.RawMessage `json:"stateReasonData,omitempty"`
 }
 
+// alarmReasonData is the StateReasonData of a state that evaluation gave.
+type alarmReasonData struct {
+	Version          string    `json:"version"`
+	QueryDate        string    `json:"queryDate"`
+	StartDate        string    `json:"startDate,omitempty"`
+	Statistic        string    `json:"statistic,omitempty"`
+	Period           int64     `json:"period"`
+	RecentDatapoints []float64 `json:"recentDatapoints"`
+	Threshold        float64   `json:"threshold"`
+}
+
 // alarmActionHistoryData is the HistoryData of an action of an alarm.
 type alarmActionHistoryData struct {
 	Version              string `json:"version"`

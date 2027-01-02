@@ -86,6 +86,7 @@ type MemoryStorage struct {
 	region        string
 	dataDir       string
 	snsPublisher  SNSPublisher `json:"-"`
+	evaluator     evaluatorState
 }
 
 // NewMemoryStorage creates a new in-memory CloudWatch storage.
@@ -110,6 +111,11 @@ func NewMemoryStorage(baseURL string, opts ...Option) *MemoryStorage {
 	if s.dataDir != "" {
 		_ = storage.Load(s.dataDir, "monitoring", s)
 	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.startEvaluatorLocked()
 
 	return s
 }
@@ -223,8 +229,11 @@ func (s *MemoryStorage) saveLocked() {
 	storage.ScheduleSave(s.dataDir, "monitoring", s.MarshalJSON)
 }
 
-// Close saves the storage state to disk if persistence is enabled.
+// Close stops the evaluation of alarms, and saves the storage state to disk if
+// persistence is enabled.
 func (s *MemoryStorage) Close() error {
+	s.stopEvaluator()
+
 	if s.dataDir == "" {
 		return nil
 	}
@@ -238,6 +247,9 @@ func (s *MemoryStorage) Close() error {
 
 // SetSNSPublisher sets the SNS publisher for alarm action notifications.
 func (s *MemoryStorage) SetSNSPublisher(publisher SNSPublisher) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
 	s.snsPublisher = publisher
 }
 
@@ -301,6 +313,9 @@ func (s *MemoryStorage) PutMetricAlarm(_ context.Context, req *PutMetricAlarmReq
 
 	s.Alarms[req.AlarmName] = alarm
 	s.recordConfigurationUpdate(alarm, updated)
+	// The new configuration is evaluated at the next tick.
+	delete(s.evaluator.next, req.AlarmName)
+	s.startEvaluatorLocked()
 
 	s.saveLocked()
 
@@ -370,6 +385,7 @@ func (s *MemoryStorage) DeleteAlarms(_ context.Context, alarmNames []string) err
 			s.recordDeletion(alarm)
 			delete(s.Tags, alarm.AlarmARN)
 			delete(s.Alarms, name)
+			delete(s.evaluator.next, name)
 		}
 	}
 

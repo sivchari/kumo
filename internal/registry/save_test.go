@@ -37,6 +37,8 @@ func TestMemoryStorages_SaveWhatTheyChange(t *testing.T) {
 		"autoscaling.InstanceRefreshes",
 		"autoscaling.Observations",
 		"autoscaling.TakeMessages",
+		"cloudwatch.SetSNSPublisher",
+		"cloudwatch.stopEvaluator",
 		// The challenges of a sign-in are not persisted.
 		"cognito.StartSRP",
 		"dynamodb.SetObjectStore",
