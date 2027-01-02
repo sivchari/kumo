@@ -189,13 +189,19 @@ func validateIndexKeys(index PartitionIndex, keys []Column) error {
 	}
 
 	for _, name := range index.Keys {
-		kind, _, _ := strings.Cut(strings.ToLower(partitionKey(keys, name).Type), "(")
+		key := partitionKey(keys, name)
+
+		kind, _, _ := strings.Cut(strings.ToLower(key.Type), "(")
 		if kind == "" {
 			return invalidInput("%s is not a partition key of the table", name)
 		}
 
+		if err := validateKeyType(key); err != nil {
+			return err
+		}
+
 		// The Hive types that are strings or integers to Iceberg, and dates.
-		if mapped := cmp.Or(icebergPrimitives[kind], kind); !slices.Contains([]string{hiveString, hiveInt, icebergLong, "date"}, mapped) {
+		if mapped := cmp.Or(icebergPrimitives[kind], kind); !slices.Contains([]string{hiveString, hiveInt, icebergLong, hiveDate}, mapped) {
 			return invalidInput("Partition key %s of type %s cannot be indexed", name, kind)
 		}
 	}

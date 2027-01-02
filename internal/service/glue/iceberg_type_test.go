@@ -2,6 +2,7 @@ package glue
 
 import (
 	"errors"
+	"strings"
 	"testing"
 )
 
@@ -40,4 +41,58 @@ func TestIcebergTypes_Malformed(t *testing.T) {
 		_, err := hiveType(fieldType)
 		refused(fieldType, err)
 	}
+}
+
+// Types nest up to a limit, whichever way they are written.
+func TestIcebergTypes_Depth(t *testing.T) {
+	t.Parallel()
+
+	for _, depth := range []int{maxTypeDepth, maxTypeDepth + 1} {
+		columnType := strings.Repeat("array<", depth) + "int" + strings.Repeat(">", depth)
+		fieldType := any("int")
+
+		for range depth {
+			fieldType = map[string]any{keyType: "list", "element": fieldType}
+		}
+
+		_, columnErr := icebergType(columnType, func() int32 { return 1 })
+		_, fieldErr := hiveType(fieldType)
+
+		if refused := depth > maxTypeDepth; (columnErr != nil) != refused || (fieldErr != nil) != refused {
+			t.Errorf("depth %d: errors %v and %v, want a refusal %v", depth, columnErr, fieldErr, refused)
+		}
+	}
+}
+
+// A partition key whose type cannot be read is refused, and one a snapshot
+// already holds cannot be indexed.
+func TestMemoryStorage_MalformedKeyType(t *testing.T) {
+	t.Parallel()
+
+	s := NewMemoryStorage()
+	ctx := t.Context()
+	must(t, s.UnmarshalJSON([]byte(`{
+		"format": 1,
+		"databases": {"000000000000/db": {"Name": "db", "CatalogId": "000000000000"}},
+		"tables": {"000000000000/db/old": {"Name": "old", "DatabaseName": "db", "CatalogId": "000000000000",
+			"VersionId": "0", "PartitionKeys": [{"Name": "k", "Type": "char("}]}}
+	}`)))
+
+	keys := []Column{{Name: "k", Type: "char("}}
+
+	for name, err := range map[string]error{
+		"CreateTable":          s.CreateTable(ctx, "", "db", &TableInput{Name: "t", PartitionKeys: keys}),
+		"UpdateTable":          s.UpdateTable(ctx, "", "db", &TableInput{Name: "old", PartitionKeys: keys}, "", false),
+		"CreatePartitionIndex": s.CreatePartitionIndex(ctx, "", "db", "old", PartitionIndex{IndexName: "i", Keys: []string{"k"}}),
+	} {
+		var glueErr *Error
+		if !errors.As(err, &glueErr) || glueErr.Code != errInvalidInput {
+			t.Errorf("%s with a key of type char( = %v, want %s", name, err, errInvalidInput)
+		}
+	}
+
+	// Types that can be read stay as they are sent.
+	must(t, s.CreateTable(ctx, "", "db", &TableInput{Name: "t", PartitionKeys: []Column{
+		{Name: "a", Type: "decimal(10,2)"}, {Name: "b", Type: "varchar(8)"}, {Name: "c", Type: "anything"},
+	}}))
 }

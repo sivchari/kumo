@@ -18,6 +18,10 @@ func (s *MemoryStorage) CreateTable(_ context.Context, catalogID, databaseName s
 		return err
 	}
 
+	if err := validateKeyTypes(input.PartitionKeys); err != nil {
+		return err
+	}
+
 	if err := validateIndexes(input.PartitionIndexes, input.PartitionKeys); err != nil {
 		return err
 	}
@@ -191,6 +195,10 @@ func (s *MemoryStorage) GetTables(_ context.Context, catalogID, databaseName str
 func (s *MemoryStorage) UpdateTable(_ context.Context, catalogID, databaseName string, input *TableInput, versionID string, skipArchive bool) error {
 	if input == nil {
 		return invalidInput("TableInput is required")
+	}
+
+	if err := validateKeyTypes(input.PartitionKeys); err != nil {
+		return err
 	}
 
 	s.mu.Lock()
