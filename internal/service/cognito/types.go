@@ -71,6 +71,7 @@ type UserPool struct {
 	Tags                  map[string]string
 	DeletionProtection    string
 	UsernameConfiguration *UsernameConfiguration
+	AliasAttributes       []string
 	// Schema holds the attributes that CreateUserPool declared, as responses
 	// give them.
 	Schema     []SchemaAttributeOutput
@@ -214,8 +215,9 @@ type CreateUserPoolRequest struct {
 	UsernameConfiguration *UsernameConfiguration `json:"UsernameConfiguration,omitempty"`
 	// Schema is given as responses give it, but with custom attributes named
 	// without their prefix.
-	Schema []SchemaAttributeOutput `json:"Schema,omitempty"`
-	Region string                  `json:"-"`
+	Schema          []SchemaAttributeOutput `json:"Schema,omitempty"`
+	AliasAttributes []string                `json:"AliasAttributes,omitempty"`
+	Region          string                  `json:"-"`
 }
 
 // UserPoolSettings are the settings that both CreateUserPool and UpdateUserPool
