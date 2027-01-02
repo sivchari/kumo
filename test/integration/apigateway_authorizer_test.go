@@ -5,6 +5,7 @@ package integration
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"sync/atomic"
 	"testing"
@@ -151,6 +152,127 @@ func TestExecuteAPIAuthorizer(t *testing.T) {
 	// The request without an identity source never reaches the authorizer.
 	if n := calls.Load(); n != 5 {
 		t.Errorf("authorizer invoked %d times, want 5", n)
+	}
+}
+
+// authorizedAPI wires GET /items/{id}, authorized by authorizer under
+// authorizationType, to a function that answers with its event, deploys it to
+// the dev stage and returns the API id.
+func authorizedAPI(
+	t *testing.T, client *apigateway.Client, authorizationType string, scopes []string,
+	authorizer *apigateway.CreateAuthorizerInput,
+) string {
+	t.Helper()
+
+	api := createRestAPI(t, client, "authorized-api")
+	items := childResource(t, client, api.Id, rootResourceID(t, client, api.Id), "items")
+	item := childResource(t, client, api.Id, aws.ToString(items), "{id}")
+
+	authorizer.RestApiId, authorizer.Name = api.Id, aws.String("authorizer")
+
+	created, err := client.CreateAuthorizer(t.Context(), authorizer)
+	if err != nil {
+		t.Fatalf("CreateAuthorizer: %v", err)
+	}
+
+	if _, err := client.PutMethod(t.Context(), &apigateway.PutMethodInput{
+		RestApiId: api.Id, ResourceId: item, HttpMethod: aws.String(http.MethodGet),
+		AuthorizationType: aws.String(authorizationType), AuthorizerId: created.Id, AuthorizationScopes: scopes,
+	}); err != nil {
+		t.Fatalf("PutMethod: %v", err)
+	}
+
+	if _, err := client.PutIntegration(t.Context(), &apigateway.PutIntegrationInput{
+		RestApiId: api.Id, ResourceId: item, HttpMethod: aws.String(http.MethodGet),
+		Type: types.IntegrationTypeAwsProxy, IntegrationHttpMethod: aws.String(http.MethodPost),
+		Uri: aws.String(lambdaAuthorizerURI(lambdaBackend(t, "authorized-backend", echoEvent))),
+	}); err != nil {
+		t.Fatalf("PutIntegration: %v", err)
+	}
+
+	if _, err := client.CreateDeployment(t.Context(), &apigateway.CreateDeploymentInput{
+		RestApiId: api.Id, StageName: aws.String("dev"),
+	}); err != nil {
+		t.Fatalf("CreateDeployment: %v", err)
+	}
+
+	return aws.ToString(api.Id)
+}
+
+// authorizerContextOf calls GET /dev/items/7 with auth as the Authorization
+// header and returns the requestContext.authorizer the backend received, or nil
+// and the status when the call was refused.
+func authorizerContextOf(t *testing.T, apiID, auth string) (int, map[string]any) {
+	t.Helper()
+
+	header := http.Header{}
+	if auth != "" {
+		header.Set("Authorization", auth)
+	}
+
+	resp, body := invokeAPI(t, http.MethodGet, apiID, "/dev/items/7", "", header)
+	if resp.StatusCode != http.StatusOK {
+		return resp.StatusCode, nil
+	}
+
+	event := decodeProxyEvent(t, resp, body)
+	requestContext, _ := event["requestContext"].(map[string]any)
+	authorizer, _ := requestContext["authorizer"].(map[string]any)
+
+	return resp.StatusCode, authorizer
+}
+
+// contextAuthorizer is a function that allows the caller its Authorization
+// header names, and hands the backend context about it.
+func contextAuthorizer(w http.ResponseWriter, r *http.Request) {
+	var event struct {
+		Headers   map[string]string `json:"headers"`
+		MethodArn string            `json:"methodArn"`
+		Path      string            `json:"path"`
+	}
+
+	_ = json.NewDecoder(r.Body).Decode(&event)
+
+	context := map[string]any{"path": event.Path, "count": 3, "admin": true}
+	if event.Headers["Authorization"] == "nested" {
+		context["groups"] = []string{"a"}
+	}
+
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"principalId": event.Headers["Authorization"],
+		"context":     context,
+		"policyDocument": map[string]any{
+			"Version": "2012-10-17",
+			"Statement": []map[string]any{
+				{"Action": "execute-api:Invoke", "Effect": "Allow", "Resource": event.MethodArn},
+			},
+		},
+	})
+}
+
+// The backend receives who the authorizer said the caller is, its context values
+// as strings; a context holding a list is a broken authorizer.
+// https://docs.aws.amazon.com/apigateway/latest/developerguide/api-gateway-lambda-authorizer-output.html
+func TestExecuteAPIAuthorizer_Context(t *testing.T) {
+	client := executeAPIClient(t)
+	apiID := authorizedAPI(t, client, "CUSTOM", nil, &apigateway.CreateAuthorizerInput{
+		Type:                         types.AuthorizerTypeRequest,
+		AuthorizerUri:                aws.String(lambdaAuthorizerURI(lambdaBackend(t, "context-authorizer", contextAuthorizer))),
+		IdentitySource:               aws.String("method.request.header.Authorization"),
+		AuthorizerResultTtlInSeconds: aws.Int32(300),
+	})
+
+	want := map[string]any{"principalId": "ann", "path": "/items/7", "count": "3", "admin": "true"}
+
+	// The second answer comes from the cache.
+	for range 2 {
+		if status, got := authorizerContextOf(t, apiID, "ann"); !maps.Equal(got, want) {
+			t.Errorf("requestContext.authorizer = %v (%d), want %v", got, status, want)
+		}
+	}
+
+	if status, got := authorizerContextOf(t, apiID, "nested"); status != http.StatusInternalServerError {
+		t.Errorf("context with a list = %d %v, want 500", status, got)
 	}
 }
 

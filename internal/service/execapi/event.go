@@ -53,6 +53,8 @@ type requestContextV1 struct {
 	APIID        string `json:"apiId"`
 	Stage        string `json:"stage"`
 	RequestID    string `json:"requestId"`
+	// Authorizer is absent from a request no authorizer allowed.
+	Authorizer map[string]any `json:"authorizer,omitempty"`
 }
 
 // buildEventV1 builds the payload-1.0 proxy event from the HTTP request.
@@ -78,6 +80,7 @@ func buildEventV1(r *http.Request, req *Request, body []byte) ([]byte, error) {
 			APIID:        req.APIID,
 			Stage:        req.Stage,
 			RequestID:    uuid.New().String(),
+			Authorizer:   req.Authorizer.payload1(),
 		},
 	}
 
@@ -127,10 +130,24 @@ type httpV2 struct {
 	UserAgent string `json:"userAgent"`
 }
 
-// AuthorizerContext is the requestContext.authorizer block for a route
-// protected by an authorizer. Only the JWT authorizer shape is emulated.
+// AuthorizerContext is the requestContext.authorizer block of a request an
+// authorizer allowed. It marshals as the block of a payload 2.0 event.
 type AuthorizerContext struct {
 	JWT *JWTAuthorizerClaims `json:"jwt,omitempty"`
+	// REST is the whole block as a REST API hands it to an integration.
+	REST map[string]any `json:"-"`
+}
+
+// payload1 returns the requestContext.authorizer of a payload 1.0 event.
+func (a *AuthorizerContext) payload1() map[string]any {
+	switch {
+	case a == nil:
+		return nil
+	case a.JWT != nil:
+		return map[string]any{"claims": a.JWT.Claims, "scopes": a.JWT.Scopes}
+	default:
+		return a.REST
+	}
 }
 
 // JWTAuthorizerClaims is requestContext.authorizer.jwt: the validated

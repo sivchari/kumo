@@ -1,6 +1,7 @@
 package apigateway
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -88,7 +89,52 @@ func (s *Service) authorize(r *http.Request, apiID, stage string, resolved *reso
 		return status
 	}
 
-	return evaluateAuthorizerResponse(payload, methodArn)
+	if status := evaluateAuthorizerResponse(payload, methodArn); status != 0 {
+		return status
+	}
+
+	values, ok := authorizerContext(payload)
+	if !ok {
+		slog.Error("execute-api: authorizer context holds an object or a list", "payload", string(payload))
+
+		return http.StatusInternalServerError
+	}
+
+	resolved.authorizer = &execapi.AuthorizerContext{REST: values}
+
+	return 0
+}
+
+// authorizerContext returns the requestContext.authorizer of a request the
+// response allows: the principal, and the context values as strings, which is
+// how an integration receives them. It reports false for a value that is an
+// object or a list, which AWS does not accept.
+// https://docs.aws.amazon.com/apigateway/latest/developerguide/api-gateway-lambda-authorizer-output.html
+func authorizerContext(payload []byte) (map[string]any, bool) {
+	var out AuthorizerOutput
+
+	decoder := json.NewDecoder(bytes.NewReader(payload))
+	decoder.UseNumber()
+
+	if err := decoder.Decode(&out); err != nil {
+		return nil, false
+	}
+
+	values := make(map[string]any, len(out.Context)+1)
+
+	for key, value := range out.Context {
+		switch value := value.(type) {
+		case nil:
+		case string, bool, json.Number:
+			values[key] = fmt.Sprint(value)
+		default:
+			return nil, false
+		}
+	}
+
+	values["principalId"] = out.PrincipalID
+
+	return values, true
 }
 
 // authorizerPayload returns the authorizer function's response, served from the
