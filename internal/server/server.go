@@ -302,6 +302,12 @@ func (s *Server) newHTTPServer(handler http.Handler) *http.Server {
 	}
 	srv.RegisterOnShutdown(cancel)
 
+	// AWS SDKs that stream, such as the asynchronous Kinesis client of Java,
+	// speak HTTP/2 to a plain endpoint from the first byte.
+	srv.Protocols = new(http.Protocols)
+	srv.Protocols.SetHTTP1(true)
+	srv.Protocols.SetUnencryptedHTTP2(true)
+
 	return srv
 }
 
