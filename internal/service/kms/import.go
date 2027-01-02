@@ -687,6 +687,10 @@ func (s *MemoryStorage) stopTimers() {
 	for keyID := range s.deletions {
 		s.stopDeletionLocked(keyID)
 	}
+
+	for keyID := range s.rotations {
+		s.stopRotationLocked(keyID)
+	}
 }
 
 // armLoadedExpiries schedules the expiry of material restored from disk, so

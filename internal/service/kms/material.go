@@ -399,16 +399,7 @@ func (s *MemoryStorage) RotateKeyOnDemand(_ context.Context, keyID string) (*Key
 		key.Materials = append(key.Materials, next)
 	}
 
-	if current := key.currentMaterial(); current != nil {
-		current.State = keyMaterialStateNonCurrent
-	}
-
-	rotatedAt := time.Now()
-	next.State = keyMaterialStateCurrent
-	next.RotationDate = &rotatedAt
-	next.RotationType = rotationTypeOnDemand
-
-	key.syncMaterialState()
+	key.makeCurrent(next, rotationTypeOnDemand, time.Now())
 	s.saveLocked()
 
 	return key.snapshot(), nil

@@ -157,7 +157,8 @@ const (
 
 // Rotation types of the RotationsListEntry API reference.
 const (
-	rotationTypeOnDemand = "ON_DEMAND"
+	rotationTypeOnDemand  = "ON_DEMAND"
+	rotationTypeAutomatic = "AUTOMATIC"
 )
 
 // KeyMaterialRecord is one key material of a symmetric encryption key. The
