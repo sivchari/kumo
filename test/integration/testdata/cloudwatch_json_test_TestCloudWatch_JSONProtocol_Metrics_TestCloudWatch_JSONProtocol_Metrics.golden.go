@@ -5,9 +5,6 @@
         "Id": "q1",
         "Label": "Latency",
         "StatusCode": "Complete",
-        "Timestamps": [
-          1760608800.5
-        ],
         "Values": [
           7
         ]
@@ -28,7 +25,7 @@
     "Datapoints": [
       {
         "Sum": 7,
-        "Timestamp": 1760608800.5
+        "Unit": "None"
       }
     ],
     "Label": "Latency"

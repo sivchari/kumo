@@ -26,6 +26,7 @@ const (
 	errInvalidAction        = "InvalidAction"
 	errResourceNotFound     = "ResourceNotFound"
 	errInvalidNextToken     = "InvalidNextToken"
+	errInvalidCombination   = "InvalidParameterCombination"
 )
 
 // Action names, shared with service.go's action registration and the CBOR
@@ -728,6 +729,8 @@ func (s *Service) GetMetricStatisticsCBOR(w http.ResponseWriter, r *http.Request
 		Period:     req.Period,
 		Statistics: req.Statistics,
 		Unit:       req.Unit,
+
+		ExtendedStatistics: req.ExtendedStatistics,
 	}
 
 	result, err := s.storage.GetMetricStatistics(r.Context(), storageReq)
@@ -749,6 +752,8 @@ func (s *Service) GetMetricStatisticsCBOR(w http.ResponseWriter, r *http.Request
 			Minimum:     dp.Minimum,
 			Maximum:     dp.Maximum,
 			Unit:        dp.Unit,
+
+			ExtendedStatistics: dp.ExtendedStatistics,
 		}
 	}
 

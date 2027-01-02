@@ -7,8 +7,20 @@
       "Minimum": 1,
       "SampleCount": 3,
       "Sum": 9,
-      "Timestamp": "2027-01-02T15:29:43.539+09:00",
+      "Timestamp": "2027-01-02T15:27:00+09:00",
       "Unit": "Milliseconds"
+    }
+  ],
+  "counts": [
+    {
+      "Average": 1.9,
+      "ExtendedStatistics": null,
+      "Maximum": 10,
+      "Minimum": 1,
+      "SampleCount": 10,
+      "Sum": 19,
+      "Timestamp": "2027-01-02T15:27:00+09:00",
+      "Unit": "None"
     }
   ],
   "earlier": null,
@@ -16,12 +28,12 @@
     {
       "Average": 5,
       "ExtendedStatistics": null,
-      "Maximum": null,
-      "Minimum": null,
-      "SampleCount": null,
-      "Sum": null,
-      "Timestamp": "2027-01-02T15:29:43.539+09:00",
-      "Unit": ""
+      "Maximum": 9,
+      "Minimum": 1,
+      "SampleCount": 4,
+      "Sum": 20,
+      "Timestamp": "2027-01-02T15:27:00+09:00",
+      "Unit": "None"
     }
   ],
   "sumOnly": [
@@ -32,7 +44,7 @@
       "Minimum": null,
       "SampleCount": null,
       "Sum": 9,
-      "Timestamp": "2027-01-02T15:29:43.539+09:00",
+      "Timestamp": "2027-01-02T15:27:00+09:00",
       "Unit": "Milliseconds"
     }
   ]

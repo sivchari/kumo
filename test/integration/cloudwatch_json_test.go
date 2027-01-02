@@ -9,9 +9,11 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"encoding/xml"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -193,37 +195,45 @@ func TestCloudWatch_JSONProtocol_Alarm(t *testing.T) {
 
 func TestCloudWatch_JSONProtocol_Metrics(t *testing.T) {
 	namespace := uniqueName("Kumo/JSONProtocol")
+	minute := time.Now().Add(-time.Hour).Truncate(time.Minute).Unix()
+	window := fmt.Sprintf(`"StartTime": %d, "EndTime": %d`, minute, minute+60)
 
-	postCloudWatchJSON(t.Context(), t, "PutMetricData", `{
-		"Namespace": "`+namespace+`",
-		"MetricData": [{"MetricName": "Latency", "Timestamp": 1760608800.5, "Value": 7}]
-	}`)
+	// A time in seconds with a fraction, as the JavaScript SDK sends it.
+	postCloudWatchJSON(t.Context(), t, "PutMetricData", fmt.Sprintf(`{
+		"Namespace": %q,
+		"MetricData": [{"MetricName": "Latency", "Timestamp": %d.5, "Value": 7}]
+	}`, namespace, minute))
 
-	data := postCloudWatchJSON(t.Context(), t, "GetMetricData", `{
-		"StartTime": 1760608700,
-		"EndTime": 1760608900,
+	data := postCloudWatchJSON(t.Context(), t, "GetMetricData", fmt.Sprintf(`{%s,
 		"MetricDataQueries": [{
 			"Id": "q1",
-			"MetricStat": {
-				"Metric": {"Namespace": "`+namespace+`", "MetricName": "Latency"},
-				"Period": 60,
-				"Stat": "Sum"
-			}
+			"MetricStat": {"Metric": {"Namespace": %q, "MetricName": "Latency"}, "Period": 60, "Stat": "Sum"}
 		}]
-	}`)
+	}`, window, namespace))
 
-	statistics := postCloudWatchJSON(t.Context(), t, "GetMetricStatistics", `{
-		"Namespace": "`+namespace+`",
-		"MetricName": "Latency",
-		"StartTime": 1760608700,
-		"EndTime": 1760608900,
-		"Period": 300,
-		"Statistics": ["Sum"]
-	}`)
+	statistics := postCloudWatchJSON(t.Context(), t, "GetMetricStatistics", fmt.Sprintf(`{%s,
+		"Namespace": %q, "MetricName": "Latency", "Period": 300, "Statistics": ["Sum"]
+	}`, window, namespace))
 
 	listed := postCloudWatchJSON(t.Context(), t, "ListMetrics", `{"Namespace": "`+namespace+`"}`)
 
-	golden.New(t, golden.WithIgnoreFields("Namespace")).Assert(t.Name(), map[string]any{
+	// Both are stamped with the start of the period, in seconds.
+	var stamps struct {
+		MetricDataResults []struct{ Timestamps []float64 }
+		Datapoints        []struct{ Timestamp float64 }
+	}
+	for _, body := range [][]byte{data, statistics} {
+		if err := json.Unmarshal(body, &stamps); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if want := float64(minute); len(stamps.MetricDataResults) != 1 || len(stamps.Datapoints) != 1 ||
+		!slices.Equal(stamps.MetricDataResults[0].Timestamps, []float64{want}) || stamps.Datapoints[0].Timestamp != want {
+		t.Errorf("timestamps = %+v, want %v", stamps, want)
+	}
+
+	golden.New(t, golden.WithIgnoreFields("Namespace", "Timestamp", "Timestamps")).Assert(t.Name(), map[string]any{
 		"data":       jsonValue(t, data),
 		"statistics": jsonValue(t, statistics),
 		"listed":     jsonValue(t, listed),
@@ -338,9 +348,10 @@ func TestCloudWatch_QueryProtocol_Metrics(t *testing.T) {
 
 	postCloudWatchQuery(ctx, t, "ListMetrics", url.Values{"Namespace": {namespace}}, &listed)
 
-	// The golden ignores Timestamps.
-	if len(data.Results) != 1 || len(data.Results[0].Timestamps) != 1 || data.Results[0].Timestamps[0] != timestamp {
-		t.Errorf("GetMetricData results = %+v, want one at %s", data.Results, timestamp)
+	// The golden ignores Timestamps, which are the starts of the periods.
+	want := minute.Format(time.RFC3339)
+	if len(data.Results) != 1 || !slices.Equal(data.Results[0].Timestamps, []string{want}) {
+		t.Errorf("GetMetricData results = %+v, want one at %s", data.Results, want)
 	}
 
 	golden.New(t, golden.WithIgnoreFields("Timestamps")).Assert(t.Name(), structValue(t, map[string]any{

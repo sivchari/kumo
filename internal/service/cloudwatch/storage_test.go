@@ -86,8 +86,11 @@ func TestMemoryStorage_SurvivesRestart(t *testing.T) {
 
 	svc = restartService(t, svc, dir)
 
+	statistics := fmt.Sprintf(`{"Namespace": "Kumo/Test", "MetricName": "Latency", "Statistics": ["Sum"],
+		"StartTime": %d, "EndTime": %d, "Period": 3600}`, time.Now().Unix()-600, time.Now().Unix()+600)
+
 	for action, want := range map[string][2]string{
-		actionGetMetricStatistics: {`{"Namespace": "Kumo/Test", "MetricName": "Latency", "Statistics": ["Sum"]}`, `"Sum":7`},
+		actionGetMetricStatistics: {statistics, `"Sum":7`},
 		actionDescribeAlarms:      {`{}`, `"StateValue":"ALARM"`},
 		actionListTagsForResource: {`{"ResourceARN": "` + arn + `"}`, `{"Key":"env","Value":"test"}`},
 	} {
