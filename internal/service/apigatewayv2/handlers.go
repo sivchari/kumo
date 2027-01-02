@@ -835,7 +835,7 @@ func getErrorStatus(code string) int {
 	switch code {
 	case errNotFound:
 		return http.StatusNotFound
-	case "ConflictException":
+	case errConflict:
 		return http.StatusConflict
 	case errBadRequest:
 		return http.StatusBadRequest

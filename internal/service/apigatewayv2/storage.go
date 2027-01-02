@@ -17,6 +17,7 @@ import (
 const (
 	errNotFound   = "NotFoundException"
 	errBadRequest = "BadRequestException"
+	errConflict   = "ConflictException"
 )
 
 // Not-found messages, one per resource kind.
@@ -226,6 +227,10 @@ func (s *MemoryStorage) CreateAPI(_ context.Context, req *CreateAPIRequest) (*AP
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	if err := checkAPI(req); err != nil {
+		return nil, err
+	}
+
 	id := generateID()
 
 	routeSelectionExpression := req.RouteSelectionExpression
@@ -256,6 +261,10 @@ func (s *MemoryStorage) CreateAPI(_ context.Context, req *CreateAPIRequest) (*AP
 		Integrations: make(map[string]*Integration),
 		Stages:       make(map[string]*Stage),
 		Deployments:  make(map[string]*Deployment),
+	}
+
+	if api.ProtocolType == protocolHTTP && req.Target != "" {
+		s.APIs[id].quickCreate(req)
 	}
 
 	s.saveLocked()
@@ -368,6 +377,14 @@ func (s *MemoryStorage) CreateRoute(_ context.Context, apiID string, req *Create
 		return nil, &ServiceError{Code: errNotFound, Message: msgInvalidAPIID}
 	}
 
+	if err := data.checkRouteKey("", req.RouteKey); err != nil {
+		return nil, err
+	}
+
+	if err := data.checkRouteTarget(req.Target); err != nil {
+		return nil, err
+	}
+
 	id := generateID()
 
 	route := &Route{
@@ -441,6 +458,10 @@ func (s *MemoryStorage) UpdateRoute(_ context.Context, apiID, routeID string, re
 	route, exists := data.Routes[routeID]
 	if !exists {
 		return nil, &ServiceError{Code: errNotFound, Message: msgInvalidRouteID}
+	}
+
+	if err := data.checkRouteChange(route, req); err != nil {
+		return nil, err
 	}
 
 	if req.RouteKey != "" {
@@ -787,6 +808,10 @@ func (s *MemoryStorage) DeleteIntegration(_ context.Context, apiID, integrationI
 		return &ServiceError{Code: errNotFound, Message: msgInvalidIntegrationID}
 	}
 
+	if err := data.checkIntegrationUnused(integrationID); err != nil {
+		return err
+	}
+
 	delete(data.Integrations, integrationID)
 
 	s.saveLocked()
@@ -805,7 +830,11 @@ func (s *MemoryStorage) CreateStage(_ context.Context, apiID string, req *Create
 	}
 
 	if _, exists := data.Stages[req.StageName]; exists {
-		return nil, &ServiceError{Code: "ConflictException", Message: "Stage already exists"}
+		return nil, &ServiceError{Code: errConflict, Message: "Stage already exists"}
+	}
+
+	if req.DeploymentID != "" && data.Deployments[req.DeploymentID] == nil {
+		return nil, badRequest("Deployment " + req.DeploymentID + " does not exist")
 	}
 
 	now := time.Now().UTC()
@@ -946,28 +975,39 @@ func (s *MemoryStorage) CreateDeployment(_ context.Context, apiID string, req *C
 		return nil, &ServiceError{Code: errNotFound, Message: msgInvalidAPIID}
 	}
 
-	id := generateID()
-
-	deployment := &Deployment{
-		DeploymentID:     id,
-		Description:      req.Description,
-		DeploymentStatus: deploymentStatusDeployed,
-		CreatedDate:      time.Now().UTC(),
+	if req.StageName != "" && data.Stages[req.StageName] == nil {
+		return nil, &ServiceError{Code: errNotFound, Message: msgInvalidStageID}
 	}
 
-	data.Deployments[id] = deployment
+	if err := data.checkDeployable(); err != nil {
+		return nil, err
+	}
+
+	deployment := data.deploy(req.Description)
 
 	// If a stage name is specified, associate the deployment with it.
 	if req.StageName != "" {
-		if stage, ok := data.Stages[req.StageName]; ok {
-			stage.DeploymentID = id
-			stage.LastUpdatedDate = time.Now().UTC()
-		}
+		stage := data.Stages[req.StageName]
+		stage.DeploymentID = deployment.DeploymentID
+		stage.LastUpdatedDate = time.Now().UTC()
 	}
 
 	s.saveLocked()
 
 	return deployment.clone(), nil
+}
+
+// deploy adds a deployment of the API as it is now.
+func (d *APIData) deploy(description string) *Deployment {
+	deployment := &Deployment{
+		DeploymentID:     generateID(),
+		Description:      description,
+		DeploymentStatus: deploymentStatusDeployed,
+		CreatedDate:      time.Now().UTC(),
+	}
+	d.Deployments[deployment.DeploymentID] = deployment
+
+	return deployment
 }
 
 // GetDeployment returns a deployment by ID.
@@ -1018,6 +1058,10 @@ func (s *MemoryStorage) DeleteDeployment(_ context.Context, apiID, deploymentID 
 
 	if _, exists := data.Deployments[deploymentID]; !exists {
 		return &ServiceError{Code: errNotFound, Message: "Invalid deployment identifier specified"}
+	}
+
+	if err := data.checkDeploymentUnused(deploymentID); err != nil {
+		return err
 	}
 
 	delete(data.Deployments, deploymentID)
