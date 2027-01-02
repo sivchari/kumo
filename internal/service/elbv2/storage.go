@@ -91,6 +91,9 @@ type Storage interface {
 	DescribeListeners(ctx context.Context, listenerArns []string, lbArn string) ([]*Listener, error)
 	ModifyListener(ctx context.Context, listenerArn string, port int, protocol string, defaultActions []Action) (*Listener, error)
 	ModifyListenerSecurity(ctx context.Context, listenerArn string, security ListenerSecurity) (*Listener, error)
+	AddListenerCertificates(ctx context.Context, listenerArn string, certificates []string) error
+	RemoveListenerCertificates(ctx context.Context, listenerArn string, certificates []string) error
+	DescribeListenerCertificates(ctx context.Context, listenerArn string) ([]ListenerCertificate, error)
 	DescribeListenerAttributes(ctx context.Context, listenerArn string) (map[string]string, error)
 	ModifyListenerAttributes(ctx context.Context, listenerArn string, attrs map[string]string) (map[string]string, error)
 	DescribeTargetHealth(ctx context.Context, targetGroupArn string, targets []Target) ([]TargetDescription, error)
@@ -324,6 +327,7 @@ func (l *Listener) clone() *Listener {
 	out.DefaultRuleTags = maps.Clone(l.DefaultRuleTags)
 	out.Attributes = maps.Clone(l.Attributes)
 	out.Rules = slices.Clone(l.Rules)
+	out.AdditionalCertificates = slices.Clone(l.AdditionalCertificates)
 
 	for i := range out.Rules {
 		out.Rules[i] = out.Rules[i].clone()
@@ -1550,11 +1554,16 @@ const (
 	defaultMutualMode = "off"
 )
 
+func (l *Listener) isSecure() bool {
+	return l.Protocol == protocolHTTPS || l.Protocol == "TLS"
+}
+
 // completeSecurity drops the TLS settings of a listener that does not use TLS,
 // and gives one that does the defaults of what it lacks.
 func (l *Listener) completeSecurity() {
-	if l.Protocol != protocolHTTPS && l.Protocol != "TLS" {
+	if !l.isSecure() {
 		l.ListenerSecurity = ListenerSecurity{}
+		l.AdditionalCertificates = nil
 
 		return
 	}
