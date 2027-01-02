@@ -228,7 +228,7 @@ func TestValidateRotationRules_Limits(t *testing.T) {
 		{days: 1001, want: days},
 		{days: -1, want: days},
 		{days: 30, schedule: rateDaily, want: both},
-		{schedule: rateDaily, duration: "3", want: hours},
+		{schedule: rateDaily, duration: "3d", want: hours},
 		{schedule: rateDaily, duration: "100h", want: hours},
 		{schedule: "rate(23 hours)"},
 		{schedule: "rate(3 hours)", want: rateInHours},
