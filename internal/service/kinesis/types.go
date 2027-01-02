@@ -355,6 +355,82 @@ type ChildShard struct {
 	HashKeyRange HashKeyRange `json:"HashKeyRange"`
 }
 
+// EmptyRequest is the request of an operation that takes nothing.
+type EmptyRequest struct{}
+
+// UpdateStreamModeRequest is the request for UpdateStreamMode.
+type UpdateStreamModeRequest struct {
+	StreamARN           string             `json:"StreamARN"`
+	StreamModeDetails   *StreamModeDetails `json:"StreamModeDetails"`
+	WarmThroughputMiBps *int32             `json:"WarmThroughputMiBps,omitempty"`
+}
+
+// UpdateMaxRecordSizeRequest is the request for UpdateMaxRecordSize.
+type UpdateMaxRecordSizeRequest struct {
+	StreamARN          string `json:"StreamARN"`
+	MaxRecordSizeInKiB int32  `json:"MaxRecordSizeInKiB"`
+}
+
+// UpdateStreamWarmThroughputRequest is the request for
+// UpdateStreamWarmThroughput.
+type UpdateStreamWarmThroughputRequest struct {
+	StreamName          string `json:"StreamName,omitempty"`
+	StreamARN           string `json:"StreamARN,omitempty"`
+	WarmThroughputMiBps *int32 `json:"WarmThroughputMiBps"`
+}
+
+// UpdateStreamWarmThroughputResponse is the response for
+// UpdateStreamWarmThroughput.
+type UpdateStreamWarmThroughputResponse struct {
+	StreamName     string         `json:"StreamName"`
+	StreamARN      string         `json:"StreamARN"`
+	WarmThroughput WarmThroughput `json:"WarmThroughput"`
+}
+
+// DescribeLimitsResponse is the response for DescribeLimits.
+type DescribeLimitsResponse struct {
+	ShardLimit               int32 `json:"ShardLimit"`
+	OpenShardCount           int32 `json:"OpenShardCount"`
+	OnDemandStreamCount      int32 `json:"OnDemandStreamCount"`
+	OnDemandStreamCountLimit int32 `json:"OnDemandStreamCountLimit"`
+}
+
+// ThroughputCommitment is a minimum throughput billing commitment.
+type ThroughputCommitment struct {
+	Status               string    `json:"Status"`
+	StartedAt            timestamp `json:"StartedAt,omitempty"`
+	EndedAt              timestamp `json:"EndedAt,omitempty"`
+	EarliestAllowedEndAt timestamp `json:"EarliestAllowedEndAt,omitempty"`
+}
+
+// AccountSettingsResponse is the response for DescribeAccountSettings and
+// UpdateAccountSettings.
+type AccountSettingsResponse struct {
+	MinimumThroughputBillingCommitment ThroughputCommitment `json:"MinimumThroughputBillingCommitment"`
+}
+
+// UpdateAccountSettingsRequest is the request for UpdateAccountSettings.
+type UpdateAccountSettingsRequest struct {
+	MinimumThroughputBillingCommitment *ThroughputCommitment `json:"MinimumThroughputBillingCommitment"`
+}
+
+// EnhancedMonitoringRequest is the request for EnableEnhancedMonitoring and
+// DisableEnhancedMonitoring.
+type EnhancedMonitoringRequest struct {
+	StreamName        string   `json:"StreamName,omitempty"`
+	StreamARN         string   `json:"StreamARN,omitempty"`
+	ShardLevelMetrics []string `json:"ShardLevelMetrics"`
+}
+
+// EnhancedMonitoringResponse is the response for EnableEnhancedMonitoring and
+// DisableEnhancedMonitoring.
+type EnhancedMonitoringResponse struct {
+	StreamName               string   `json:"StreamName"`
+	StreamARN                string   `json:"StreamARN"`
+	CurrentShardLevelMetrics []string `json:"CurrentShardLevelMetrics"`
+	DesiredShardLevelMetrics []string `json:"DesiredShardLevelMetrics"`
+}
+
 // StreamRetentionPeriodRequest is the request for
 // IncreaseStreamRetentionPeriod and DecreaseStreamRetentionPeriod.
 type StreamRetentionPeriodRequest struct {
