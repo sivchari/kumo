@@ -81,6 +81,8 @@ type Listener struct {
 	DefaultActions  []Action
 	Rules           []Rule
 	Tags            map[string]string
+	// DefaultRuleTags are the tags of the default rule, which is not in Rules.
+	DefaultRuleTags map[string]string `json:",omitempty"`
 	ListenerSecurity
 }
 
