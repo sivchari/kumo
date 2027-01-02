@@ -3,8 +3,18 @@ package apigateway
 // What API Gateway reports for a member a request leaves out.
 const (
 	apiKeySourceHeader     = "HEADER"
+	apiKeySourceAuthorizer = "AUTHORIZER"
 	endpointTypeEdge       = "EDGE"
+	endpointTypeRegional   = "REGIONAL"
+	endpointTypePrivate    = "PRIVATE"
 	connectionTypeInternet = "INTERNET"
+
+	// The settings of a method whose stage has changed only some of them.
+	loggingLevelOff             = "OFF"
+	defaultBurstLimit           = 5000
+	defaultRateLimit            = 10000
+	defaultCacheTTL             = 300
+	defaultCacheControlStrategy = "SUCCEED_WITH_RESPONSE_HEADER"
 )
 
 // endpointConfigurationOf returns the endpoint configuration of a new REST API,

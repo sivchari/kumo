@@ -541,7 +541,8 @@ func toRestAPIResponse(api *RestAPI) *CreateRestAPIResponse {
 func toResourceResponse(res *Resource) *ResourceResponse {
 	methods := make(map[string]MethodOutput)
 
-	for k, m := range res.ResourceMethods {
+	for k := range res.ResourceMethods {
+		m := res.ResourceMethods[k]
 		methods[k] = *toMethodOutput(&m)
 	}
 
@@ -563,6 +564,10 @@ func toMethodOutput(m *Method) *MethodOutput {
 		APIKeyRequired:      m.APIKeyRequired,
 		AuthorizationScopes: m.AuthorizationScopes,
 		OperationName:       m.OperationName,
+		RequestParameters:   m.RequestParameters,
+		RequestModels:       m.RequestModels,
+		RequestValidatorID:  m.RequestValidatorID,
+		MethodResponses:     m.MethodResponses,
 	}
 
 	if m.MethodIntegration != nil {
@@ -587,6 +592,9 @@ func toIntegrationOutput(i *Integration) *IntegrationOutput {
 		CacheKeyParameters:  i.CacheKeyParameters,
 		RequestParameters:   i.RequestParameters,
 		RequestTemplates:    i.RequestTemplates,
+		Credentials:         i.Credentials,
+
+		IntegrationResponses: i.IntegrationResponses,
 	}
 }
 
@@ -611,6 +619,9 @@ func toStageResponse(s *Stage) *StageResponse {
 		LastUpdatedDate:     float64(s.LastUpdatedDate.Unix()),
 		Tags:                s.Tags,
 		Variables:           s.Variables,
+		TracingEnabled:      s.TracingEnabled,
+		AccessLogSettings:   s.AccessLogSettings,
+		MethodSettings:      s.MethodSettings,
 	}
 }
 
@@ -647,6 +658,7 @@ func toAuthorizerResponse(a *Authorizer) *AuthorizerResponse {
 		IdentitySource:               a.IdentitySource,
 		IdentityValidationExpression: a.IdentityValidationExpression,
 		AuthorizerResultTTLInSeconds: a.AuthorizerResultTTLInSeconds,
+		AuthorizerCredentials:        a.AuthorizerCredentials,
 	}
 }
 

@@ -129,6 +129,42 @@ func callWithAuthorization(t *testing.T, apiID, auth string) (int, string) {
 	return resp.StatusCode, body
 }
 
+// A stage keeps the authorizers it was deployed with until it is deployed
+// again.
+// https://docs.aws.amazon.com/apigateway/latest/developerguide/updating-api.html
+func TestExecuteAPIAuthorizer_ServesDeployed(t *testing.T) {
+	client := executeAPIClient(t)
+	apiID, _ := buildAuthorizerAPI(t, client, 0)
+	denyFn := lambdaBackend(t, "authorizer-deny", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("X-Amz-Function-Error", "Unhandled")
+		_, _ = w.Write([]byte(`{"errorMessage":"Unauthorized"}`))
+	})
+
+	authorizers, err := client.GetAuthorizers(t.Context(), &apigateway.GetAuthorizersInput{
+		RestApiId: aws.String(apiID),
+	})
+	if err != nil {
+		t.Fatalf("GetAuthorizers: %v", err)
+	}
+
+	if _, err := client.UpdateAuthorizer(t.Context(), &apigateway.UpdateAuthorizerInput{
+		RestApiId: aws.String(apiID), AuthorizerId: authorizers.Items[0].Id,
+		PatchOperations: []types.PatchOperation{replaceOp("/authorizerUri", lambdaAuthorizerURI(denyFn))},
+	}); err != nil {
+		t.Fatalf("UpdateAuthorizer: %v", err)
+	}
+
+	if status, body := callWithAuthorization(t, apiID, "allow"); status != http.StatusOK {
+		t.Errorf("before deploying = %d %q, want 200", status, body)
+	}
+
+	deployStage(t, client, aws.String(apiID))
+
+	if status, body := callWithAuthorization(t, apiID, "allow"); status != http.StatusUnauthorized {
+		t.Errorf("after deploying = %d %q, want 401", status, body)
+	}
+}
+
 // https://docs.aws.amazon.com/apigateway/latest/developerguide/apigateway-use-lambda-authorizer.html
 func TestExecuteAPIAuthorizer(t *testing.T) {
 	apiID, calls := buildAuthorizerAPI(t, executeAPIClient(t), 0)

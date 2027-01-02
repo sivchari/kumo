@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 
@@ -62,14 +63,19 @@ func mappedParameters(t *Target, r *http.Request, req *Request, prefix string) [
 }
 
 // mappedQuery returns the query string of the backend request: the caller's,
-// as it was written unless a mapping sets one of its parameters.
+// as it was written unless a mapping sets one of its parameters. An integration
+// that is not a proxy sends only the mapped ones.
 func mappedQuery(t *Target, r *http.Request, req *Request) string {
 	mapped := append(mappedParameters(t, r, req, toQuery), mappedParameters(t, r, req, toMultiQuery)...)
-	if len(mapped) == 0 {
+	if len(mapped) == 0 && t.Mapping == nil {
 		return r.URL.RawQuery
 	}
 
-	query := r.URL.Query()
+	query := url.Values{}
+	if t.Mapping == nil {
+		query = r.URL.Query()
+	}
+
 	for _, p := range mapped {
 		query[p.name] = p.values
 	}
@@ -78,8 +84,7 @@ func mappedQuery(t *Target, r *http.Request, req *Request) string {
 }
 
 // sourceValues returns the values of the source of a mapping: a 'literal', a
-// part of the method request, a stage variable or a context variable. The
-// request body is not a supported source.
+// part of the method request, a stage variable or a context variable.
 func sourceValues(source string, r *http.Request, req *Request) []string {
 	if len(source) >= 2 && strings.HasPrefix(source, "'") && strings.HasSuffix(source, "'") {
 		return []string{source[1 : len(source)-1]}
@@ -96,6 +101,10 @@ func sourceValues(source string, r *http.Request, req *Request) []string {
 	rest, ok := strings.CutPrefix(source, "method.request.")
 	if !ok {
 		return nil
+	}
+
+	if path, ok := strings.CutPrefix(rest, "body"); ok {
+		return bodyValues(req.Body, path)
 	}
 
 	location, name, _ := strings.Cut(rest, ".")
@@ -116,8 +125,43 @@ func sourceValues(source string, r *http.Request, req *Request) []string {
 	}
 }
 
+// bodyValues returns the whole body, or what the JSON path of a source such as
+// body.pets[0].name selects in it.
+func bodyValues(body []byte, path string) []string {
+	if path == "" {
+		return present(string(body))
+	}
+
+	if path[0] != '.' && path[0] != '[' {
+		return nil
+	}
+
+	value, ok := selectJSON(body, path)
+	if !ok {
+		return nil
+	}
+
+	return present(jsonText(value))
+}
+
+// mapsBody reports whether a request parameter of t, or a parameter mapping of
+// an HTTP API, comes from the body.
+func mapsBody(t *Target) bool {
+	sources := slices.Collect(maps.Values(t.RequestParameters))
+
+	if t.HTTPMappings != nil {
+		sources = append(sources, slices.Collect(maps.Values(t.HTTPMappings.Request))...)
+
+		for _, parameters := range t.HTTPMappings.Response {
+			sources = append(sources, slices.Collect(maps.Values(parameters))...)
+		}
+	}
+
+	return slices.ContainsFunc(sources, func(source string) bool { return strings.Contains(source, "request.body") })
+}
+
 // contextVariable returns the $context variable called name, or "" for one kumo
-// does not have.
+// does not have. $context.requestId differs each time it is read.
 func contextVariable(name string, r *http.Request, req *Request) string {
 	if key, ok := strings.CutPrefix(name, "authorizer."); ok {
 		if value, ok := req.Authorizer.payload1()[key]; ok {
