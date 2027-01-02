@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"io"
+	"maps"
 	"net/http"
 	"net/netip"
 	"slices"
@@ -392,6 +393,51 @@ func unsignedJWT(t *testing.T, claims map[string]any) string {
 	enc := base64.RawURLEncoding
 
 	return enc.EncodeToString([]byte(`{"alg":"none"}`)) + "." + enc.EncodeToString(payload) + ".signature"
+}
+
+// A route with authorization scopes takes a token that has one of them.
+func TestExecuteAPIV2_JWTScopes(t *testing.T) {
+	client := executeAPIV2Client(t)
+	apiID := createHTTPAPI(t, client, "executeapi-v2-jwt-scopes")
+
+	// kumo makes no request to an issuer outside this machine.
+	const issuer = "https://issuer.example.com"
+
+	authorizer, err := client.CreateAuthorizer(t.Context(), &apigatewayv2.CreateAuthorizerInput{
+		ApiId: apiID, Name: aws.String("jwt"), AuthorizerType: types.AuthorizerTypeJwt,
+		IdentitySource:   []string{"$request.header.Authorization"},
+		JwtConfiguration: &types.JWTConfiguration{Audience: []string{"web"}, Issuer: aws.String(issuer)},
+	})
+	if err != nil {
+		t.Fatalf("CreateAuthorizer: %v", err)
+	}
+
+	fn := lambdaBackend(t, "executeapi-v2-jwt-scopes", lambdaAnswer(`{"statusCode":200}`))
+	httpRoute(t, client, &apigatewayv2.CreateRouteInput{
+		ApiId: apiID, RouteKey: aws.String("GET /me"), Target: aws.String(httpIntegration(t, client, apiID, fn)),
+		AuthorizationType: types.AuthorizationTypeJwt, AuthorizerId: authorizer.AuthorizerId,
+		AuthorizationScopes: []string{"admin", "read"},
+	})
+	httpStage(t, client, apiID, "$default", nil)
+
+	for name, tt := range map[string]struct {
+		scopes map[string]any
+		want   int
+	}{
+		"scope":         {scopes: map[string]any{"scope": "write read"}, want: http.StatusOK},
+		"scp":           {scopes: map[string]any{"scp": []string{"read"}}, want: http.StatusOK},
+		"another scope": {scopes: map[string]any{"scope": "write"}, want: http.StatusForbidden},
+		"no scope":      {want: http.StatusForbidden},
+	} {
+		claims := map[string]any{"iss": issuer, "aud": "web", "exp": int64(4102444800)}
+		maps.Copy(claims, tt.scopes)
+
+		resp, body := invokeAPI(t, http.MethodGet, *apiID, "/me", "",
+			http.Header{"Authorization": {unsignedJWT(t, claims)}})
+		if resp.StatusCode != tt.want {
+			t.Errorf("%s = %d %q, want %d", name, resp.StatusCode, body, tt.want)
+		}
+	}
 }
 
 func TestExecuteAPIV2_JWTAuthorizer(t *testing.T) {
