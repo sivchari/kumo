@@ -27,11 +27,14 @@ func newSSMCmd() *cobra.Command {
 		newSSMDeleteParametersCmd(),
 		newSSMDescribeParametersCmd(),
 		newSSMGetParameterCmd(),
+		newSSMGetParameterHistoryCmd(),
 		newSSMGetParametersCmd(),
 		newSSMGetParametersByPathCmd(),
+		newSSMLabelParameterVersionCmd(),
 		newSSMListTagsForResourceCmd(),
 		newSSMPutParameterCmd(),
 		newSSMRemoveTagsFromResourceCmd(),
+		newSSMUnlabelParameterVersionCmd(),
 	)
 
 	return cmd
@@ -300,6 +303,74 @@ func newSSMGetParameterCmd() *cobra.Command {
 	return cmd
 }
 
+func newSSMGetParameterHistoryCmd() *cobra.Command {
+	var name string
+	var maxResults int32
+	var nextToken string
+	var withDecryption bool
+	var noWithDecryption bool
+
+	cmd := &cobra.Command{
+		Use:   "get-parameter-history",
+		Short: "GetParameterHistory",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ssm.NewFromConfig(cfg, func(o *ssm.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ssm.GetParameterHistoryInput{}
+
+			if cmd.Flags().Changed("name") {
+				input.Name = aws.String(name)
+			}
+
+			if cmd.Flags().Changed("max-results") {
+				input.MaxResults = aws.Int32(maxResults)
+			}
+
+			if cmd.Flags().Changed("next-token") {
+				input.NextToken = aws.String(nextToken)
+			}
+
+			if cmd.Flags().Changed("with-decryption") {
+				input.WithDecryption = aws.Bool(withDecryption)
+			}
+
+			if cmd.Flags().Changed("no-with-decryption") {
+				input.WithDecryption = aws.Bool(!noWithDecryption)
+			}
+
+			out, err := client.GetParameterHistory(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("get-parameter-history failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&name, "name", "", "Name")
+
+	cmd.Flags().Int32Var(&maxResults, "max-results", 0, "Max results")
+
+	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
+
+	cmd.Flags().BoolVar(&withDecryption, "with-decryption", false, "With decryption")
+	cmd.Flags().BoolVar(&noWithDecryption, "no-with-decryption", false, "No with decryption")
+	cmd.MarkFlagsMutuallyExclusive("with-decryption", "no-with-decryption")
+
+	return cmd
+}
+
 func newSSMGetParametersCmd() *cobra.Command {
 	var names []string
 	var withDecryption bool
@@ -441,6 +512,60 @@ func newSSMGetParametersByPathCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&withDecryption, "with-decryption", false, "With decryption")
 	cmd.Flags().BoolVar(&noWithDecryption, "no-with-decryption", false, "No with decryption")
 	cmd.MarkFlagsMutuallyExclusive("with-decryption", "no-with-decryption")
+
+	return cmd
+}
+
+func newSSMLabelParameterVersionCmd() *cobra.Command {
+	var labels []string
+	var name string
+	var parameterVersion int64
+
+	cmd := &cobra.Command{
+		Use:   "label-parameter-version",
+		Short: "LabelParameterVersion",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ssm.NewFromConfig(cfg, func(o *ssm.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ssm.LabelParameterVersionInput{}
+
+			if len(labels) > 0 {
+				input.Labels = labels
+			}
+
+			if cmd.Flags().Changed("name") {
+				input.Name = aws.String(name)
+			}
+
+			if cmd.Flags().Changed("parameter-version") {
+				input.ParameterVersion = aws.Int64(parameterVersion)
+			}
+
+			out, err := client.LabelParameterVersion(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("label-parameter-version failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringArrayVar(&labels, "labels", nil, "Labels")
+
+	cmd.Flags().StringVar(&name, "name", "", "Name")
+
+	cmd.Flags().Int64Var(&parameterVersion, "parameter-version", 0, "Parameter version")
 
 	return cmd
 }
@@ -659,6 +784,60 @@ func newSSMRemoveTagsFromResourceCmd() *cobra.Command {
 	cmd.Flags().StringVar(&resourceType, "resource-type", "", "Resource type")
 
 	cmd.Flags().StringArrayVar(&tagKeys, "tag-keys", nil, "Tag keys")
+
+	return cmd
+}
+
+func newSSMUnlabelParameterVersionCmd() *cobra.Command {
+	var labels []string
+	var name string
+	var parameterVersion int64
+
+	cmd := &cobra.Command{
+		Use:   "unlabel-parameter-version",
+		Short: "UnlabelParameterVersion",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ssm.NewFromConfig(cfg, func(o *ssm.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ssm.UnlabelParameterVersionInput{}
+
+			if len(labels) > 0 {
+				input.Labels = labels
+			}
+
+			if cmd.Flags().Changed("name") {
+				input.Name = aws.String(name)
+			}
+
+			if cmd.Flags().Changed("parameter-version") {
+				input.ParameterVersion = aws.Int64(parameterVersion)
+			}
+
+			out, err := client.UnlabelParameterVersion(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("unlabel-parameter-version failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringArrayVar(&labels, "labels", nil, "Labels")
+
+	cmd.Flags().StringVar(&name, "name", "", "Name")
+
+	cmd.Flags().Int64Var(&parameterVersion, "parameter-version", 0, "Parameter version")
 
 	return cmd
 }

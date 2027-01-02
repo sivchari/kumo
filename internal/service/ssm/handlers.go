@@ -311,6 +311,18 @@ func toUnixTimestamp(t time.Time) float64 {
 	return float64(t.Unix()) + float64(t.Nanosecond())/1e9
 }
 
+// decodeRequest reads the request body into req, and answers a body that is not
+// the request itself.
+func decodeRequest(w http.ResponseWriter, r *http.Request, req any) bool {
+	if err := json.NewDecoder(r.Body).Decode(req); err != nil {
+		writeSSMError(w, ErrInvalidParameterValue, "Invalid request body", http.StatusBadRequest)
+
+		return false
+	}
+
+	return true
+}
+
 // handleSSMError handles ParameterError and writes appropriate response.
 func handleSSMError(w http.ResponseWriter, err error) {
 	var ssmErr *ParameterError

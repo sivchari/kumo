@@ -16,8 +16,8 @@ const (
 )
 
 // resolveLocked returns the parameter a reference names: a name or an ARN,
-// either one alone or followed by ":" and a version. A version read through a
-// reference carries the selector. The caller must hold the lock.
+// either one alone or followed by ":" and a version or a label. A version read
+// through a reference carries the selector. The caller must hold the lock.
 func (s *MemoryStorage) resolveLocked(reference string) (*Parameter, error) {
 	// A name stored by an earlier version of kumo may hold a colon.
 	if p, ok := s.parameterLocked(reference); ok {
@@ -28,21 +28,21 @@ func (s *MemoryStorage) resolveLocked(reference string) (*Parameter, error) {
 
 	latest, ok := s.parameterLocked(name)
 	if !ok {
-		return nil, &ParameterError{Type: ErrParameterNotFound, Message: fmt.Sprintf("Parameter %s not found.", reference)}
+		return nil, parameterNotFound(reference)
 	}
 
 	if selector == "" {
 		return latest, nil
 	}
 
-	versions := append(slices.Clone(s.History[latest.Name]), latest)
+	versions := s.versionsLocked(latest)
 
+	// A label does not start with a number, so the two cannot be confused.
 	i := slices.IndexFunc(versions, func(p *Parameter) bool {
-		return strconv.FormatInt(p.Version, 10) == selector
+		return strconv.FormatInt(p.Version, 10) == selector || slices.Contains(p.Labels, selector)
 	})
 	if i < 0 {
-		return nil, &ParameterError{Type: ErrParameterVersionNotFound, Message: fmt.Sprintf(
-			"Systems Manager could not find version %s of %s. Verify the version and try again.", selector, name)}
+		return nil, versionNotFound(name, selector)
 	}
 
 	found := *versions[i]
@@ -65,12 +65,30 @@ func (s *MemoryStorage) splitReferenceLocked(reference string) (name, selector s
 		return name, selector
 	}
 
+	return s.nameInARNLocked(name), selector
+}
+
+// nameInARNLocked returns the parameter name for what follows "parameter/" in
+// an ARN. The caller must hold the lock.
+func (s *MemoryStorage) nameInARNLocked(rest string) string {
 	// The ARN of "/a" and of "a" is the same.
-	if _, ok := s.Parameters[name]; ok {
-		return name, selector
+	if _, ok := s.Parameters[rest]; ok {
+		return rest
 	}
 
-	return "/" + name, selector
+	return "/" + rest
+}
+
+// parameterNotFound is the refusal of a parameter that is not there.
+func parameterNotFound(reference string) *ParameterError {
+	return &ParameterError{Type: ErrParameterNotFound, Message: fmt.Sprintf("Parameter %s not found.", reference)}
+}
+
+// versionNotFound is the refusal of a version or label a parameter does not
+// have.
+func versionNotFound(name, selector string) *ParameterError {
+	return &ParameterError{Type: ErrParameterVersionNotFound, Message: fmt.Sprintf(
+		"Systems Manager could not find version %s of %s. Verify the version and try again.", selector, name)}
 }
 
 // trimParameterARN returns what follows "parameter/" in the ARN of a parameter
@@ -92,6 +110,21 @@ func (s *MemoryStorage) trimParameterARN(reference string) (rest string, ok bool
 	}
 
 	return rest, true
+}
+
+// checkRoomForVersionLocked refuses another version of a parameter whose oldest
+// one would have to be dropped but carries a label. The caller must hold the
+// lock.
+func (s *MemoryStorage) checkRoomForVersionLocked(name string) error {
+	history := s.History[name]
+	if len(history) < maxVersions-1 || len(history[0].Labels) == 0 {
+		return nil
+	}
+
+	return &ParameterError{Type: ErrParameterVersionLimit, Message: fmt.Sprintf(
+		"You attempted to create a new version of %s by calling the PutParameter API with the overwrite flag. "+
+			"Version %d, the oldest version, can't be deleted because it has a label associated with it. "+
+			"Move the label to another version of the parameter, and try again.", name, history[0].Version)}
 }
 
 // keepVersionLocked moves a version that is about to be replaced into the

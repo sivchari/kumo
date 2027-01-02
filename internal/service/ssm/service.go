@@ -75,6 +75,12 @@ func (s *Service) DispatchAction(w http.ResponseWriter, r *http.Request) {
 		s.GetParameters(w, r)
 	case "GetParametersByPath":
 		s.GetParametersByPath(w, r)
+	case "GetParameterHistory":
+		s.GetParameterHistory(w, r)
+	case "LabelParameterVersion":
+		s.LabelParameterVersion(w, r)
+	case "UnlabelParameterVersion":
+		s.UnlabelParameterVersion(w, r)
 	case "DeleteParameter":
 		s.DeleteParameter(w, r)
 	case "DeleteParameters":

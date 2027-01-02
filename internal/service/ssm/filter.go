@@ -144,8 +144,9 @@ func (s *MemoryStorage) matchFilterLocked(p *Parameter, f *ParameterFilter) bool
 		return slices.ContainsFunc(f.Values, func(path string) bool {
 			return matchesPath(p.Name, hierarchy(path), f.Option == optionRecursive)
 		})
+	case filterLabel:
+		return slices.ContainsFunc(p.Labels, func(label string) bool { return matchAny(label, f) })
 	default:
-		// A Label: kumo cannot label a version, so no parameter carries one.
 		return false
 	}
 }

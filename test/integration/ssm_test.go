@@ -693,6 +693,219 @@ func TestSSM_VersionLimit(t *testing.T) {
 	if got := aws.ToString(kept.Parameter.Value); got != "2" {
 		t.Errorf("version 2 = %q, want %q", got, "2")
 	}
+
+	// A labelled version is not dropped to make room for a new one.
+	label := func(version *int64) {
+		t.Helper()
+
+		if _, err := client.LabelParameterVersion(ctx, &ssm.LabelParameterVersionInput{
+			Name: aws.String(name), ParameterVersion: version, Labels: []string{"keep"},
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put := func() error {
+		_, err := client.PutParameter(ctx, &ssm.PutParameterInput{
+			Name: aws.String(name), Value: aws.String("more"), Overwrite: aws.Bool(true),
+		})
+
+		return err
+	}
+
+	label(aws.Int64(2))
+	golden.New(t).Assert(t.Name()+"_labelled", apiErrorOf(t, put()))
+	label(nil)
+
+	if err := put(); err != nil {
+		t.Errorf("PutParameter after the label moved: %v", err)
+	}
+}
+
+// The history of a parameter lists its versions, the values masked unless
+// decryption is asked for.
+func TestSSM_GetParameterHistory(t *testing.T) {
+	client := newSSMClient(t)
+	ctx := t.Context()
+	name := "/zz-history/param"
+
+	ssmDelete(t, client, name)
+
+	put := func(value, description string) {
+		t.Helper()
+
+		if _, err := client.PutParameter(ctx, &ssm.PutParameterInput{
+			Name: aws.String(name), Value: aws.String(value), Type: types.ParameterTypeSecureString,
+			Description: aws.String(description), Overwrite: aws.Bool(true),
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	history := func(in ssm.GetParameterHistoryInput) *ssm.GetParameterHistoryOutput {
+		t.Helper()
+
+		if in.Name == nil {
+			in.Name = aws.String(name)
+		}
+
+		out, err := client.GetParameterHistory(ctx, &in)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return out
+	}
+
+	put("s3cret-one", "first")
+	put("s3cret-two", "second")
+	put("s3cret-three", "third")
+
+	first := history(ssm.GetParameterHistoryInput{MaxResults: aws.Int32(2)})
+
+	for _, version := range first.Parameters {
+		if strings.Contains(aws.ToString(version.Value), "s3cret") {
+			t.Errorf("version %d shows its plaintext without decryption", version.Version)
+		}
+	}
+
+	golden.New(t, golden.WithIgnoreFields("LastModifiedDate", "Value", "ResultMetadata")).Assert(t.Name()+"_first", first)
+
+	// A token stays good while versions are added.
+	put("s3cret-four", "fourth")
+
+	rest := history(ssm.GetParameterHistoryInput{
+		Name:      aws.String("arn:aws:ssm:us-east-1:000000000000:parameter" + name),
+		NextToken: first.NextToken, WithDecryption: aws.Bool(true),
+	})
+	golden.New(t, golden.WithIgnoreFields("LastModifiedDate", "ResultMetadata")).Assert(t.Name()+"_rest", rest)
+
+	refused := map[string]map[string]string{}
+
+	for label, in := range map[string]ssm.GetParameterHistoryInput{
+		"missing":   {Name: aws.String("/zz-history/none")},
+		"too_many":  {Name: aws.String(name), MaxResults: aws.Int32(51)},
+		"bad_token": {Name: aws.String(name), NextToken: aws.String("bogus")},
+	} {
+		_, err := client.GetParameterHistory(ctx, &in)
+		refused[label] = apiErrorOf(t, err)
+	}
+
+	golden.New(t).Assert(t.Name()+"_refused", refused)
+}
+
+// A label names one version at a time, and that version is read by it.
+func TestSSM_ParameterLabels(t *testing.T) {
+	client := newSSMClient(t)
+	ctx := t.Context()
+	name, other := "/zz-label/param", "/zz-label/other"
+	ignored := golden.WithIgnoreFields("LastModifiedDate", "ResultMetadata", "ARN")
+
+	ssmDelete(t, client, name, other)
+
+	put := func(name, value string) {
+		t.Helper()
+
+		if _, err := client.PutParameter(ctx, &ssm.PutParameterInput{
+			Name: aws.String(name), Value: aws.String(value), Type: types.ParameterTypeString, Overwrite: aws.Bool(true),
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	label := func(name string, version *int64, labels ...string) (*ssm.LabelParameterVersionOutput, error) {
+		return client.LabelParameterVersion(ctx, &ssm.LabelParameterVersionInput{
+			Name: aws.String(name), ParameterVersion: version, Labels: labels,
+		})
+	}
+	steps := map[string]any{}
+	labelled := func(step string, version *int64, labels ...string) {
+		t.Helper()
+
+		out, err := label(name, version, labels...)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		steps[step] = out
+	}
+	history := func(step string) {
+		t.Helper()
+
+		out, err := client.GetParameterHistory(ctx, &ssm.GetParameterHistoryInput{Name: aws.String(name)})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		steps[step] = out.Parameters
+	}
+	numbered := func(count int) []string {
+		labels := make([]string, 0, count)
+		for i := range count {
+			labels = append(labels, fmt.Sprintf("n%d", i))
+		}
+
+		return labels
+	}
+
+	put(name, "one")
+	put(name, "two")
+	put(name, "three")
+	put(other, "other")
+
+	labelled("latest", nil, "prod")
+	labelled("moved", aws.Int64(1), "prod", "old", "prod", "1st", "aws-x", "SSMx", "sp ace")
+	put(name, "four")
+	history("history")
+
+	for _, reference := range []string{"prod", "old"} {
+		got, err := client.GetParameter(ctx, &ssm.GetParameterInput{Name: aws.String(name + ":" + reference)})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		steps["read_"+reference] = got.Parameter
+	}
+
+	byLabel, err := client.GetParametersByPath(ctx, &ssm.GetParametersByPathInput{
+		Path:             aws.String("/zz-label"),
+		ParameterFilters: []types.ParameterStringFilter{{Key: aws.String("Label"), Values: []string{"prod"}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	steps["by_label"] = byLabel.Parameters
+
+	unlabelled, err := client.UnlabelParameterVersion(ctx, &ssm.UnlabelParameterVersionInput{
+		Name: aws.String(name), ParameterVersion: aws.Int64(1), Labels: []string{"old", "nope"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	steps["unlabelled"] = unlabelled
+
+	// Version 1 holds "prod", so nine more fill it.
+	labelled("full", aws.Int64(1), numbered(9)...)
+
+	refused := map[string]map[string]string{}
+	refuse := func(step, name string, version *int64, labels ...string) {
+		_, err := label(name, version, labels...)
+		refused[step] = apiErrorOf(t, err)
+	}
+
+	refuse("eleventh", name, aws.Int64(1), "one-more")
+	refuse("no_version", name, aws.Int64(9), "prod")
+	refuse("no_parameter", "/zz-label/none", nil, "prod")
+	refuse("eleven_at_once", name, nil, numbered(11)...)
+	refuse("long", name, nil, strings.Repeat("l", 101))
+
+	_, err = client.UnlabelParameterVersion(ctx, &ssm.UnlabelParameterVersionInput{
+		Name: aws.String(name), ParameterVersion: aws.Int64(9), Labels: []string{"prod"},
+	})
+	refused["unlabel_no_version"] = apiErrorOf(t, err)
+
+	golden.New(t).Assert(t.Name()+"_refused", refused)
+	history("after_refusals")
+	golden.New(t, ignored).Assert(t.Name()+"_steps", steps)
 }
 
 func TestSSM_Tags(t *testing.T) {
