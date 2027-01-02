@@ -116,6 +116,62 @@ func TestKMS_AliasNotAccepted(t *testing.T) {
 	}
 }
 
+// What KMS refuses to encrypt or decrypt must not work against kumo either: a
+// program would only find out once it runs against AWS.
+func TestKMS_EncryptionRequestErrors(t *testing.T) {
+	client := newKMSClient(t)
+	ctx := t.Context()
+
+	keyID := createKMSTestKey(t, client, &kms.CreateKeyInput{Description: aws.String("Encryption request errors")})
+	pair := createKMSTestKey(t, client, &kms.CreateKeyInput{
+		Description: aws.String("Encryption request errors RSA"),
+		KeySpec:     types.KeySpecRsa2048,
+		KeyUsage:    types.KeyUsageTypeEncryptDecrypt,
+	})
+
+	// The largest plaintext KMS takes still works.
+	sealed, err := client.Encrypt(ctx, &kms.EncryptInput{KeyId: aws.String(keyID), Plaintext: make([]byte, 4096)})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	encrypt := func(keyID string, size int, algorithm types.EncryptionAlgorithmSpec) *kmsErrorOutcome {
+		_, err := client.Encrypt(ctx, &kms.EncryptInput{KeyId: aws.String(keyID), Plaintext: make([]byte, size), EncryptionAlgorithm: algorithm})
+
+		return kmsErrorOf(t, err)
+	}
+	decrypt := func(input *kms.DecryptInput) *kmsErrorOutcome {
+		_, err := client.Decrypt(ctx, input)
+
+		return kmsErrorOf(t, err)
+	}
+	reEncrypt := func(source, destination types.EncryptionAlgorithmSpec) *kmsErrorOutcome {
+		_, err := client.ReEncrypt(ctx, &kms.ReEncryptInput{
+			CiphertextBlob:                 sealed.CiphertextBlob,
+			DestinationKeyId:               aws.String(keyID),
+			SourceEncryptionAlgorithm:      source,
+			DestinationEncryptionAlgorithm: destination,
+		})
+
+		return kmsErrorOf(t, err)
+	}
+
+	golden.New(t).Assert(t.Name(), map[string]*kmsErrorOutcome{
+		"encrypt_nothing":                 encrypt(keyID, 0, ""),
+		"encrypt_too_much":                encrypt(keyID, 4097, ""),
+		"encrypt_unknown_algorithm":       encrypt(keyID, 1, "AES_ECB"),
+		"encrypt_rsa_algorithm_symmetric": encrypt(keyID, 1, types.EncryptionAlgorithmSpecRsaesOaepSha256),
+		"encrypt_pair_default_algorithm":  encrypt(pair, 1, ""),
+		"encrypt_pair_unsupported":        encrypt(pair, 1, types.EncryptionAlgorithmSpecRsaesOaepSha256),
+		"decrypt_too_much":                decrypt(&kms.DecryptInput{CiphertextBlob: make([]byte, 6145)}),
+		"decrypt_rsa_algorithm_symmetric": decrypt(&kms.DecryptInput{CiphertextBlob: sealed.CiphertextBlob, EncryptionAlgorithm: types.EncryptionAlgorithmSpecRsaesOaepSha1}),
+		"decrypt_pair_unsupported":        decrypt(&kms.DecryptInput{CiphertextBlob: sealed.CiphertextBlob, KeyId: aws.String(pair), EncryptionAlgorithm: types.EncryptionAlgorithmSpecRsaesOaepSha256}),
+		"re_encrypt_wrong_source":         reEncrypt(types.EncryptionAlgorithmSpecRsaesOaepSha256, ""),
+		"re_encrypt_wrong_destination":    reEncrypt("", types.EncryptionAlgorithmSpecRsaesOaepSha256),
+		"re_encrypt_unknown_destination":  reEncrypt("", "AES_ECB"),
+	})
+}
+
 // A key pending deletion refuses what would use or change it, so that a program
 // still depending on it finds out, and allows what KMS documents it allows.
 func TestKMS_PendingDeletionKey(t *testing.T) {
