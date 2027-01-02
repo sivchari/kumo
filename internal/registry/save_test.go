@@ -40,6 +40,8 @@ func TestMemoryStorages_SaveWhatTheyChange(t *testing.T) {
 		// The challenges of a sign-in are not persisted.
 		"cognito.StartSRP",
 		"dynamodb.SetObjectStore",
+		// Lifecycle policy previews are not persisted.
+		"ecr.StartLifecyclePolicyPreview",
 		"eventbridge.SetFunctionInvoker",
 		"eventbridge.SetQueueSender",
 		"eventbridge.SetSNSPublisher",

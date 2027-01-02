@@ -51,7 +51,12 @@ func (rd *repositoryData) removedBy(ids []ImageIdentifier) map[string]bool {
 // while an index that stays still names them. The order of ids does not matter,
 // and a request that removes an index with its images keeps none.
 func (rd *repositoryData) keptByIndex(ids []ImageIdentifier) map[string]bool {
-	removed := rd.removedBy(ids)
+	return rd.keepReferenced(rd.removedBy(ids))
+}
+
+// keepReferenced takes out of removed, and returns, the digests of the images
+// that an index which stays still names.
+func (rd *repositoryData) keepReferenced(removed map[string]bool) map[string]bool {
 	kept := map[string]bool{}
 
 	// An image that is kept keeps those it names, so repeat until none changes.
