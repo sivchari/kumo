@@ -2,7 +2,7 @@
   "AmiType": "BOTTLEROCKET_x86_64",
   "CapacityType": "SPOT",
   "ClusterName": "eks-nodegroups",
-  "CreatedAt": "2027-01-02T16:14:05.977Z",
+  "CreatedAt": "2027-01-02T17:01:06.539Z",
   "DiskSize": 80,
   "Health": {
     "Issues": null
@@ -15,16 +15,23 @@
     "pool": "batch"
   },
   "LaunchTemplate": null,
-  "ModifiedAt": "2027-01-02T16:14:05.977Z",
-  "NodeRepairConfig": null,
+  "ModifiedAt": "2027-01-02T17:01:06.539Z",
+  "NodeRepairConfig": {
+    "Enabled": true,
+    "MaxParallelNodesRepairedCount": 2,
+    "MaxParallelNodesRepairedPercentage": null,
+    "MaxUnhealthyNodeThresholdCount": null,
+    "MaxUnhealthyNodeThresholdPercentage": null,
+    "NodeRepairConfigOverrides": null
+  },
   "NodeRole": "arn:aws:iam::123456789012:role/eks-node-role",
-  "NodegroupArn": "arn:aws:eks:us-east-1:000000000000:nodegroup/eks-nodegroups/custom/854b418d",
+  "NodegroupArn": "arn:aws:eks:us-east-1:000000000000:nodegroup/eks-nodegroups/custom/aef2d302",
   "NodegroupName": "custom",
-  "ReleaseVersion": "1.33-20231116",
+  "ReleaseVersion": "1.20.0-abcdef12",
   "RemoteAccess": {
     "Ec2SshKey": "ops",
     "SourceSecurityGroups": [
-      "sg-33333333"
+      "sg-36f67921e9cefef42"
     ]
   },
   "Resources": {
@@ -42,8 +49,8 @@
   },
   "Status": "ACTIVE",
   "Subnets": [
-    "subnet-22222222",
-    "subnet-11111111"
+    "subnet-be23305c8f2eaa29c",
+    "subnet-6e4ed4a09a67f53a6"
   ],
   "Tags": {
     "team": "data"

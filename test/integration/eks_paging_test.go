@@ -9,6 +9,7 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/eks"
+	"github.com/aws/aws-sdk-go-v2/service/eks/types"
 	"github.com/sivchari/golden"
 )
 
@@ -37,10 +38,11 @@ func listEKSNodegroups(t *testing.T, client *eks.Client, cluster string, size in
 // Other tests own clusters too, so only the ones created here are compared.
 func TestEKS_ListClustersPaging(t *testing.T) {
 	client := newEKSClient(t)
+	network := newEKSNetwork(t)
 	prefix := uniqueName("paging") + "-"
 
 	for _, suffix := range []string{"c", "a", "b"} {
-		createEKSCluster(t, client, eksClusterInput(prefix+suffix))
+		createEKSCluster(t, client, network.cluster(prefix+suffix))
 	}
 
 	var listed []string
@@ -85,18 +87,26 @@ func TestEKS_ListClustersPaging(t *testing.T) {
 
 func TestEKS_ListNodegroupsPaging(t *testing.T) {
 	client := newEKSClient(t)
+	network := newEKSNetwork(t)
 	few, many := uniqueName("few"), uniqueName("many")
 
-	createEKSCluster(t, client, eksClusterInput(few))
-	createEKSCluster(t, client, eksClusterInput(many))
+	createEKSCluster(t, client, network.cluster(few))
+	createEKSCluster(t, client, network.cluster(many))
+
+	// Node groups without nodes, as only their names matter here.
+	create := func(cluster, name string) {
+		input := network.nodegroup(cluster, name)
+		input.ScalingConfig = &types.NodegroupScalingConfig{MinSize: aws.Int32(0), MaxSize: aws.Int32(1), DesiredSize: aws.Int32(0)}
+		createEKSNodegroup(t, client, input)
+	}
 
 	for _, name := range []string{"d", "b", "a", "c"} {
-		createEKSNodegroup(t, client, eksNodegroupInput(few, name))
+		create(few, name)
 	}
 
 	// One more than the page EKS returns without maxResults.
 	for i := range 101 {
-		createEKSNodegroup(t, client, eksNodegroupInput(many, fmt.Sprintf("ng-%03d", i)))
+		create(many, fmt.Sprintf("ng-%03d", i))
 	}
 
 	first, token := listEKSNodegroups(t, client, few, 2, nil)

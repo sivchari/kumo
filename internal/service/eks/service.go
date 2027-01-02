@@ -4,7 +4,6 @@ package eks
 import (
 	"fmt"
 	"io"
-	"net/http"
 	"os"
 
 	"github.com/sivchari/kumo/internal/service"
@@ -25,6 +24,8 @@ func init() {
 // Service implements the EKS service.
 type Service struct {
 	storage Storage
+	network Network
+	compute Compute
 }
 
 // New creates a new EKS service.
@@ -47,7 +48,7 @@ func (s *Service) RegisterRoutes(r service.Router) {
 	// Cluster operations
 	r.HandleFunc("POST", "/clusters", s.CreateCluster)
 	r.HandleFunc("DELETE", "/clusters/{name}", s.DeleteCluster)
-	r.HandleFunc("GET", "/clusters/{name}", s.handleClusterGet)
+	r.HandleFunc("GET", "/clusters/{name}", s.DescribeCluster)
 	r.HandleFunc("GET", "/clusters", s.ListClusters)
 
 	// Nodegroup operations
@@ -55,12 +56,6 @@ func (s *Service) RegisterRoutes(r service.Router) {
 	r.HandleFunc("DELETE", "/clusters/{name}/node-groups/{nodegroupName}", s.DeleteNodegroup)
 	r.HandleFunc("GET", "/clusters/{name}/node-groups/{nodegroupName}", s.DescribeNodegroup)
 	r.HandleFunc("GET", "/clusters/{name}/node-groups", s.ListNodegroups)
-}
-
-// handleClusterGet handles GET requests to /clusters/{name}.
-// This is needed because the router might match both DescribeCluster and ListNodegroups.
-func (s *Service) handleClusterGet(w http.ResponseWriter, r *http.Request) {
-	s.DescribeCluster(w, r)
 }
 
 // Close saves the storage state if persistence is enabled.

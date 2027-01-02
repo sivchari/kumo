@@ -1,5 +1,8 @@
 {
-  "AccessConfig": null,
+  "AccessConfig": {
+    "AuthenticationMode": "CONFIG_MAP",
+    "BootstrapClusterCreatorAdminPermissions": true
+  },
   "Arn": "arn:aws:eks:us-east-1:000000000000:cluster/eks-defaults",
   "CertificateAuthority": {
     "Data": "ZmFrZS1jZXJ0aWZpY2F0ZS1hdXRob3JpdHktZGF0YQ=="
@@ -8,17 +11,17 @@
   "ComputeConfig": null,
   "ConnectorConfig": null,
   "ControlPlaneScalingConfig": null,
-  "CreatedAt": "2027-01-02T16:14:05.951Z",
-  "DeletionProtection": null,
+  "CreatedAt": "2027-01-02T17:01:06.403Z",
+  "DeletionProtection": false,
   "EncryptionConfig": null,
-  "Endpoint": "https://521ed87d.gr7.us-east-1.eks.amazonaws.com",
+  "Endpoint": "https://fdbb04e4.gr7.us-east-1.eks.amazonaws.com",
   "Health": {
     "Issues": null
   },
   "Id": null,
   "Identity": {
     "Oidc": {
-      "Issuer": "https://oidc.eks.us-east-1.amazonaws.com/id/1bf8a728-0734-4430-8875-f2e498ec"
+      "Issuer": "https://oidc.eks.us-east-1.amazonaws.com/id/f4b258e8-1b02-4ded-b227-cb349050"
     }
   },
   "KubernetesNetworkConfig": {
@@ -33,7 +36,7 @@
   "PlatformVersion": "eks.1",
   "RemoteNetworkConfig": null,
   "ResourcesVpcConfig": {
-    "ClusterSecurityGroupId": "sg-cd93cd0e-4465-443",
+    "ClusterSecurityGroupId": "sg-2441e0224a78219d6",
     "EndpointPrivateAccess": false,
     "EndpointPublicAccess": true,
     "PublicAccessCidrs": [
@@ -41,16 +44,18 @@
     ],
     "SecurityGroupIds": null,
     "SubnetIds": [
-      "subnet-11111111",
-      "subnet-22222222"
+      "subnet-61ad20367ec28d0b2",
+      "subnet-9bf3d6a8fb4de0cea"
     ],
-    "VpcId": "vpc-b9b21b1e-078a-40a"
+    "VpcId": "vpc-37b6b2ad05dd6aa2b"
   },
   "RoleArn": "arn:aws:iam::123456789012:role/eks-cluster-role",
   "Status": "ACTIVE",
   "StorageConfig": null,
   "Tags": null,
-  "UpgradePolicy": null,
-  "Version": "1.29",
+  "UpgradePolicy": {
+    "SupportType": "EXTENDED"
+  },
+  "Version": "1.36",
   "ZonalShiftConfig": null
 }
