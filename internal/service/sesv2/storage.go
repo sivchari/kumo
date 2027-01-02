@@ -529,13 +529,7 @@ func (s *MemoryStorage) SendEmail(_ context.Context, req *SendEmailRequest) (str
 		}
 	}
 
-	sentEmail := &SentEmail{
-		MessageID:            uuid.New().String(),
-		FromEmailAddress:     req.FromEmailAddress,
-		Destination:          cloneDestination(req.Destination),
-		ConfigurationSetName: req.ConfigurationSetName,
-		SentAt:               time.Now(),
-	}
+	sentEmail := envelopeOf(req)
 	if err := s.populateSentEmailContent(req.Content, sentEmail, hasDestination); err != nil {
 		return "", err
 	}
@@ -547,6 +541,57 @@ func (s *MemoryStorage) SendEmail(_ context.Context, req *SendEmailRequest) (str
 	return sentEmail.MessageID, nil
 }
 
+// envelopeOf returns the record of a message with what the request says about
+// it apart from its content.
+func envelopeOf(req *SendEmailRequest) *SentEmail {
+	return &SentEmail{
+		MessageID:                      uuid.New().String(),
+		FromEmailAddress:               req.FromEmailAddress,
+		FromEmailAddressIdentityArn:    req.FromEmailAddressIdentityArn,
+		Destination:                    cloneDestination(req.Destination),
+		ReplyToAddresses:               req.ReplyToAddresses,
+		FeedbackForwardingEmailAddress: req.FeedbackForwardingEmailAddress,
+		EmailTags:                      req.EmailTags,
+		ListManagementOptions:          req.ListManagementOptions,
+		ConfigurationSetName:           req.ConfigurationSetName,
+		SentAt:                         time.Now(),
+	}
+}
+
+// bulkEnvelopeOf returns the record of a bulk entry apart from its content. The
+// tags and headers of the entry take the place of the default ones of the same
+// name.
+func bulkEnvelopeOf(req *SendBulkEmailRequest, entry *BulkEmailEntry, defaultTemplate *Template) *SentEmail {
+	return &SentEmail{
+		MessageID:                      uuid.New().String(),
+		FromEmailAddress:               req.FromEmailAddress,
+		FromEmailAddressIdentityArn:    req.FromEmailAddressIdentityArn,
+		Destination:                    cloneDestination(entry.Destination),
+		ReplyToAddresses:               req.ReplyToAddresses,
+		FeedbackForwardingEmailAddress: req.FeedbackForwardingEmailAddress,
+		Headers: overrideByName(defaultTemplate.Headers, entry.ReplacementHeaders,
+			func(h MessageHeader) string { return strings.ToLower(h.Name) }),
+		Attachments: defaultTemplate.Attachments,
+		EmailTags: overrideByName(req.DefaultEmailTags, entry.ReplacementTags,
+			func(t MessageTag) string { return t.Name }),
+		ConfigurationSetName: req.ConfigurationSetName,
+		SentAt:               time.Now(),
+	}
+}
+
+// overrideByName returns the defaults that no replacement has the name of,
+// followed by the replacements.
+func overrideByName[T any](defaults, replacements []T, name func(T) string) []T {
+	replaced := make(map[string]bool, len(replacements))
+	for _, r := range replacements {
+		replaced[name(r)] = true
+	}
+
+	kept := slices.DeleteFunc(slices.Clone(defaults), func(d T) bool { return replaced[name(d)] })
+
+	return append(kept, replacements...)
+}
+
 // populateSentEmailContent must be called with s.mu held.
 func (s *MemoryStorage) populateSentEmailContent(content *EmailContent, sent *SentEmail, hasDestination bool) error {
 	switch {
@@ -554,11 +599,14 @@ func (s *MemoryStorage) populateSentEmailContent(content *EmailContent, sent *Se
 		populateRawEmail(sent, content.Raw.Data, hasDestination)
 	case content.Simple != nil:
 		sent.Subject, sent.Body, sent.HTMLBody = extractSimpleEmailContent(content.Simple)
+		sent.Headers, sent.Attachments = content.Simple.Headers, content.Simple.Attachments
 	case content.Template != nil:
 		tmpl, err := s.resolveSendTemplate(content.Template)
 		if err != nil {
 			return err
 		}
+
+		sent.Headers, sent.Attachments = content.Template.Headers, content.Template.Attachments
 
 		if err := populateTemplatedEmail(sent, tmpl, content.Template.TemplateName, content.Template.TemplateData); err != nil {
 			return &IdentityError{Code: errBadRequest, Message: err.Error()}
@@ -628,8 +676,6 @@ func (s *MemoryStorage) validateBulkEmailRequest(req *SendBulkEmailRequest) (*Em
 // buildBulkEmailEntry computes the recorded SentEmail (nil on per-entry failure)
 // and the per-entry result for a single BulkEmailEntry.
 func buildBulkEmailEntry(req *SendBulkEmailRequest, entry *BulkEmailEntry, defaultTemplate *Template, tmpl *EmailTemplate) (*SentEmail, BulkEmailEntryResult) {
-	messageID := uuid.New().String()
-
 	hasDestination := entry.Destination != nil &&
 		(len(entry.Destination.ToAddresses) > 0 ||
 			len(entry.Destination.CcAddresses) > 0 ||
@@ -647,21 +693,14 @@ func buildBulkEmailEntry(req *SendBulkEmailRequest, entry *BulkEmailEntry, defau
 		return nil, BulkEmailEntryResult{Status: statusFailed, Error: err.Error()}
 	}
 
-	sent := &SentEmail{
-		MessageID:            messageID,
-		FromEmailAddress:     req.FromEmailAddress,
-		Destination:          cloneDestination(entry.Destination),
-		ConfigurationSetName: req.ConfigurationSetName,
-		SentAt:               time.Now(),
-	}
-
+	sent := bulkEnvelopeOf(req, entry, defaultTemplate)
 	if err := populateTemplatedEmail(sent, tmpl, defaultTemplate.TemplateName, templateData); err != nil {
 		return nil, BulkEmailEntryResult{Status: statusFailed, Error: err.Error()}
 	}
 
 	return sent, BulkEmailEntryResult{
 		Status:    statusSuccess,
-		MessageID: messageID,
+		MessageID: sent.MessageID,
 	}
 }
 

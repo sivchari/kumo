@@ -11,14 +11,17 @@ import (
 
 // SentEmail represents a sent email stored in the local mailbox.
 type SentEmail struct {
-	MessageID   string    `json:"messageId"`
-	Source      string    `json:"source"`
-	Subject     string    `json:"subject"`
-	Body        string    `json:"body"`
-	HTMLBody    string    `json:"htmlBody,omitempty"`
-	RawData     string    `json:"rawData,omitempty"`
-	Destination []string  `json:"destination"`
-	SentAt      time.Time `json:"sentAt"`
+	MessageID            string             `json:"messageId"`
+	Source               string             `json:"source"`
+	Subject              string             `json:"subject"`
+	Body                 string             `json:"body"`
+	HTMLBody             string             `json:"htmlBody,omitempty"`
+	RawData              string             `json:"rawData,omitempty"`
+	Destination          []string           `json:"destination"`
+	ReplyToAddresses     []string           `json:"replyToAddresses,omitempty"`
+	Tags                 []sesv2.MessageTag `json:"tags,omitempty"`
+	ConfigurationSetName string             `json:"configurationSetName,omitempty"`
+	SentAt               time.Time          `json:"sentAt"`
 
 	// Recipients tells To, Cc and Bcc apart when a message is recorded.
 	Recipients *sesv2.Destination `json:"-"`
@@ -39,16 +42,19 @@ type VerifyEmailIdentityRequest struct {
 //
 //nolint:tagliatelle // AWS SES uses PascalCase JSON
 type SendEmailRequest struct {
-	Source                  string   `json:"Source"`
-	DestinationToAddresses  []string `json:"Destination.ToAddresses"`
-	DestinationCcAddresses  []string `json:"Destination.CcAddresses"`
-	DestinationBccAddresses []string `json:"Destination.BccAddresses"`
-	MessageSubjectData      string   `json:"Message.Subject.Data"`
-	MessageSubjectCharset   string   `json:"Message.Subject.Charset,omitempty"`
-	MessageBodyTextData     string   `json:"Message.Body.Text.Data,omitempty"`
-	MessageBodyTextCharset  string   `json:"Message.Body.Text.Charset,omitempty"`
-	MessageBodyHTMLData     string   `json:"Message.Body.Html.Data,omitempty"`
-	MessageBodyHTMLCharset  string   `json:"Message.Body.Html.Charset,omitempty"`
+	Source                  string             `json:"Source"`
+	DestinationToAddresses  []string           `json:"Destination.ToAddresses"`
+	DestinationCcAddresses  []string           `json:"Destination.CcAddresses"`
+	DestinationBccAddresses []string           `json:"Destination.BccAddresses"`
+	MessageSubjectData      string             `json:"Message.Subject.Data"`
+	MessageSubjectCharset   string             `json:"Message.Subject.Charset,omitempty"`
+	MessageBodyTextData     string             `json:"Message.Body.Text.Data,omitempty"`
+	MessageBodyTextCharset  string             `json:"Message.Body.Text.Charset,omitempty"`
+	MessageBodyHTMLData     string             `json:"Message.Body.Html.Data,omitempty"`
+	MessageBodyHTMLCharset  string             `json:"Message.Body.Html.Charset,omitempty"`
+	ReplyToAddresses        []string           `json:"ReplyToAddresses,omitempty"`
+	Tags                    []sesv2.MessageTag `json:"Tags,omitempty"`
+	ConfigurationSetName    string             `json:"ConfigurationSetName,omitempty"`
 }
 
 // SendRawEmailRequest is the request for SendRawEmail.
@@ -56,9 +62,11 @@ type SendEmailRequest struct {
 //
 //nolint:tagliatelle // AWS SES uses PascalCase JSON
 type SendRawEmailRequest struct {
-	Source         string   `json:"Source"`
-	Destinations   []string `json:"Destinations"`
-	RawMessageData string   `json:"RawMessage.Data"`
+	Source               string             `json:"Source"`
+	Destinations         []string           `json:"Destinations"`
+	RawMessageData       string             `json:"RawMessage.Data"`
+	Tags                 []sesv2.MessageTag `json:"Tags,omitempty"`
+	ConfigurationSetName string             `json:"ConfigurationSetName,omitempty"`
 }
 
 // ListIdentitiesRequest is the request for ListIdentities.
