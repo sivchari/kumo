@@ -178,6 +178,127 @@ func TestExecuteAPIV2_PayloadFormat2(t *testing.T) {
 	}
 }
 
+// preflight sends the request a browser makes before a cross-origin one.
+func preflight(t *testing.T, apiID, path, origin string) (*http.Response, string) {
+	t.Helper()
+
+	return invokeAPI(t, http.MethodOptions, apiID, path, "", http.Header{
+		"Origin": {origin}, "Access-Control-Request-Method": {http.MethodGet},
+	})
+}
+
+// requireResponseHeaders fails the test unless the response has exactly these
+// values, "" standing for an absent header.
+func requireResponseHeaders(t *testing.T, name string, resp *http.Response, want map[string]string) {
+	t.Helper()
+
+	for header, value := range want {
+		if got := strings.Join(resp.Header.Values(header), "|"); got != value {
+			t.Errorf("%s: %s = %q, want %q", name, header, got, value)
+		}
+	}
+}
+
+// https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-cors.html
+func TestExecuteAPIV2_CORS(t *testing.T) {
+	client := executeAPIV2Client(t)
+
+	var calls atomic.Int32
+
+	fn := lambdaBackend(t, "executeapi-v2-cors", func(w http.ResponseWriter, _ *http.Request) {
+		calls.Add(1)
+		// A backend's own CORS headers are ignored.
+		_, _ = w.Write([]byte(`{"statusCode":200,"headers":{"Access-Control-Allow-Origin":"https://backend.example"}}`))
+	})
+
+	const origin = "https://app.example.com"
+
+	apiID := createHTTPAPI(t, client, "executeapi-v2-cors")
+	if _, err := client.UpdateApi(t.Context(), &apigatewayv2.UpdateApiInput{
+		ApiId: apiID,
+		CorsConfiguration: &types.Cors{
+			AllowOrigins: []string{origin}, AllowMethods: []string{"GET", "POST"},
+			AllowHeaders: []string{"authorization", "x-id"}, ExposeHeaders: []string{"x-id"},
+			AllowCredentials: aws.Bool(true), MaxAge: aws.Int32(600),
+		},
+	}); err != nil {
+		t.Fatalf("UpdateApi: %v", err)
+	}
+
+	httpRoute(t, client, &apigatewayv2.CreateRouteInput{
+		ApiId: apiID, RouteKey: aws.String("GET /items"), Target: aws.String(httpIntegration(t, client, apiID, fn)),
+	})
+	httpStage(t, client, apiID, "$default", nil)
+
+	resp, body := preflight(t, *apiID, "/items", origin)
+	if resp.StatusCode != http.StatusNoContent || calls.Load() != 0 {
+		t.Errorf("preflight = %d %q, %d invocations", resp.StatusCode, body, calls.Load())
+	}
+
+	requireResponseHeaders(t, "preflight", resp, map[string]string{
+		"Access-Control-Allow-Origin": origin, "Access-Control-Allow-Methods": "GET,POST",
+		"Access-Control-Allow-Headers": "authorization,x-id", "Access-Control-Allow-Credentials": "true",
+		"Access-Control-Max-Age": "600",
+	})
+
+	resp, _ = preflight(t, *apiID, "/items", "https://other.example.com")
+	requireResponseHeaders(t, "preflight of another origin", resp, map[string]string{"Access-Control-Allow-Origin": ""})
+
+	resp, _ = invokeAPI(t, http.MethodGet, *apiID, "/items", "", http.Header{"Origin": {origin}})
+	requireResponseHeaders(t, "request", resp, map[string]string{
+		"Access-Control-Allow-Origin": origin, "Access-Control-Allow-Credentials": "true",
+		"Access-Control-Expose-Headers": "x-id",
+	})
+
+	resp, _ = invokeAPI(t, http.MethodGet, *apiID, "/items", "", nil)
+	requireResponseHeaders(t, "request without an origin", resp, map[string]string{"Access-Control-Allow-Origin": ""})
+}
+
+// A preflight goes to a route that names OPTIONS, and to one that requires
+// authorization; any other is answered for the API.
+func TestExecuteAPIV2_CORSPreflightRoutes(t *testing.T) {
+	client := executeAPIV2Client(t)
+	apiID := createHTTPAPI(t, client, "executeapi-v2-cors-routes")
+
+	if _, err := client.UpdateApi(t.Context(), &apigatewayv2.UpdateApiInput{
+		ApiId: apiID, CorsConfiguration: &types.Cors{AllowOrigins: []string{"https://*"}},
+	}); err != nil {
+		t.Fatalf("UpdateApi: %v", err)
+	}
+
+	authorizer, err := client.CreateAuthorizer(t.Context(), &apigatewayv2.CreateAuthorizerInput{
+		ApiId: apiID, Name: aws.String("jwt"), AuthorizerType: types.AuthorizerTypeJwt,
+		IdentitySource:   []string{"$request.header.Authorization"},
+		JwtConfiguration: &types.JWTConfiguration{Audience: []string{"web"}, Issuer: aws.String("http://localhost/issuer")},
+	})
+	if err != nil {
+		t.Fatalf("CreateAuthorizer: %v", err)
+	}
+
+	target := httpIntegration(t, client, apiID, lambdaBackend(t, "executeapi-v2-cors-routes", echoRouteKey))
+	httpRoute(t, client, &apigatewayv2.CreateRouteInput{
+		ApiId: apiID, RouteKey: aws.String("$default"), Target: aws.String(target),
+		AuthorizationType: types.AuthorizationTypeJwt, AuthorizerId: authorizer.AuthorizerId,
+	})
+	httpStage(t, client, apiID, "$default", nil)
+
+	if resp, body := preflight(t, *apiID, "/x", "https://app.example.com"); resp.StatusCode != http.StatusUnauthorized {
+		t.Errorf("preflight on an authorized $default = %d %q, want 401", resp.StatusCode, body)
+	}
+
+	httpRoute(t, client, &apigatewayv2.CreateRouteInput{
+		ApiId: apiID, RouteKey: aws.String("OPTIONS /{proxy+}"), Target: aws.String(target),
+	})
+
+	resp, body := preflight(t, *apiID, "/x", "https://app.example.com")
+	if body != "OPTIONS /{proxy+}" {
+		t.Errorf("preflight with an OPTIONS route = %d %q", resp.StatusCode, body)
+	}
+
+	requireResponseHeaders(t, "OPTIONS route", resp,
+		map[string]string{"Access-Control-Allow-Origin": "https://app.example.com"})
+}
+
 // echoRouteKey is a function whose response body is the route it was reached by.
 func echoRouteKey(w http.ResponseWriter, r *http.Request) {
 	var event struct {
