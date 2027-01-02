@@ -17,10 +17,9 @@ import (
 
 // Error codes.
 const (
-	errNotFound         = "NotFoundException"
-	errAlreadyExists    = "AlreadyExistsException"
-	errInvalidParameter = "ValidationException"
-	errBadRequest       = "BadRequestException"
+	errNotFound      = "NotFoundException"
+	errAlreadyExists = "AlreadyExistsException"
+	errBadRequest    = "BadRequestException"
 
 	msgEmailTemplateNotExist = "The email template does not exist"
 
@@ -180,7 +179,7 @@ func (s *MemoryStorage) CreateEmailIdentity(_ context.Context, req *CreateEmailI
 
 	if req.EmailIdentity == "" {
 		return nil, &IdentityError{
-			Code:    errInvalidParameter,
+			Code:    errBadRequest,
 			Message: "EmailIdentity is required",
 		}
 	}
@@ -286,7 +285,7 @@ func (s *MemoryStorage) CreateConfigurationSet(_ context.Context, req *CreateCon
 
 	if req.ConfigurationSetName == "" {
 		return nil, &IdentityError{
-			Code:    errInvalidParameter,
+			Code:    errBadRequest,
 			Message: "ConfigurationSetName is required",
 		}
 	}
@@ -381,14 +380,14 @@ func (s *MemoryStorage) CreateEmailTemplate(_ context.Context, req *CreateEmailT
 
 	if req.TemplateName == "" {
 		return nil, &IdentityError{
-			Code:    errInvalidParameter,
+			Code:    errBadRequest,
 			Message: msgTemplateNameRequired,
 		}
 	}
 
 	if req.TemplateContent == nil {
 		return nil, &IdentityError{
-			Code:    errInvalidParameter,
+			Code:    errBadRequest,
 			Message: "TemplateContent is required",
 		}
 	}
@@ -436,7 +435,7 @@ func (s *MemoryStorage) UpdateEmailTemplate(_ context.Context, name string, req 
 
 	if req.TemplateContent == nil {
 		return nil, &IdentityError{
-			Code:    errInvalidParameter,
+			Code:    errBadRequest,
 			Message: "TemplateContent is required",
 		}
 	}
