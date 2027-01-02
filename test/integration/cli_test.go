@@ -1364,3 +1364,27 @@ func TestCLI_CloudWatch_DescribeAlarmHistory(t *testing.T) {
 		"--max-records", "1")
 	golden.New(t, golden.WithIgnoreFields("AlarmName", "Timestamp", "NextToken", "ResultMetadata")).Assert(t.Name(), out)
 }
+
+func TestCLI_Logs_Filters(t *testing.T) {
+	group := "test-cli-log-filters"
+	newFilteredLogGroup(t, newCloudWatchLogsClient(t), group, "app")
+	_, arn := newKinesisDestination(t, newKinesisClient(t))
+
+	ignore := []golden.Option{golden.WithIgnoreFields("CreationTime", "DestinationArn", "ResultMetadata")}
+
+	runCLI(t, "logs", "put-metric-filter", "--log-group-name", group, "--filter-name", "errors",
+		"--filter-pattern", "ERROR",
+		"--metric-transformations", `[{"MetricName":"errors","MetricNamespace":"cli","MetricValue":"1","DefaultValue":0}]`)
+	assertCLIGolden(t, ignore, "describe_metric_filters",
+		"logs", "describe-metric-filters", "--log-group-name", group)
+	assertCLIGolden(t, ignore, "test_metric_filter",
+		"logs", "test-metric-filter", "--filter-pattern", "ERROR",
+		"--log-event-messages", "ERROR disk", "--log-event-messages", "ready")
+	runCLI(t, "logs", "delete-metric-filter", "--log-group-name", group, "--filter-name", "errors")
+
+	runCLI(t, "logs", "put-subscription-filter", "--log-group-name", group, "--filter-name", "forward",
+		"--filter-pattern", "ERROR", "--destination-arn", arn)
+	assertCLIGolden(t, ignore, "describe_subscription_filters",
+		"logs", "describe-subscription-filters", "--log-group-name", group)
+	runCLI(t, "logs", "delete-subscription-filter", "--log-group-name", group, "--filter-name", "forward")
+}
