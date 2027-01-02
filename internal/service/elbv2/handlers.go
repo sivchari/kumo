@@ -51,7 +51,7 @@ func (s *Service) CreateLoadBalancer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	s.placeSubnets(r.Context(), req)
+	req.VpcID, req.Zones = s.placeSubnets(r.Context(), req.Subnets)
 
 	lb, err := s.storage.CreateLoadBalancer(r.Context(), req)
 	if err != nil {
@@ -513,6 +513,9 @@ func (s *Service) getActionHandler(action string) func(http.ResponseWriter, *htt
 		"CreateLoadBalancer":             s.CreateLoadBalancer,
 		"DeleteLoadBalancer":             s.DeleteLoadBalancer,
 		"DescribeLoadBalancers":          s.DescribeLoadBalancers,
+		"SetSecurityGroups":              s.SetSecurityGroups,
+		"SetSubnets":                     s.SetSubnets,
+		"SetIpAddressType":               s.SetIPAddressType,
 		"CreateTargetGroup":              s.CreateTargetGroup,
 		"ModifyTargetGroup":              s.ModifyTargetGroup,
 		"DeleteTargetGroup":              s.DeleteTargetGroup,
@@ -650,9 +653,28 @@ func xmlTags(tags map[string]string) XMLTagList {
 
 // convertToXMLLoadBalancer converts a LoadBalancer to XMLLoadBalancer.
 func convertToXMLLoadBalancer(lb *LoadBalancer) XMLLoadBalancer {
-	azs := make([]XMLAvailabilityZone, 0, len(lb.AvailabilityZones))
+	return XMLLoadBalancer{
+		LoadBalancerArn:              lb.LoadBalancerArn,
+		DNSName:                      lb.DNSName,
+		CanonicalHostedZoneID:        lb.CanonicalHostedZoneID,
+		CreatedTime:                  lb.CreatedTime.UTC().Format("2006-01-02T15:04:05.000Z"),
+		LoadBalancerName:             lb.LoadBalancerName,
+		Scheme:                       lb.Scheme,
+		VpcID:                        lb.VpcID,
+		State:                        XMLLoadBalancerState{Code: lb.State.Code, Reason: lb.State.Reason},
+		Type:                         lb.Type,
+		AvailabilityZones:            convertToXMLZones(lb.AvailabilityZones),
+		SecurityGroups:               XMLSecurityGroups{Members: lb.SecurityGroups},
+		IPAddressType:                lb.IPAddressType,
+		PrivateLinkInboundRules:      lb.privateLinkInboundRules(),
+		EnablePrefixForIpv6SourceNat: lb.EnablePrefixForIpv6SourceNat,
+	}
+}
 
-	for _, az := range lb.AvailabilityZones {
+func convertToXMLZones(zones []AvailabilityZone) XMLAvailabilityZones {
+	out := make([]XMLAvailabilityZone, 0, len(zones))
+
+	for _, az := range zones {
 		zone := XMLAvailabilityZone{
 			ZoneName: az.ZoneName,
 			SubnetID: az.SubnetID,
@@ -665,23 +687,10 @@ func convertToXMLLoadBalancer(lb *LoadBalancer) XMLLoadBalancer {
 			zone.SourceNatIpv6Prefixes = &XMLRuleValues{Members: az.SourceNatIpv6Prefixes}
 		}
 
-		azs = append(azs, zone)
+		out = append(out, zone)
 	}
 
-	return XMLLoadBalancer{
-		LoadBalancerArn:       lb.LoadBalancerArn,
-		DNSName:               lb.DNSName,
-		CanonicalHostedZoneID: lb.CanonicalHostedZoneID,
-		CreatedTime:           lb.CreatedTime.UTC().Format("2006-01-02T15:04:05.000Z"),
-		LoadBalancerName:      lb.LoadBalancerName,
-		Scheme:                lb.Scheme,
-		VpcID:                 lb.VpcID,
-		State:                 XMLLoadBalancerState{Code: lb.State.Code, Reason: lb.State.Reason},
-		Type:                  lb.Type,
-		AvailabilityZones:     XMLAvailabilityZones{Members: azs},
-		SecurityGroups:        XMLSecurityGroups{Members: lb.SecurityGroups},
-		IPAddressType:         lb.IPAddressType,
-	}
+	return XMLAvailabilityZones{Members: out}
 }
 
 // convertToXMLTargetGroup converts a TargetGroup to XMLTargetGroup.

@@ -59,6 +59,9 @@ type Storage interface {
 	CreateLoadBalancer(ctx context.Context, req *CreateLoadBalancerRequest) (*LoadBalancer, error)
 	DeleteLoadBalancer(ctx context.Context, loadBalancerArn string) error
 	DescribeLoadBalancers(ctx context.Context, arns, names []string) ([]*LoadBalancer, error)
+	SetSecurityGroups(ctx context.Context, arn string, groups []string, privateLinkRules string) (*LoadBalancer, error)
+	SetSubnets(ctx context.Context, req *SetSubnetsRequest) (*LoadBalancer, error)
+	SetIPAddressType(ctx context.Context, arn, ipAddressType string) (*LoadBalancer, error)
 
 	CreateTargetGroup(ctx context.Context, req *CreateTargetGroupRequest) (*TargetGroup, error)
 	ModifyTargetGroup(ctx context.Context, req *ModifyTargetGroupRequest) (*TargetGroup, error)
@@ -411,31 +414,21 @@ func (m *MemoryStorage) buildLoadBalancer(req *CreateLoadBalancerRequest, defaul
 		m.region, service.AccountID(), arnType, req.Name, lbID)
 	dnsName := fmt.Sprintf("%s-%s.%s.elb.amazonaws.com", req.Name, lbID[:8], m.region)
 
-	azs := make([]AvailabilityZone, 0, len(req.Subnets))
-
-	for i, subnet := range req.Subnets {
-		zone := AvailabilityZone{
-			ZoneName: cmp.Or(req.Zones[subnet], fmt.Sprintf("%s%c", m.region, 'a'+byte(i%3))),
-			SubnetID: subnet,
-		}
-		zone.applyMapping(req.SubnetMappings)
-		azs = append(azs, zone)
-	}
-
 	return &LoadBalancer{
-		LoadBalancerArn:       arn,
-		DNSName:               dnsName,
-		CanonicalHostedZoneID: "Z35SXDOTRQ7X7K",
-		CreatedTime:           time.Now(),
-		LoadBalancerName:      req.Name,
-		Scheme:                defaults.scheme,
-		VpcID:                 cmp.Or(req.VpcID, "vpc-"+uuid.New().String()[:8]),
-		State:                 LoadBalancerState{Code: "active"},
-		Type:                  defaults.lbType,
-		AvailabilityZones:     azs,
-		SecurityGroups:        req.SecurityGroups,
-		IPAddressType:         defaults.ipAddressType,
-		Tags:                  cloneAttributes(req.Tags),
+		LoadBalancerArn:              arn,
+		DNSName:                      dnsName,
+		CanonicalHostedZoneID:        "Z35SXDOTRQ7X7K",
+		CreatedTime:                  time.Now(),
+		LoadBalancerName:             req.Name,
+		Scheme:                       defaults.scheme,
+		VpcID:                        cmp.Or(req.VpcID, "vpc-"+uuid.New().String()[:8]),
+		State:                        LoadBalancerState{Code: "active"},
+		Type:                         defaults.lbType,
+		AvailabilityZones:            zonesFor(m.region, req.Subnets, req.Zones, req.SubnetMappings),
+		SecurityGroups:               req.SecurityGroups,
+		IPAddressType:                defaults.ipAddressType,
+		EnablePrefixForIpv6SourceNat: req.EnablePrefixForIpv6SourceNat,
+		Tags:                         cloneAttributes(req.Tags),
 	}
 }
 

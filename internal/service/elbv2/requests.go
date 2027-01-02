@@ -55,27 +55,39 @@ func createLoadBalancerRequest(form url.Values) (*CreateLoadBalancerRequest, err
 		return nil, err
 	}
 
+	subnets, mappings, err := requestedSubnets(form)
+	if err != nil {
+		return nil, err
+	}
+
+	return &CreateLoadBalancerRequest{
+		Name:                         name,
+		Subnets:                      subnets,
+		SubnetMappings:               mappings,
+		SecurityGroups:               stringList(form, "SecurityGroups"),
+		Scheme:                       form.Get("Scheme"),
+		Type:                         form.Get("Type"),
+		IPAddressType:                form.Get("IpAddressType"),
+		EnablePrefixForIpv6SourceNat: form.Get("EnablePrefixForIpv6SourceNat"),
+		Tags:                         tags,
+	}, nil
+}
+
+// requestedSubnets returns the IDs of the subnets that a request names, by
+// Subnets or by SubnetMappings, and the mappings.
+func requestedSubnets(form url.Values) ([]string, []SubnetMapping, error) {
 	subnets := stringList(form, "Subnets")
 	mappings := subnetMappings(form)
 
 	if len(subnets) > 0 && len(mappings) > 0 {
-		return nil, &Error{Code: errValidation, Message: "Specify either Subnets or SubnetMappings"}
+		return nil, nil, &Error{Code: errValidation, Message: "Specify either Subnets or SubnetMappings"}
 	}
 
 	for i := range mappings {
 		subnets = append(subnets, mappings[i].SubnetID)
 	}
 
-	return &CreateLoadBalancerRequest{
-		Name:           name,
-		Subnets:        subnets,
-		SubnetMappings: mappings,
-		SecurityGroups: stringList(form, "SecurityGroups"),
-		Scheme:         form.Get("Scheme"),
-		Type:           form.Get("Type"),
-		IPAddressType:  form.Get("IpAddressType"),
-		Tags:           tags,
-	}, nil
+	return subnets, mappings, nil
 }
 
 func subnetMappings(form url.Values) []SubnetMapping {

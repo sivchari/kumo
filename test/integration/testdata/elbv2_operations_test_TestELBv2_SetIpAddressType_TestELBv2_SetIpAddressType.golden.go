@@ -1,0 +1,27 @@
+[
+  [
+    "dualstack-without-public-ipv4",
+    "changed",
+    "dualstack-without-public-ipv4"
+  ],
+  [
+    "dualstack",
+    "changed",
+    "dualstack"
+  ],
+  [
+    "dualstack-without-public-ipv4",
+    "InvalidConfigurationRequest",
+    "dualstack"
+  ],
+  [
+    "dualstack",
+    "InvalidConfigurationRequest",
+    "ipv4"
+  ],
+  [
+    "ipv9",
+    "ValidationError",
+    "dualstack-without-public-ipv4"
+  ]
+]
