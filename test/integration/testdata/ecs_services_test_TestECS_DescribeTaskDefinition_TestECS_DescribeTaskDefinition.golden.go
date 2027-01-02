@@ -12,7 +12,7 @@
         "DockerLabels": null,
         "DockerSecurityOptions": null,
         "EntryPoint": null,
-        "Environment": null,
+        "Environment": [],
         "EnvironmentFiles": null,
         "Essential": true,
         "ExtraHosts": null,
@@ -26,16 +26,16 @@
         "LogConfiguration": null,
         "Memory": 128,
         "MemoryReservation": null,
-        "MountPoints": null,
+        "MountPoints": [],
         "Name": "web",
         "PortMappings": [
           {
             "AppProtocol": "",
             "ContainerPort": 80,
             "ContainerPortRange": null,
-            "HostPort": null,
+            "HostPort": 0,
             "Name": null,
-            "Protocol": ""
+            "Protocol": "tcp"
           }
         ],
         "Privileged": null,
@@ -47,11 +47,11 @@
         "Secrets": null,
         "StartTimeout": null,
         "StopTimeout": null,
-        "SystemControls": null,
+        "SystemControls": [],
         "Ulimits": null,
         "User": null,
         "VersionConsistency": "",
-        "VolumesFrom": null,
+        "VolumesFrom": [],
         "WorkingDirectory": null
       }
     ],
@@ -72,7 +72,7 @@
         "DockerLabels": null,
         "DockerSecurityOptions": null,
         "EntryPoint": null,
-        "Environment": null,
+        "Environment": [],
         "EnvironmentFiles": null,
         "Essential": true,
         "ExtraHosts": null,
@@ -86,16 +86,16 @@
         "LogConfiguration": null,
         "Memory": 128,
         "MemoryReservation": null,
-        "MountPoints": null,
+        "MountPoints": [],
         "Name": "web",
         "PortMappings": [
           {
             "AppProtocol": "",
             "ContainerPort": 80,
             "ContainerPortRange": null,
-            "HostPort": null,
+            "HostPort": 0,
             "Name": null,
-            "Protocol": ""
+            "Protocol": "tcp"
           }
         ],
         "Privileged": null,
@@ -107,11 +107,11 @@
         "Secrets": null,
         "StartTimeout": null,
         "StopTimeout": null,
-        "SystemControls": null,
+        "SystemControls": [],
         "Ulimits": null,
         "User": null,
         "VersionConsistency": "",
-        "VolumesFrom": null,
+        "VolumesFrom": [],
         "WorkingDirectory": null
       }
     ],
@@ -137,7 +137,7 @@
         "DockerLabels": null,
         "DockerSecurityOptions": null,
         "EntryPoint": null,
-        "Environment": null,
+        "Environment": [],
         "EnvironmentFiles": null,
         "Essential": true,
         "ExtraHosts": null,
@@ -151,16 +151,16 @@
         "LogConfiguration": null,
         "Memory": 128,
         "MemoryReservation": null,
-        "MountPoints": null,
+        "MountPoints": [],
         "Name": "web",
         "PortMappings": [
           {
             "AppProtocol": "",
             "ContainerPort": 80,
             "ContainerPortRange": null,
-            "HostPort": null,
+            "HostPort": 0,
             "Name": null,
-            "Protocol": ""
+            "Protocol": "tcp"
           }
         ],
         "Privileged": null,
@@ -172,11 +172,11 @@
         "Secrets": null,
         "StartTimeout": null,
         "StopTimeout": null,
-        "SystemControls": null,
+        "SystemControls": [],
         "Ulimits": null,
         "User": null,
         "VersionConsistency": "",
-        "VolumesFrom": null,
+        "VolumesFrom": [],
         "WorkingDirectory": null
       }
     ],

@@ -344,63 +344,6 @@ func (m *MemoryStorage) ListClusters(_ context.Context, _ int, _ string) ([]stri
 	return arns, "", nil
 }
 
-// RegisterTaskDefinition registers a new task definition.
-func (m *MemoryStorage) RegisterTaskDefinition(_ context.Context, req *RegisterTaskDefinitionRequest) (*TaskDefinition, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	revision := 1
-	if existing, ok := m.TaskDefFamilies[req.Family]; ok {
-		revision = len(existing) + 1
-	}
-
-	arn := m.taskDefinitionArn(req.Family, revision)
-
-	td := &TaskDefinition{
-		TaskDefinitionArn:       arn,
-		Family:                  req.Family,
-		Revision:                revision,
-		Status:                  statusActive,
-		ContainerDefinitions:    req.ContainerDefinitions,
-		CPU:                     req.CPU,
-		Memory:                  req.Memory,
-		NetworkMode:             req.NetworkMode,
-		RequiresCompatibilities: req.RequiresCompatibilities,
-		ExecutionRoleArn:        req.ExecutionRoleArn,
-		TaskRoleArn:             req.TaskRoleArn,
-		Tags:                    req.Tags,
-	}
-
-	m.TaskDefinitions[arn] = td
-	m.TaskDefFamilies[req.Family] = append(m.TaskDefFamilies[req.Family], arn)
-
-	m.saveLocked()
-
-	return td, nil
-}
-
-// DeregisterTaskDefinition deregisters a task definition.
-func (m *MemoryStorage) DeregisterTaskDefinition(_ context.Context, taskDefinition string) (*TaskDefinition, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	arn := m.resolveTaskDefinitionArn(taskDefinition)
-
-	td, ok := m.TaskDefinitions[arn]
-	if !ok {
-		return nil, &Error{
-			Code:    "ClientException",
-			Message: "The specified task definition was not found",
-		}
-	}
-
-	td.Status = statusInactive
-
-	m.saveLocked()
-
-	return td, nil
-}
-
 // RunTask runs a task.
 func (m *MemoryStorage) RunTask(_ context.Context, req *RunTaskRequest) ([]Task, []Failure, error) {
 	m.mu.Lock()
@@ -514,8 +457,8 @@ func (m *MemoryStorage) createContainersFromDefinitions(defs []ContainerDefiniti
 	for i := range defs {
 		containers = append(containers, Container{
 			ContainerArn: fmt.Sprintf("arn:aws:ecs:%s:%s:container/%s", m.region, service.AccountID(), generateID()),
-			Name:         defs[i].Name,
-			Image:        defs[i].Image,
+			Name:         defs[i].Name(),
+			Image:        defs[i].Image(),
 			LastStatus:   statusRunning,
 		})
 	}

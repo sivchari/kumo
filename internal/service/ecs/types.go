@@ -53,10 +53,10 @@ type Cluster struct {
 
 // TaskDefinition represents an ECS task definition.
 type TaskDefinition struct {
-	TaskDefinitionArn       string                `json:"taskDefinitionArn"`
+	TaskDefinitionArn       string                `json:"taskDefinitionArn,omitempty"`
 	Family                  string                `json:"family"`
-	Revision                int                   `json:"revision"`
-	Status                  string                `json:"status"`
+	Revision                int                   `json:"revision,omitempty"`
+	Status                  string                `json:"status,omitempty"`
 	ContainerDefinitions    []ContainerDefinition `json:"containerDefinitions"`
 	CPU                     string                `json:"cpu,omitempty"`
 	Memory                  string                `json:"memory,omitempty"`
@@ -65,26 +65,12 @@ type TaskDefinition struct {
 	ExecutionRoleArn        string                `json:"executionRoleArn,omitempty"`
 	TaskRoleArn             string                `json:"taskRoleArn,omitempty"`
 	Tags                    []Tag                 `json:"tags,omitempty"`
-}
-
-// ContainerDefinition represents a container in a task definition.
-type ContainerDefinition struct {
-	Name         string         `json:"name"`
-	Image        string         `json:"image"`
-	CPU          int            `json:"cpu,omitempty"`
-	Memory       int            `json:"memory,omitempty"`
-	Essential    bool           `json:"essential"`
-	PortMappings []PortMapping  `json:"portMappings,omitempty"`
-	Environment  []KeyValuePair `json:"environment,omitempty"`
-	Command      []string       `json:"command,omitempty"`
-	EntryPoint   []string       `json:"entryPoint,omitempty"`
-}
-
-// PortMapping represents a port mapping.
-type PortMapping struct {
-	ContainerPort int    `json:"containerPort"`
-	HostPort      int    `json:"hostPort,omitempty"`
-	Protocol      string `json:"protocol,omitempty"`
+	Compatibilities         []string              `json:"compatibilities,omitempty"`
+	RegisteredAt            *Timestamp            `json:"registeredAt,omitempty"`
+	RegisteredBy            string                `json:"registeredBy,omitempty"`
+	DeregisteredAt          *Timestamp            `json:"deregisteredAt,omitempty"`
+	// Members are the others, such as volumes and runtimePlatform.
+	Members Members `json:"-"`
 }
 
 // KeyValuePair represents a key-value pair.
@@ -277,17 +263,10 @@ type ListClustersRequest struct {
 	NextToken  string `json:"nextToken,omitempty"`
 }
 
-// RegisterTaskDefinitionRequest represents a RegisterTaskDefinition request.
+// RegisterTaskDefinitionRequest represents a RegisterTaskDefinition request,
+// which has the members of the task definition it asks for.
 type RegisterTaskDefinitionRequest struct {
-	Family                  string                `json:"family"`
-	ContainerDefinitions    []ContainerDefinition `json:"containerDefinitions"`
-	CPU                     string                `json:"cpu,omitempty"`
-	Memory                  string                `json:"memory,omitempty"`
-	NetworkMode             string                `json:"networkMode,omitempty"`
-	RequiresCompatibilities []string              `json:"requiresCompatibilities,omitempty"`
-	ExecutionRoleArn        string                `json:"executionRoleArn,omitempty"`
-	TaskRoleArn             string                `json:"taskRoleArn,omitempty"`
-	Tags                    []Tag                 `json:"tags,omitempty"`
+	TaskDefinition
 }
 
 // DeregisterTaskDefinitionRequest represents a DeregisterTaskDefinition request.

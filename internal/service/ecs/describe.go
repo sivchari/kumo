@@ -121,9 +121,7 @@ func (s *Service) DescribeTaskDefinition(w http.ResponseWriter, r *http.Request)
 		tags = definition.Tags
 	}
 
-	definition.Tags = nil
-
-	writeJSONResponse(w, DescribeTaskDefinitionResponse{TaskDefinition: definition, Tags: tags})
+	writeJSONResponse(w, DescribeTaskDefinitionResponse{TaskDefinition: definition.reported(), Tags: tags})
 }
 
 // pageOfArns returns the page of the sorted ARNs after the token, and the token

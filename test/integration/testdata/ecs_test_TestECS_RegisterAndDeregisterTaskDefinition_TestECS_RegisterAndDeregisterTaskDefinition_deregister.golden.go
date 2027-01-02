@@ -1,6 +1,9 @@
 {
   "TaskDefinition": {
-    "Compatibilities": null,
+    "Compatibilities": [
+      "EC2",
+      "FARGATE"
+    ],
     "ContainerDefinitions": [
       {
         "Command": null,
@@ -13,7 +16,7 @@
         "DockerLabels": null,
         "DockerSecurityOptions": null,
         "EntryPoint": null,
-        "Environment": null,
+        "Environment": [],
         "EnvironmentFiles": null,
         "Essential": true,
         "ExtraHosts": null,
@@ -27,7 +30,7 @@
         "LogConfiguration": null,
         "Memory": 512,
         "MemoryReservation": null,
-        "MountPoints": null,
+        "MountPoints": [],
         "Name": "test-container",
         "PortMappings": [
           {
@@ -48,17 +51,17 @@
         "Secrets": null,
         "StartTimeout": null,
         "StopTimeout": null,
-        "SystemControls": null,
+        "SystemControls": [],
         "Ulimits": null,
         "User": null,
         "VersionConsistency": "",
-        "VolumesFrom": null,
+        "VolumesFrom": [],
         "WorkingDirectory": null
       }
     ],
     "Cpu": "256",
-    "DeregisteredAt": null,
-    "EnableFaultInjection": null,
+    "DeregisteredAt": "2027-01-02T15:19:18.483Z",
+    "EnableFaultInjection": false,
     "EphemeralStorage": null,
     "ExecutionRoleArn": null,
     "Family": "test-task-definition",
@@ -67,10 +70,10 @@
     "Memory": "512",
     "NetworkMode": "awsvpc",
     "PidMode": "",
-    "PlacementConstraints": null,
+    "PlacementConstraints": [],
     "ProxyConfiguration": null,
-    "RegisteredAt": null,
-    "RegisteredBy": null,
+    "RegisteredAt": "2027-01-02T15:19:18.482Z",
+    "RegisteredBy": "arn:aws:iam::000000000000:root",
     "RequiresAttributes": null,
     "RequiresCompatibilities": [
       "FARGATE"
@@ -80,7 +83,7 @@
     "Status": "INACTIVE",
     "TaskDefinitionArn": "arn:aws:ecs:us-east-1:000000000000:task-definition/test-task-definition:1",
     "TaskRoleArn": null,
-    "Volumes": null
+    "Volumes": []
   },
   "ResultMetadata": {}
 }

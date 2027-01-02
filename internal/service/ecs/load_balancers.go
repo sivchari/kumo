@@ -121,7 +121,7 @@ func checkContainer(definition *TaskDefinition, lb *LoadBalancer) error {
 	}
 
 	i := slices.IndexFunc(definition.ContainerDefinitions, func(c ContainerDefinition) bool {
-		return c.Name == lb.ContainerName
+		return c.Name() == lb.ContainerName
 	})
 	if i < 0 {
 		return &Error{
@@ -130,8 +130,7 @@ func checkContainer(definition *TaskDefinition, lb *LoadBalancer) error {
 		}
 	}
 
-	ports := definition.ContainerDefinitions[i].PortMappings
-	if !slices.ContainsFunc(ports, func(p PortMapping) bool { return p.ContainerPort == lb.ContainerPort }) {
+	if !definition.ContainerDefinitions[i].listens(lb.ContainerPort) {
 		return &Error{
 			Code: errInvalidParameter,
 			Message: fmt.Sprintf("The container %s did not have a container port %d defined.",

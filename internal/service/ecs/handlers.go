@@ -195,7 +195,7 @@ func (s *Service) RegisterTaskDefinition(w http.ResponseWriter, r *http.Request)
 	}
 
 	writeJSONResponse(w, RegisterTaskDefinitionResponse{
-		TaskDefinition: taskDef,
+		TaskDefinition: taskDef.reported(),
 		Tags:           taskDef.Tags,
 	})
 }
@@ -230,7 +230,7 @@ func (s *Service) DeregisterTaskDefinition(w http.ResponseWriter, r *http.Reques
 	}
 
 	writeJSONResponse(w, DeregisterTaskDefinitionResponse{
-		TaskDefinition: taskDef,
+		TaskDefinition: taskDef.reported(),
 	})
 }
 
