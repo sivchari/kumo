@@ -1,9 +1,12 @@
 package cloudwatch
 
 import (
+	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 )
 
 // restartService closes svc and returns the service of the data it saved in dir.
@@ -15,6 +18,46 @@ func restartService(t *testing.T, svc *Service, dir string) *Service {
 	}
 
 	return New(NewMemoryStorage("", WithDataDir(dir)))
+}
+
+// Names and dimension values that hold the separators of a joined key still
+// name their own metric, also after a restart.
+func TestMemoryStorage_KeepsMetricsApart(t *testing.T) {
+	dir := t.TempDir()
+	svc := New(NewMemoryStorage("", WithDataDir(dir)))
+	now := time.Now().Unix()
+
+	metrics := []struct{ namespace, name, dimensions string }{
+		{"a|b", "c", `[]`},
+		{"a", "b|c", `[]`},
+		{"a", "d", `[{"Name": "x", "Value": "1,y=2"}]`},
+		{"a", "d", `[{"Name": "x", "Value": "1"}, {"Name": "y", "Value": "2"}]`},
+	}
+
+	for i, m := range metrics {
+		body := fmt.Sprintf(`{"Namespace": %q, "MetricData": [{"MetricName": %q, "Dimensions": %s, "Value": %d}]}`,
+			m.namespace, m.name, m.dimensions, i+1)
+		if code, resp := postJSON(t, svc, actionPutMetricData, body); code != http.StatusOK {
+			t.Fatalf("PutMetricData: code=%d body=%s", code, resp)
+		}
+	}
+
+	svc = restartService(t, svc, dir)
+
+	for i, m := range metrics {
+		body := fmt.Sprintf(`{"Namespace": %q, "MetricName": %q, "Dimensions": %s, "Statistics": ["Sum"],
+			"StartTime": %d, "EndTime": %d, "Period": 3600}`, m.namespace, m.name, m.dimensions, now-600, now+600)
+		_, resp := postJSON(t, svc, actionGetMetricStatistics, body)
+
+		var got GetMetricStatisticsResponse
+		if err := json.Unmarshal([]byte(resp), &got); err != nil {
+			t.Fatal(err)
+		}
+
+		if len(got.Datapoints) != 1 || *got.Datapoints[0].Sum != float64(i+1) {
+			t.Errorf("statistics of %v after the restart = %s, want the sum %d", m, resp, i+1)
+		}
+	}
 }
 
 func TestMemoryStorage_SurvivesRestart(t *testing.T) {

@@ -113,23 +113,24 @@ func NewMemoryStorage(baseURL string, opts ...Option) *MemoryStorage {
 	return s
 }
 
-// metricKeyToString converts a MetricKey to a string for JSON map keys.
+// metricKeyToString returns k as a map key of a snapshot.
 func metricKeyToString(k MetricKey) string {
-	return k.Namespace + "|" + k.MetricName + "|" + k.Dimensions
+	// Marshaling strings cannot fail.
+	data, _ := json.Marshal([]string{k.Namespace, k.MetricName, k.Dimensions})
+
+	return string(data)
 }
 
-// stringToMetricKey converts a string back to a MetricKey.
-func stringToMetricKey(s string) MetricKey {
-	parts := strings.SplitN(s, "|", 3)
-	if len(parts) != 3 {
-		return MetricKey{}
+// snapshotMetricKey returns the key of a metric read from a snapshot. Older
+// versions joined the parts with a character that names may hold, so their
+// keys are rebuilt from the metric itself.
+func (s *MemoryStorage) snapshotMetricKey(key string, metric *StoredMetric) MetricKey {
+	var parts []string
+	if err := json.Unmarshal([]byte(key), &parts); err == nil && len(parts) == 3 {
+		return MetricKey{Namespace: parts[0], MetricName: parts[1], Dimensions: parts[2]}
 	}
 
-	return MetricKey{
-		Namespace:  parts[0],
-		MetricName: parts[1],
-		Dimensions: parts[2],
-	}
+	return s.makeMetricKey(metric.Namespace, metric.MetricName, metric.Dimensions)
 }
 
 // marshalableStorage is a JSON-serializable representation of MemoryStorage.
@@ -178,7 +179,9 @@ func (s *MemoryStorage) UnmarshalJSON(data []byte) error {
 	s.Metrics = make(map[MetricKey]*StoredMetric, len(m.Metrics))
 
 	for k, v := range m.Metrics {
-		s.Metrics[stringToMetricKey(k)] = v
+		if v != nil {
+			s.Metrics[s.snapshotMetricKey(k, v)] = v
+		}
 	}
 
 	s.Alarms = m.Alarms
@@ -921,8 +924,9 @@ func (s *MemoryStorage) makeMetricKey(namespace, metricName string, dimensions [
 
 	dimParts := make([]string, 0, len(sorted))
 
+	// Quoted, so that no character of a name or value reads as a separator.
 	for _, d := range sorted {
-		dimParts = append(dimParts, fmt.Sprintf("%s=%s", d.Name, d.Value))
+		dimParts = append(dimParts, strconv.Quote(d.Name)+"="+strconv.Quote(d.Value))
 	}
 
 	return MetricKey{
