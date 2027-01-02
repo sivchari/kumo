@@ -3,7 +3,10 @@ package elbv2
 import (
 	"cmp"
 	"errors"
+	"fmt"
 	"net/url"
+	"regexp"
+	"strings"
 )
 
 // AWS rejects per-target weights outside [0, 1000]. kumo enforces the
@@ -14,16 +17,57 @@ const (
 	maxTargetGroupWeight = 1000
 )
 
-func createLoadBalancerRequest(form url.Values) *CreateLoadBalancerRequest {
+// resourceName is the form of a load balancer or target group name: up to 32
+// letters, digits and hyphens, no hyphen first or last.
+var resourceName = regexp.MustCompile(`^[a-zA-Z0-9]([a-zA-Z0-9-]{0,30}[a-zA-Z0-9])?$`)
+
+func checkName(name string) error {
+	if !resourceName.MatchString(name) {
+		return &Error{
+			Code:    errValidation,
+			Message: "The name '" + name + "' must be 1 to 32 letters, digits or hyphens, and not begin or end with a hyphen",
+		}
+	}
+
+	return nil
+}
+
+// newTags returns the Tags of a request that creates a resource. It fails
+// before anything is created when they cannot be attached.
+func newTags(form url.Values) (map[string]string, error) {
+	tags := tagList(form)
+
+	if key, dup := duplicateTagKey(tags); dup {
+		return nil, &Error{Code: errDuplicateTagKeys, Message: "Duplicate tag key '" + key + "'"}
+	}
+
+	if len(tags) > maxTagsPerResource {
+		return nil, &Error{Code: errTooManyTags, Message: fmt.Sprintf("Cannot exceed %d tags per resource", maxTagsPerResource)}
+	}
+
+	return tagMap(tags), nil
+}
+
+func createLoadBalancerRequest(form url.Values) (*CreateLoadBalancerRequest, error) {
+	name := form.Get("Name")
+	if strings.HasPrefix(name, "internal-") {
+		return nil, &Error{Code: errValidation, Message: "A load balancer name cannot begin with 'internal-'"}
+	}
+
+	tags, tagErr := newTags(form)
+	if err := errors.Join(checkName(name), tagErr); err != nil {
+		return nil, err
+	}
+
 	return &CreateLoadBalancerRequest{
-		Name:           form.Get("Name"),
+		Name:           name,
 		Subnets:        stringList(form, "Subnets"),
 		SecurityGroups: stringList(form, "SecurityGroups"),
 		Scheme:         form.Get("Scheme"),
 		Type:           form.Get("Type"),
 		IPAddressType:  form.Get("IpAddressType"),
-		Tags:           tagMap(tagList(form)),
-	}
+		Tags:           tags,
+	}, nil
 }
 
 func createTargetGroupRequest(form url.Values) (*CreateTargetGroupRequest, error) {
@@ -34,7 +78,11 @@ func createTargetGroupRequest(form url.Values) (*CreateTargetGroupRequest, error
 	healthy, healthyErr := intMember(form, "HealthyThresholdCount")
 	unhealthy, unhealthyErr := intMember(form, "UnhealthyThresholdCount")
 
-	if err := errors.Join(portErr, enabledErr, intervalErr, timeoutErr, healthyErr, unhealthyErr); err != nil {
+	tags, tagErr := newTags(form)
+
+	err := errors.Join(checkName(form.Get("Name")), portErr, enabledErr, intervalErr, timeoutErr,
+		healthyErr, unhealthyErr, tagErr)
+	if err != nil {
 		return nil, err
 	}
 
@@ -52,7 +100,7 @@ func createTargetGroupRequest(form url.Values) (*CreateTargetGroupRequest, error
 		HealthyThresholdCount:      healthy,
 		UnhealthyThresholdCount:    unhealthy,
 		TargetType:                 form.Get("TargetType"),
-		Tags:                       tagMap(tagList(form)),
+		Tags:                       tags,
 	}
 
 	if code := form.Get("Matcher.HttpCode"); code != "" {
@@ -66,9 +114,14 @@ func createListenerRequest(form url.Values) (*CreateListenerRequest, error) {
 	port, portErr := intMember(form, "Port")
 	actions, actionsErr := actionList(form, "DefaultActions")
 	security, securityErr := listenerSecurity(form)
+	tags, tagErr := newTags(form)
 
-	if err := errors.Join(portErr, actionsErr, securityErr); err != nil {
+	if err := errors.Join(portErr, actionsErr, securityErr, tagErr); err != nil {
 		return nil, err
+	}
+
+	if len(actions) == 0 {
+		return nil, &Error{Code: errValidation, Message: "DefaultActions is required"}
 	}
 
 	return &CreateListenerRequest{
@@ -76,7 +129,7 @@ func createListenerRequest(form url.Values) (*CreateListenerRequest, error) {
 		Protocol:         form.Get("Protocol"),
 		Port:             port,
 		DefaultActions:   actions,
-		Tags:             tagMap(tagList(form)),
+		Tags:             tags,
 		ListenerSecurity: security,
 	}, nil
 }

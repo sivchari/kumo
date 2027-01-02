@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -39,6 +40,7 @@ const (
 	errResourceInUse         = "ResourceInUse"
 	errOperationNotPermitted = "OperationNotPermitted"
 	errPriorityInUse         = "PriorityInUse"
+	errDuplicateListener     = "DuplicateListener"
 )
 
 // Stringly-typed boolean attribute values, as ELBv2's attribute maps
@@ -256,12 +258,25 @@ func (m *MemoryStorage) CreateLoadBalancer(_ context.Context, req *CreateLoadBal
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if err := m.checkDuplicateLoadBalancerName(req.Name); err != nil {
-		return nil, err
-	}
-
 	defaults := getLoadBalancerDefaults(req)
 	lb := m.buildLoadBalancer(req, defaults)
+
+	// Creating again with the same settings returns what exists.
+	for _, existing := range m.LoadBalancers {
+		if existing.LoadBalancerName != req.Name {
+			continue
+		}
+
+		if !sameLoadBalancer(existing, lb) {
+			return nil, &Error{
+				Code:    "DuplicateLoadBalancerName",
+				Message: fmt.Sprintf("A load balancer with the name '%s' already exists", req.Name),
+			}
+		}
+
+		return existing.clone(), nil
+	}
+
 	m.LoadBalancers[lb.LoadBalancerArn] = lb
 
 	m.saveLocked()
@@ -318,18 +333,61 @@ func (r *Rule) clone() Rule {
 	return out
 }
 
-// checkDuplicateLoadBalancerName checks if a load balancer with the given name already exists.
-func (m *MemoryStorage) checkDuplicateLoadBalancerName(name string) error {
-	for _, lb := range m.LoadBalancers {
-		if lb.LoadBalancerName == name {
-			return &Error{
-				Code:    "DuplicateLoadBalancerName",
-				Message: fmt.Sprintf("A load balancer with the name '%s' already exists", name),
-			}
+// sameLoadBalancer reports whether two load balancers of one name have the
+// settings a request can give.
+func sameLoadBalancer(a, b *LoadBalancer) bool {
+	subnets := func(lb *LoadBalancer) []string {
+		out := make([]string, 0, len(lb.AvailabilityZones))
+		for _, az := range lb.AvailabilityZones {
+			out = append(out, az.SubnetID)
+		}
+
+		return slices.Sorted(slices.Values(out))
+	}
+
+	return a.Type == b.Type && a.Scheme == b.Scheme && a.IPAddressType == b.IPAddressType &&
+		slices.Equal(subnets(a), subnets(b)) &&
+		slices.Equal(slices.Sorted(slices.Values(a.SecurityGroups)), slices.Sorted(slices.Values(b.SecurityGroups))) &&
+		maps.Equal(a.Tags, b.Tags)
+}
+
+// sameTargetGroup reports whether two target groups have the settings a request
+// can give.
+func sameTargetGroup(a, b *TargetGroup) bool {
+	if !maps.Equal(a.Tags, b.Tags) {
+		return false
+	}
+
+	x, y := *a, *b
+	for _, group := range []*TargetGroup{&x, &y} {
+		group.TargetGroupArn, group.LoadBalancerArns, group.Attributes, group.Tags = "", nil, nil, nil
+	}
+
+	return reflect.DeepEqual(x, y)
+}
+
+// sameListener reports whether two listeners of one port do the same.
+func sameListener(a, b *Listener) bool {
+	return a.LoadBalancerArn == b.LoadBalancerArn && a.Protocol == b.Protocol && maps.Equal(a.Tags, b.Tags) &&
+		reflect.DeepEqual(a.DefaultActions, b.DefaultActions) && reflect.DeepEqual(a.ListenerSecurity, b.ListenerSecurity)
+}
+
+// listenersOnPortLocked returns the listeners of the load balancer on port,
+// except that of the ARN.
+func (m *MemoryStorage) listenersOnPortLocked(lbArn string, port int, except string) []*Listener {
+	var out []*Listener
+
+	for arn, listener := range m.Listeners {
+		if listener.LoadBalancerArn == lbArn && listener.Port == port && arn != except {
+			out = append(out, listener)
 		}
 	}
 
-	return nil
+	return out
+}
+
+func duplicateListener(port int) *Error {
+	return &Error{Code: errDuplicateListener, Message: fmt.Sprintf("A listener already exists on port %d", port)}
 }
 
 // buildLoadBalancer constructs a LoadBalancer from request and defaults.
@@ -503,32 +561,31 @@ func (m *MemoryStorage) CreateTargetGroup(_ context.Context, req *CreateTargetGr
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if err := m.checkDuplicateTargetGroupName(req.Name); err != nil {
-		return nil, err
-	}
-
 	defaults := getTargetGroupDefaults(req)
 	tg := m.buildTargetGroup(req, &defaults)
+
+	// Creating again with the same settings returns what exists.
+	for _, existing := range m.TargetGroups {
+		if existing.TargetGroupName != req.Name {
+			continue
+		}
+
+		if !sameTargetGroup(existing, tg) {
+			return nil, &Error{
+				Code:    "DuplicateTargetGroupName",
+				Message: fmt.Sprintf("A target group with the name '%s' already exists", req.Name),
+			}
+		}
+
+		return describedTargetGroup(existing, m.loadBalancersByTargetGroupLocked()), nil
+	}
+
 	m.TargetGroups[tg.TargetGroupArn] = tg
 	m.Targets[tg.TargetGroupArn] = []Target{}
 
 	m.saveLocked()
 
 	return tg.clone(), nil
-}
-
-// checkDuplicateTargetGroupName checks if a target group with the given name already exists.
-func (m *MemoryStorage) checkDuplicateTargetGroupName(name string) error {
-	for _, tg := range m.TargetGroups {
-		if tg.TargetGroupName == name {
-			return &Error{
-				Code:    "DuplicateTargetGroupName",
-				Message: fmt.Sprintf("A target group with the name '%s' already exists", name),
-			}
-		}
-	}
-
-	return nil
 }
 
 // buildTargetGroup constructs a TargetGroup from request and defaults.
@@ -833,6 +890,17 @@ func (m *MemoryStorage) CreateListener(_ context.Context, req *CreateListenerReq
 		ListenerSecurity: req.ListenerSecurity,
 	}
 	listener.completeSecurity()
+
+	// Creating again with the same settings returns what exists.
+	if others := m.listenersOnPortLocked(req.LoadBalancerArn, req.Port, ""); len(others) > 0 {
+		for _, existing := range others {
+			if sameListener(existing, listener) {
+				return existing.clone(), nil
+			}
+		}
+
+		return nil, duplicateListener(req.Port)
+	}
 
 	m.Listeners[arn] = listener
 
@@ -1452,6 +1520,10 @@ func (m *MemoryStorage) ModifyListener(_ context.Context, listenerArn string, po
 	}
 
 	if port != 0 {
+		if len(m.listenersOnPortLocked(listener.LoadBalancerArn, port, listenerArn)) > 0 {
+			return nil, duplicateListener(port)
+		}
+
 		listener.Port = port
 	}
 
