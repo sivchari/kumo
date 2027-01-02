@@ -3,7 +3,9 @@ package apigatewayv2
 import (
 	"cmp"
 	"encoding/json"
+	"maps"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/google/uuid"
@@ -40,7 +42,8 @@ func (s *Service) HandleExecuteAPI(w http.ResponseWriter, r *http.Request, apiID
 		return true
 	}
 
-	route, pathParams, ok := s.matchRequestRoute(r, apiID, routePath)
+	snapshot := s.snapshotOf(r, apiID, stageObj)
+	route, pathParams, ok := s.matchRequestRoute(r, apiID, routePath, snapshot)
 
 	if answerPreflight(w, r, api.CorsConfiguration, route) {
 		return true
@@ -68,14 +71,16 @@ func (s *Service) HandleExecuteAPI(w http.ResponseWriter, r *http.Request, apiID
 		StageVariables: stageObj.StageVariables,
 	}
 
-	s.serveRoute(w, r, api, route, req)
+	s.serveRoute(w, r, api, snapshot, route, req)
 
 	return true
 }
 
 // serveRoute authorizes a request that matched route and sends it to the
 // route's integration.
-func (s *Service) serveRoute(w http.ResponseWriter, r *http.Request, api *API, route *Route, req *execapi.Request) {
+func (s *Service) serveRoute(
+	w http.ResponseWriter, r *http.Request, api *API, snapshot *Deployment, route *Route, req *execapi.Request,
+) {
 	var status int
 
 	req.Authorizer, status = s.authorizeRoute(r, route, req)
@@ -85,7 +90,7 @@ func (s *Service) serveRoute(w http.ResponseWriter, r *http.Request, api *API, r
 		return
 	}
 
-	integration, ok := s.integrationForRoute(r, req.APIID, route)
+	integration, ok := s.integrationForRoute(r, req.APIID, route, snapshot)
 	if !ok {
 		writeExecuteErrorV2(w, http.StatusInternalServerError, "Internal server error")
 
@@ -95,9 +100,31 @@ func (s *Service) serveRoute(w http.ResponseWriter, r *http.Request, api *API, r
 	execapi.Dispatch(api.CorsConfiguration.wrap(w, r.Header.Get(headerOrigin)), r, targetFor(integration), req)
 }
 
-// matchRequestRoute loads the API's routes and matches the request against
-// them.
-func (s *Service) matchRequestRoute(r *http.Request, apiID, routePath string) (*Route, map[string]string, bool) {
+// snapshotOf returns the deployment whose routes and integrations stage serves,
+// or nil if it serves the live ones: a stage that deploys by itself or was never
+// deployed to, and a deployment saved by an earlier version.
+func (s *Service) snapshotOf(r *http.Request, apiID string, stage *Stage) *Deployment {
+	if stage.AutoDeploy {
+		return nil
+	}
+
+	deployment, err := s.storage.GetDeployment(r.Context(), apiID, stage.DeploymentID)
+	if err != nil || len(deployment.Routes) == 0 {
+		return nil
+	}
+
+	return deployment
+}
+
+// matchRequestRoute matches the request against the routes of snapshot, or of
+// the API if snapshot is nil.
+func (s *Service) matchRequestRoute(
+	r *http.Request, apiID, routePath string, snapshot *Deployment,
+) (*Route, map[string]string, bool) {
+	if snapshot != nil {
+		return matchRoute(slices.Collect(maps.Values(snapshot.Routes)), r.Method, routePath)
+	}
+
 	routes, err := s.storage.GetRoutes(r.Context(), apiID)
 	if err != nil {
 		return nil, nil, false
@@ -176,10 +203,18 @@ func (s *Service) resolveStage(r *http.Request, apiID, invokePath string) (stage
 
 // integrationForRoute resolves the integration referenced by a route's target
 // (of the form "integrations/{integrationId}").
-func (s *Service) integrationForRoute(r *http.Request, apiID string, route *Route) (*Integration, bool) {
-	id := strings.TrimPrefix(route.Target, "integrations/")
+func (s *Service) integrationForRoute(
+	r *http.Request, apiID string, route *Route, snapshot *Deployment,
+) (*Integration, bool) {
+	id := strings.TrimPrefix(route.Target, integrationTargetPrefix)
 	if id == "" || id == route.Target {
 		return nil, false
+	}
+
+	if snapshot != nil {
+		integration, ok := snapshot.Integrations[id]
+
+		return integration, ok
 	}
 
 	integration, err := s.storage.GetIntegration(r.Context(), apiID, id)

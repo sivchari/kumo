@@ -1,10 +1,40 @@
 package apigateway
 
 import (
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
 )
+
+// A stage keeps answering when its deployment was saved by a version that did
+// not store what it deployed.
+func TestService_HandleExecuteAPI_DeploymentWithoutSnapshot(t *testing.T) {
+	t.Parallel()
+
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, "reached")
+	}))
+	t.Cleanup(backend.Close)
+
+	storage := NewMemoryStorage()
+	if err := storage.UnmarshalJSON([]byte(`{"restApis":{"a":{"api":{"id":"a"},"resources":{` +
+		`"top":{"id":"top","path":"/"},"i":{"id":"i","path":"/items","resourceMethods":{"GET":{"httpMethod":"GET",` +
+		`"methodIntegration":{"type":"HTTP_PROXY","httpMethod":"GET","uri":"` + backend.URL + `"}}}}},` +
+		`"deployments":{"d":{"id":"d"}},"stages":{"dev":{"stageName":"dev","deploymentId":"d"}}}}}`)); err != nil {
+		t.Fatalf("UnmarshalJSON: %v", err)
+	}
+
+	answer := httptest.NewRecorder()
+	request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/dev/items", http.NoBody)
+	New(storage).HandleExecuteAPI(answer, request, "a", "/dev/items")
+
+	if answer.Code != http.StatusOK || answer.Body.String() != "reached" {
+		t.Errorf("answer = %d %q, want what the backend says", answer.Code, answer.Body.String())
+	}
+}
 
 func TestMemoryStorage_LoadsIncompleteSnapshots(t *testing.T) {
 	t.Parallel()

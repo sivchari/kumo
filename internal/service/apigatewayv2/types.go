@@ -148,6 +148,11 @@ type Deployment struct {
 	DeploymentStatus string    `json:"deploymentStatus,omitempty"`
 	AutoDeployed     bool      `json:"autoDeployed,omitempty"`
 	CreatedDate      time.Time `json:"createdDate"`
+	// Routes and Integrations are the ones, as they were when the deployment
+	// was made, that its stages serve. They are empty for a deployment saved by
+	// an earlier version, whose stages serve the live ones.
+	Routes       map[string]*Route       `json:"routes,omitempty"`
+	Integrations map[string]*Integration `json:"integrations,omitempty"`
 }
 
 // ---- Request types ----
