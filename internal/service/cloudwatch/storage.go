@@ -277,47 +277,15 @@ func (s *MemoryStorage) PutMetricData(_ context.Context, namespace string, metri
 
 // PutMetricAlarm creates or updates an alarm.
 func (s *MemoryStorage) PutMetricAlarm(_ context.Context, req *PutMetricAlarmRequest) error {
+	if err := validateAlarmRequest(req); err != nil {
+		return err
+	}
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	now := time.Now().UTC()
 	alarmARN := fmt.Sprintf("arn:aws:cloudwatch:%s:%s:alarm:%s", s.region, service.AccountID(), req.AlarmName)
-
-	actionsEnabled := true
-	if req.ActionsEnabled != nil {
-		actionsEnabled = *req.ActionsEnabled
-	}
-
-	alarm := &Alarm{
-		AlarmName:          req.AlarmName,
-		AlarmARN:           alarmARN,
-		AlarmDescription:   req.AlarmDescription,
-		MetricName:         req.MetricName,
-		Namespace:          req.Namespace,
-		Statistic:          req.Statistic,
-		Dimensions:         req.Dimensions,
-		Period:             req.Period,
-		EvaluationPeriods:  req.EvaluationPeriods,
-		Threshold:          req.Threshold,
-		ComparisonOperator: req.ComparisonOperator,
-		ActionsEnabled:     actionsEnabled,
-		AlarmActions:       req.AlarmActions,
-		OKActions:          req.OKActions,
-		StateValue:         stateInsufficientData,
-		StateReason:        "Unchecked: Initial alarm creation",
-		StateUpdatedAt:     now,
-		CreatedAt:          now,
-
-		ExtendedStatistic:                req.ExtendedStatistic,
-		Unit:                             req.Unit,
-		TreatMissingData:                 req.TreatMissingData,
-		InsufficientDataActions:          req.InsufficientDataActions,
-		EvaluateLowSampleCountPercentile: req.EvaluateLowSampleCountPercentile,
-	}
-
-	if req.DatapointsToAlarm != nil {
-		alarm.DatapointsToAlarm = *req.DatapointsToAlarm
-	}
+	alarm := newAlarm(req, alarmARN, time.Now().UTC())
 
 	existing, updated := s.Alarms[req.AlarmName]
 	if updated {
@@ -334,6 +302,44 @@ func (s *MemoryStorage) PutMetricAlarm(_ context.Context, req *PutMetricAlarmReq
 	s.saveLocked()
 
 	return nil
+}
+
+// newAlarm returns the alarm that req configures, in the state of an alarm not
+// evaluated yet.
+func newAlarm(req *PutMetricAlarmRequest, arn string, now time.Time) *Alarm {
+	alarm := &Alarm{
+		AlarmName:          req.AlarmName,
+		AlarmARN:           arn,
+		AlarmDescription:   req.AlarmDescription,
+		MetricName:         req.MetricName,
+		Namespace:          req.Namespace,
+		Statistic:          req.Statistic,
+		Dimensions:         req.Dimensions,
+		Period:             req.Period,
+		EvaluationPeriods:  req.EvaluationPeriods,
+		Threshold:          req.Threshold,
+		ComparisonOperator: req.ComparisonOperator,
+		ActionsEnabled:     req.ActionsEnabled == nil || *req.ActionsEnabled,
+		AlarmActions:       req.AlarmActions,
+		OKActions:          req.OKActions,
+		StateValue:         stateInsufficientData,
+		StateReason:        "Unchecked: Initial alarm creation",
+		StateUpdatedAt:     now,
+		CreatedAt:          now,
+
+		ExtendedStatistic:                req.ExtendedStatistic,
+		Unit:                             req.Unit,
+		TreatMissingData:                 req.TreatMissingData,
+		InsufficientDataActions:          req.InsufficientDataActions,
+		EvaluateLowSampleCountPercentile: req.EvaluateLowSampleCountPercentile,
+		Metrics:                          req.Metrics,
+	}
+
+	if req.DatapointsToAlarm != nil {
+		alarm.DatapointsToAlarm = *req.DatapointsToAlarm
+	}
+
+	return alarm
 }
 
 // DeleteAlarms deletes the specified alarms. Their history is kept, as in AWS.
@@ -453,6 +459,8 @@ type alarmNotificationTrigger struct {
 	EvaluationPeriods  int32       `json:"EvaluationPeriods"`
 	Threshold          float64     `json:"Threshold"`
 	ComparisonOperator string      `json:"ComparisonOperator"`
+
+	Metrics []MetricDataQuery `json:"Metrics,omitempty"`
 }
 
 // buildAlarmNotification creates an alarm notification message from alarm
@@ -477,6 +485,7 @@ func (s *MemoryStorage) buildAlarmNotification(alarm *Alarm, previousState strin
 			EvaluationPeriods:  alarm.EvaluationPeriods,
 			Threshold:          alarm.Threshold,
 			ComparisonOperator: alarm.ComparisonOperator,
+			Metrics:            alarm.Metrics,
 		},
 	}
 }
@@ -762,6 +771,7 @@ func convertAlarmToJSON(alarm *Alarm) MetricAlarm {
 		TreatMissingData:                 alarm.TreatMissingData,
 		InsufficientDataActions:          alarm.InsufficientDataActions,
 		EvaluateLowSampleCountPercentile: alarm.EvaluateLowSampleCountPercentile,
+		Metrics:                          alarm.Metrics,
 	}
 }
 
