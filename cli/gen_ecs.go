@@ -33,10 +33,13 @@ func newECSCmd() *cobra.Command {
 		newECSDescribeTasksCmd(),
 		newECSListClustersCmd(),
 		newECSListServicesCmd(),
+		newECSListTagsForResourceCmd(),
 		newECSListTasksCmd(),
 		newECSRegisterTaskDefinitionCmd(),
 		newECSRunTaskCmd(),
 		newECSStopTaskCmd(),
+		newECSTagResourceCmd(),
+		newECSUntagResourceCmd(),
 		newECSUpdateServiceCmd(),
 	)
 
@@ -888,6 +891,46 @@ func newECSListServicesCmd() *cobra.Command {
 	return cmd
 }
 
+func newECSListTagsForResourceCmd() *cobra.Command {
+	var resourceArn string
+
+	cmd := &cobra.Command{
+		Use:   "list-tags-for-resource",
+		Short: "ListTagsForResource",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ecs.NewFromConfig(cfg, func(o *ecs.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ecs.ListTagsForResourceInput{}
+
+			if cmd.Flags().Changed("resource-arn") {
+				input.ResourceArn = aws.String(resourceArn)
+			}
+
+			out, err := client.ListTagsForResource(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("list-tags-for-resource failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&resourceArn, "resource-arn", "", "Resource arn")
+
+	return cmd
+}
+
 func newECSListTasksCmd() *cobra.Command {
 	var cluster string
 	var containerInstance string
@@ -1439,6 +1482,96 @@ func newECSStopTaskCmd() *cobra.Command {
 	cmd.Flags().StringVar(&cluster, "cluster", "", "Cluster")
 
 	cmd.Flags().StringVar(&reason, "reason", "", "Reason")
+
+	return cmd
+}
+
+func newECSTagResourceCmd() *cobra.Command {
+	var resourceArn string
+	var tags []string
+
+	cmd := &cobra.Command{
+		Use:   "tag-resource",
+		Short: "TagResource",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ecs.NewFromConfig(cfg, func(o *ecs.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ecs.TagResourceInput{}
+
+			if cmd.Flags().Changed("resource-arn") {
+				input.ResourceArn = aws.String(resourceArn)
+			}
+
+			for _, raw := range tags {
+				var val types.Tag
+				if err := cligen.SetFieldsFromKV(reflect.ValueOf(&val).Elem(), raw); err != nil {
+					return fmt.Errorf("tag-resource: parse --tags: %w", err)
+				}
+				input.Tags = append(input.Tags, val)
+			}
+
+			_, err = client.TagResource(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("tag-resource failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&resourceArn, "resource-arn", "", "Resource arn")
+
+	cmd.Flags().StringArrayVar(&tags, "tags", nil, "Tags (key=value,key2=value2, repeatable)")
+
+	return cmd
+}
+
+func newECSUntagResourceCmd() *cobra.Command {
+	var resourceArn string
+	var tagKeys []string
+
+	cmd := &cobra.Command{
+		Use:   "untag-resource",
+		Short: "UntagResource",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ecs.NewFromConfig(cfg, func(o *ecs.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ecs.UntagResourceInput{}
+
+			if cmd.Flags().Changed("resource-arn") {
+				input.ResourceArn = aws.String(resourceArn)
+			}
+
+			if len(tagKeys) > 0 {
+				input.TagKeys = tagKeys
+			}
+
+			_, err = client.UntagResource(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("untag-resource failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&resourceArn, "resource-arn", "", "Resource arn")
+
+	cmd.Flags().StringArrayVar(&tagKeys, "tag-keys", nil, "Tag keys")
 
 	return cmd
 }

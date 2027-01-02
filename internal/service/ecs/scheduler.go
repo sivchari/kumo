@@ -199,6 +199,14 @@ func (m *MemoryStorage) keptTasksLocked(svc *ServiceResource, want int) []string
 // says which subnet it goes into. The caller must hold the lock.
 func (m *MemoryStorage) startServiceTaskLocked(svc *ServiceResource, definition *TaskDefinition, number int, network *addresses) *Task {
 	request := &RunTaskRequest{Group: "service:" + svc.ServiceName}
+
+	switch svc.PropagateTags {
+	case propagateService:
+		request.Tags = svc.Tags
+	case propagateDefinition:
+		request.Tags = definition.Tags
+	}
+
 	task := m.createSingleTask(svc.ClusterArn, definition, definition.TaskDefinitionArn, request, svc.LaunchType)
 	task.StartedBy = svc.primaryDeploymentID()
 	task.HealthStatus = healthUnknown

@@ -58,6 +58,8 @@ type Storage interface {
 	ServiceOfTask(ctx context.Context, taskArn string) (*ServiceResource, bool)
 	ReconcileService(ctx context.Context, serviceArn string, blocks map[string]string) error
 	SwapServiceTargets(ctx context.Context, serviceArn string) (current, gone []TaskTarget)
+	ListTags(ctx context.Context, arn string) ([]Tag, error)
+	EditTags(ctx context.Context, arn string, edit func([]Tag) ([]Tag, error)) error
 }
 
 // Option is a configuration option for MemoryStorage.
@@ -238,7 +240,9 @@ func (m *MemoryStorage) CreateCluster(_ context.Context, req *CreateClusterReque
 	arn := m.clusterArn(name)
 
 	if existing, ok := m.Clusters[arn]; ok {
-		return existing, nil
+		out := *existing
+
+		return &out, nil
 	}
 
 	cluster := &Cluster{
@@ -252,7 +256,9 @@ func (m *MemoryStorage) CreateCluster(_ context.Context, req *CreateClusterReque
 
 	m.saveLocked()
 
-	return cluster, nil
+	out := *cluster
+
+	return &out, nil
 }
 
 // DeleteCluster deletes an ECS cluster.
@@ -359,6 +365,10 @@ func (m *MemoryStorage) RunTask(_ context.Context, req *RunTaskRequest) ([]Task,
 	td, err := m.runnableDefinitionLocked(req)
 	if err != nil {
 		return nil, nil, err
+	}
+
+	if req.PropagateTags == propagateDefinition {
+		req.Tags = mergeTags(td.Tags, req.Tags)
 	}
 
 	count := req.Count

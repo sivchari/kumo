@@ -41,6 +41,29 @@ func validDesiredCount(count int) bool {
 	return count >= 0 && count <= maxTasksPerService
 }
 
+// validate fails if no service can be created as the request asks.
+func (r *CreateServiceRequest) validate() error {
+	if !validDesiredCount(r.DesiredCount) {
+		return &Error{Code: errInvalidParameter, Message: msgDesiredCount}
+	}
+
+	return checkTags(r.Tags)
+}
+
+// validate fails if no task can be run as the request asks.
+func (r *RunTaskRequest) validate() error {
+	if r.Count < 0 || r.Count > maxTasksPerRun {
+		return &Error{Code: errInvalidParameter, Message: msgRunCount}
+	}
+
+	// The tasks of RunTask have no service to take tags from.
+	if r.PropagateTags == propagateService {
+		return &Error{Code: errInvalidParameter, Message: "propagateTags cannot be SERVICE in RunTask."}
+	}
+
+	return checkTags(r.Tags)
+}
+
 // clone returns a copy that no later update changes.
 func (s *ServiceResource) clone() *ServiceResource {
 	out := *s

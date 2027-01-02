@@ -255,6 +255,7 @@ type DeleteClusterRequest struct {
 // DescribeClustersRequest represents a DescribeClusters request.
 type DescribeClustersRequest struct {
 	Clusters []string `json:"clusters,omitempty"`
+	Include  []string `json:"include,omitempty"`
 }
 
 // ListClustersRequest represents a ListClusters request.
@@ -283,6 +284,7 @@ type RunTaskRequest struct {
 	Group          string `json:"group,omitempty"`
 	StartedBy      string `json:"startedBy,omitempty"`
 	Tags           []Tag  `json:"tags,omitempty"`
+	PropagateTags  string `json:"propagateTags,omitempty"`
 	// NetworkConfiguration is required by tasks of the awsvpc mode.
 	NetworkConfiguration *NetworkConfiguration `json:"networkConfiguration,omitempty"`
 	// subnetBlocks are the blocks of those subnets, which the service looks up.
@@ -300,6 +302,7 @@ type StopTaskRequest struct {
 type DescribeTasksRequest struct {
 	Cluster string   `json:"cluster,omitempty"`
 	Tasks   []string `json:"tasks"`
+	Include []string `json:"include,omitempty"`
 }
 
 // CreateServiceRequest represents a CreateService request.

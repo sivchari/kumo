@@ -4,6 +4,7 @@ package ecs
 import (
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/sivchari/kumo/internal/service"
@@ -38,6 +39,9 @@ func (s *Service) actions() map[string]http.HandlerFunc {
 		"RunTask":                  s.RunTask,
 		"StopTask":                 s.StopTask,
 		"DescribeTasks":            s.DescribeTasks,
+		"TagResource":              s.TagResource,
+		"UntagResource":            s.UntagResource,
+		"ListTagsForResource":      s.ListTagsForResource,
 		"CreateService":            s.CreateService,
 		"DeleteService":            s.DeleteService,
 		"UpdateService":            s.UpdateService,
@@ -52,6 +56,12 @@ func (s *Service) CreateCluster(w http.ResponseWriter, r *http.Request) {
 	var req CreateClusterRequest
 	if err := service.ReadJSONRequest(r, &req); err != nil {
 		writeECSError(w, "SerializationException", "Failed to parse request body", http.StatusBadRequest)
+
+		return
+	}
+
+	if err := checkTags(req.Tags); err != nil {
+		handleECSError(w, err)
 
 		return
 	}
@@ -125,6 +135,12 @@ func (s *Service) DescribeClusters(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !slices.Contains(req.Include, includeTags) {
+		for i := range clusters {
+			clusters[i].Tags = nil
+		}
+	}
+
 	writeJSONResponse(w, DescribeClustersResponse{
 		Clusters: clusters,
 		Failures: failures,
@@ -176,6 +192,12 @@ func (s *Service) RegisterTaskDefinition(w http.ResponseWriter, r *http.Request)
 
 	if len(req.ContainerDefinitions) == 0 {
 		writeECSError(w, "InvalidParameterException", "ContainerDefinitions are required", http.StatusBadRequest)
+
+		return
+	}
+
+	if err := checkTags(req.Tags); err != nil {
+		handleECSError(w, err)
 
 		return
 	}
@@ -249,8 +271,8 @@ func (s *Service) RunTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if req.Count < 0 || req.Count > maxTasksPerRun {
-		writeECSError(w, errInvalidParameter, msgRunCount, http.StatusBadRequest)
+	if err := req.validate(); err != nil {
+		handleECSError(w, err)
 
 		return
 	}
@@ -343,6 +365,12 @@ func (s *Service) DescribeTasks(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !slices.Contains(req.Include, includeTags) {
+		for i := range tasks {
+			tasks[i].Tags = nil
+		}
+	}
+
 	writeJSONResponse(w, DescribeTasksResponse{
 		Tasks:    tasks,
 		Failures: failures,
@@ -370,8 +398,8 @@ func (s *Service) CreateService(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !validDesiredCount(req.DesiredCount) {
-		writeECSError(w, errInvalidParameter, msgDesiredCount, http.StatusBadRequest)
+	if err := req.validate(); err != nil {
+		handleECSError(w, err)
 
 		return
 	}
