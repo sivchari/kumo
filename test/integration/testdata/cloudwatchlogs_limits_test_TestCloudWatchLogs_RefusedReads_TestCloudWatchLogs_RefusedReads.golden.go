@@ -1,10 +1,21 @@
 {
+  "epochTimes": "ok",
   "eventTimeWithPrefix": "InvalidParameterException: Cannot order by LastEventTime with a logStreamNamePrefix.",
   "groupLimit": "InvalidParameterException: 1 validation error detected: Value at 'limit' failed to satisfy constraint: Member must have value between 1 and 50",
+  "hundredStreamNames": "ok",
+  "identifiersWithPrefix": "InvalidParameterException: logGroupIdentifiers cannot be specified with another filter than includeLinkedAccounts.",
+  "longPattern": "InvalidParameterException: 1 validation error detected: Value at 'logGroupNamePattern' failed to satisfy constraint: Member must have length less than or equal to 512 and satisfy regular expression pattern: [\\.\\-_/#A-Za-z0-9]*",
+  "longPrefix": "InvalidParameterException: 1 validation error detected: Value at 'logGroupNamePrefix' failed to satisfy constraint: Member must have length less than or equal to 512",
+  "nameOrderWithPrefix": "ok",
   "namesAndPrefix": "InvalidParameterException: You cannot specify both logStreamNames and logStreamNamePrefix.",
+  "negativeEnd": "InvalidParameterException: 1 validation error detected: Value at 'endTime' failed to satisfy constraint: Member must have value greater than or equal to 0",
   "negativeStart": "InvalidParameterException: 1 validation error detected: Value at 'startTime' failed to satisfy constraint: Member must have value greater than or equal to 0",
+  "noIdentifiers": "InvalidParameterException: 1 validation error detected: Value at 'logGroupIdentifiers' failed to satisfy constraint: Member must have length between 1 and 50",
+  "noStreamNames": "InvalidParameterException: 1 validation error detected: Value at 'logStreamNames' failed to satisfy constraint: Member must have length between 1 and 100",
   "pattern": "InvalidParameterException: 1 validation error detected: Value at 'logGroupNamePattern' failed to satisfy constraint: Member must have length less than or equal to 512 and satisfy regular expression pattern: [\\.\\-_/#A-Za-z0-9]*",
   "prefixAndPattern": "InvalidParameterException: LogGroup name prefix and LogGroup name pattern are mutually exclusive parameters.",
   "streamLimit": "InvalidParameterException: 1 validation error detected: Value at 'limit' failed to satisfy constraint: Member must have value between 1 and 50",
+  "tooManyIdentifiers": "InvalidParameterException: 1 validation error detected: Value at 'logGroupIdentifiers' failed to satisfy constraint: Member must have length between 1 and 50",
+  "tooManyStreamNames": "InvalidParameterException: 1 validation error detected: Value at 'logStreamNames' failed to satisfy constraint: Member must have length between 1 and 100",
   "unknownOrder": "InvalidParameterException: 1 validation error detected: Value at 'orderBy' failed to satisfy constraint: Member must satisfy enum value set: [LogStreamName, LastEventTime]"
 }

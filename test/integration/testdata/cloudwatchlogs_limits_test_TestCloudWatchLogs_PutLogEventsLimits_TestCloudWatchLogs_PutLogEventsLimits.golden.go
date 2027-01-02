@@ -15,13 +15,17 @@
     "expired": {
       "Outcome": "ok",
       "Rejected": {
-        "ExpiredLogEventEndIndex": 1,
+        "ExpiredLogEventEndIndex": 2,
         "TooNewLogEventStartIndex": null,
-        "TooOldLogEventEndIndex": null
+        "TooOldLogEventEndIndex": 1
       }
     },
     "moreThanADay": {
       "Outcome": "InvalidParameterException: The batch of log events in a single PutLogEvents request cannot span more than 24 hours.",
+      "Rejected": null
+    },
+    "noEvents": {
+      "Outcome": "InvalidParameterException: 1 validation error detected: Value at 'logEvents' failed to satisfy constraint: Member must not be empty",
       "Rejected": null
     },
     "outOfOrder": {
