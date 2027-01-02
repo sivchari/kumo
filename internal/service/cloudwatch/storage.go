@@ -3,6 +3,7 @@ package cloudwatch
 import (
 	"cmp"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -706,37 +707,81 @@ func (s *MemoryStorage) dropExpiredHistory(now time.Time) {
 	}
 }
 
-// DescribeAlarms returns information about alarms.
+// DescribeAlarms returns a page of the metric alarms that pass req's filters,
+// ordered by name.
 func (s *MemoryStorage) DescribeAlarms(_ context.Context, req *DescribeAlarmsRequest) (*DescribeAlarmsResult, error) {
+	after, err := validateDescribeAlarmsRequest(req)
+	if err != nil {
+		return nil, err
+	}
+
+	result := &DescribeAlarmsResult{MetricAlarms: []MetricAlarm{}}
+	if !asksForMetricAlarms(req) {
+		return result, nil
+	}
+
+	limit := defaultDescribeAlarmsRecords
+	if req.MaxRecords != nil {
+		limit = int(*req.MaxRecords)
+	}
+
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	alarms := make([]MetricAlarm, 0)
-
-	for _, alarm := range s.Alarms {
-		if !s.alarmMatchesFilter(alarm, req) {
+	for _, name := range slices.Sorted(maps.Keys(s.Alarms)) {
+		alarm := s.Alarms[name]
+		if name <= after || !s.alarmMatchesFilter(alarm, req) {
 			continue
 		}
 
-		alarms = append(alarms, convertAlarmToJSON(alarm))
+		if len(result.MetricAlarms) == limit {
+			result.NextToken = base64.RawURLEncoding.EncodeToString([]byte(result.MetricAlarms[limit-1].AlarmName))
+
+			break
+		}
+
+		result.MetricAlarms = append(result.MetricAlarms, convertAlarmToJSON(alarm))
 	}
 
-	sort.Slice(alarms, func(i, j int) bool {
-		return alarms[i].AlarmName < alarms[j].AlarmName
-	})
+	return result, nil
+}
 
-	maxRecords := 50
-	if req.MaxRecords != nil && *req.MaxRecords > 0 {
-		maxRecords = int(*req.MaxRecords)
+// validateDescribeAlarmsRequest checks req and returns the alarm name that its
+// NextToken continues after.
+func validateDescribeAlarmsRequest(req *DescribeAlarmsRequest) (string, error) {
+	switch {
+	case len(req.AlarmNames) > 0 && req.AlarmNamePrefix != "":
+		return "", &Error{Code: errInvalidCombination, Message: "AlarmNames and AlarmNamePrefix cannot be specified together"}
+	case len(req.AlarmNames) > maxAlarmNames:
+		return "", invalidParameter("AlarmNames must not hold more than %d names", maxAlarmNames)
+	case req.MaxRecords != nil && (*req.MaxRecords < 1 || *req.MaxRecords > maxDescribeAlarmsRecords):
+		return "", invalidParameter("MaxRecords must be between 1 and %d", maxDescribeAlarmsRecords)
+	case req.StateValue != "" && !slices.Contains(validStateValues, req.StateValue):
+		return "", invalidEnumError("StateValue", req.StateValue, validStateValues)
 	}
 
-	if len(alarms) > maxRecords {
-		alarms = alarms[:maxRecords]
+	for _, alarmType := range req.AlarmTypes {
+		if !slices.Contains(validAlarmTypes, alarmType) {
+			return "", invalidEnumError("AlarmTypes", alarmType, validAlarmTypes)
+		}
 	}
 
-	return &DescribeAlarmsResult{
-		MetricAlarms: alarms,
-	}, nil
+	name, err := base64.RawURLEncoding.DecodeString(req.NextToken)
+	if err != nil {
+		return "", errUnusableNextToken
+	}
+
+	return string(name), nil
+}
+
+// asksForMetricAlarms reports whether metric alarms can answer req. kumo has no
+// composite alarms, so no alarm is the child or the parent of one.
+func asksForMetricAlarms(req *DescribeAlarmsRequest) bool {
+	if req.ChildrenOfAlarmName != "" || req.ParentsOfAlarmName != "" {
+		return false
+	}
+
+	return len(req.AlarmTypes) == 0 || slices.Contains(req.AlarmTypes, alarmTypeMetricAlarm)
 }
 
 // alarmMatchesFilter checks if an alarm matches the filter criteria.
@@ -753,7 +798,10 @@ func (s *MemoryStorage) alarmMatchesFilter(alarm *Alarm, req *DescribeAlarmsRequ
 		return false
 	}
 
-	return true
+	hasPrefix := func(arn string) bool { return strings.HasPrefix(arn, req.ActionPrefix) }
+
+	return req.ActionPrefix == "" || slices.ContainsFunc(
+		slices.Concat(alarm.AlarmActions, alarm.OKActions, alarm.InsufficientDataActions), hasPrefix)
 }
 
 // convertAlarmToJSON converts an Alarm to MetricAlarm JSON response.

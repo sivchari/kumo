@@ -292,6 +292,72 @@ func TestCloudWatch_DeleteAlarms_TooManyNames(t *testing.T) {
 	golden.New(t).Assert(t.Name(), refusalFrom(t, err))
 }
 
+func TestCloudWatch_DescribeAlarms_PagesAndFilters(t *testing.T) {
+	client := newCloudWatchClient(t)
+	prefix := "test-page-alarms-"
+	topic := "arn:aws:sns:us-east-1:000000000000:test-page-"
+
+	for name, change := range map[string]func(*cloudwatch.PutMetricAlarmInput){
+		"a": func(in *cloudwatch.PutMetricAlarmInput) { in.AlarmActions = []string{topic + "alarm"} },
+		"b": func(in *cloudwatch.PutMetricAlarmInput) { in.OKActions = []string{topic + "ok"} },
+		"c": func(in *cloudwatch.PutMetricAlarmInput) {
+			in.InsufficientDataActions = []string{topic + "insufficient"}
+		},
+	} {
+		input := validAlarm(prefix + name)
+		change(input)
+		putAlarm(t, client, input)
+	}
+
+	list := func(input cloudwatch.DescribeAlarmsInput) []string {
+		if input.AlarmNames == nil {
+			input.AlarmNamePrefix = aws.String(prefix)
+		}
+
+		return alarmNames(describeAlarms(t, client, &input))
+	}
+
+	first, err := client.DescribeAlarms(t.Context(), &cloudwatch.DescribeAlarmsInput{
+		AlarmNamePrefix: aws.String(prefix), MaxRecords: aws.Int32(2),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	golden.New(t).Assert(t.Name(), map[string]any{
+		"firstPage":      alarmNames(first.MetricAlarms),
+		"secondPage":     list(cloudwatch.DescribeAlarmsInput{MaxRecords: aws.Int32(2), NextToken: first.NextToken}),
+		"composite":      list(cloudwatch.DescribeAlarmsInput{AlarmTypes: []types.AlarmType{types.AlarmTypeCompositeAlarm}}),
+		"children":       list(cloudwatch.DescribeAlarmsInput{ChildrenOfAlarmName: aws.String(prefix + "a")}),
+		"okAction":       list(cloudwatch.DescribeAlarmsInput{ActionPrefix: aws.String(topic + "ok")}),
+		"noSuchAction":   list(cloudwatch.DescribeAlarmsInput{ActionPrefix: aws.String(topic + "none")}),
+		"everyAlarmType": list(cloudwatch.DescribeAlarmsInput{AlarmTypes: types.AlarmType("").Values()}),
+	})
+}
+
+func TestCloudWatch_DescribeAlarms_Refused(t *testing.T) {
+	client := newCloudWatchClient(t)
+	refused := func(name string, input cloudwatch.DescribeAlarmsInput) refusedRequest {
+		return refusedRequest{name: name, send: func(t *testing.T) error {
+			_, err := client.DescribeAlarms(t.Context(), &input)
+
+			return err
+		}}
+	}
+
+	assertRefusals(t, []refusedRequest{
+		refused("namesAndPrefix", cloudwatch.DescribeAlarmsInput{
+			AlarmNames: []string{"a"}, AlarmNamePrefix: aws.String("a"),
+		}),
+		refused("tooManyNames", cloudwatch.DescribeAlarmsInput{AlarmNames: slices.Repeat([]string{"a"}, 101)}),
+		refused("zeroRecords", cloudwatch.DescribeAlarmsInput{MaxRecords: aws.Int32(0)}),
+		refused("tooManyRecords", cloudwatch.DescribeAlarmsInput{MaxRecords: aws.Int32(101)}),
+		refused("unknownState", cloudwatch.DescribeAlarmsInput{StateValue: "BROKEN"}),
+		refused("unknownAlarmType", cloudwatch.DescribeAlarmsInput{AlarmTypes: []types.AlarmType{"AnomalyAlarm"}}),
+		refused("unusableNextToken", cloudwatch.DescribeAlarmsInput{NextToken: aws.String("!!!")}),
+	})
+}
+
 // queryAlarm is what terraform-provider-aws reads back of an alarm.
 type queryAlarm struct {
 	Dimensions []struct {
