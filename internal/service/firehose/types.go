@@ -7,132 +7,51 @@ import (
 	"github.com/sivchari/kumo/internal/service"
 )
 
-// DeliveryStreamStatus represents the status of a delivery stream.
-type DeliveryStreamStatus string
-
-// Delivery stream status constants.
-const (
-	DeliveryStreamStatusCreating       DeliveryStreamStatus = "CREATING"
-	DeliveryStreamStatusCreatingFailed DeliveryStreamStatus = "CREATING_FAILED"
-	DeliveryStreamStatusDeleting       DeliveryStreamStatus = "DELETING"
-	DeliveryStreamStatusDeletingFailed DeliveryStreamStatus = "DELETING_FAILED"
-	DeliveryStreamStatusActive         DeliveryStreamStatus = "ACTIVE"
-	DeliveryStreamStatusSuspended      DeliveryStreamStatus = "SUSPENDED"
-)
+// settings are the members of a structure of the API, as JSON holds them.
+type settings = map[string]any
 
 // DeliveryStreamType represents the type of delivery stream.
 type DeliveryStreamType string
 
 // Delivery stream type constants.
 const (
-	DeliveryStreamTypeDirectPut               DeliveryStreamType = "DirectPut"
-	DeliveryStreamTypeKinesisStreamAsSource   DeliveryStreamType = "KinesisStreamAsSource"
-	DeliveryStreamTypeMSKAsSource             DeliveryStreamType = "MSKAsSource"
-	DeliveryStreamTypeDatabaseAsSource        DeliveryStreamType = "DatabaseAsSource"
-	DeliveryStreamTypeDirectPutFromMSKConnect DeliveryStreamType = "DirectPutFromMSKConnect"
+	DeliveryStreamTypeDirectPut             DeliveryStreamType = "DirectPut"
+	DeliveryStreamTypeKinesisStreamAsSource DeliveryStreamType = "KinesisStreamAsSource"
+	DeliveryStreamTypeMSKAsSource           DeliveryStreamType = "MSKAsSource"
+	DeliveryStreamTypeDatabaseAsSource      DeliveryStreamType = "DatabaseAsSource"
 )
 
-// DestinationType represents the type of destination.
-type DestinationType string
-
-// Destination type constants.
-const (
-	DestinationTypeS3            DestinationType = "S3"
-	DestinationTypeExtendedS3    DestinationType = "ExtendedS3"
-	DestinationTypeRedshift      DestinationType = "Redshift"
-	DestinationTypeElasticsearch DestinationType = "Elasticsearch"
-	DestinationTypeSplunk        DestinationType = "Splunk"
-	DestinationTypeHTTPEndpoint  DestinationType = "HttpEndpoint"
-	DestinationTypeSnowflake     DestinationType = "Snowflake"
-	DestinationTypeIceberg       DestinationType = "Iceberg"
-)
+const statusActive = "ACTIVE"
 
 // DeliveryStream represents a Firehose delivery stream.
+//
+// A destination and the source are kept as the members of their descriptions,
+// including the secrets that DescribeDeliveryStream does not show.
 type DeliveryStream struct {
 	DeliveryStreamName   string
 	DeliveryStreamARN    string
-	DeliveryStreamStatus DeliveryStreamStatus
+	DeliveryStreamStatus string
 	DeliveryStreamType   DeliveryStreamType
 	CreateTimestamp      time.Time
 	LastUpdateTimestamp  time.Time
 	VersionID            string
-	Destinations         []DestinationDescription
-	HasMoreDestinations  bool
-	Source               *SourceDescription
+	Destinations         []settings
+	Source               settings
+	// Encryption is nil while the stream is not encrypted.
+	Encryption *Encryption `json:",omitempty"`
 }
 
-// DestinationDescription describes a destination.
-type DestinationDescription struct {
-	DestinationID                    string                            `json:"DestinationId"`
-	S3DestinationDescription         *S3DestinationDescription         `json:"S3DestinationDescription,omitempty"`
-	ExtendedS3DestinationDescription *ExtendedS3DestinationDescription `json:"ExtendedS3DestinationDescription,omitempty"`
+// Encryption is the server-side encryption of a delivery stream.
+type Encryption struct {
+	Status  string `json:"Status"`
+	KeyType string `json:"KeyType,omitempty"`
+	KeyARN  string `json:"KeyARN,omitempty"`
 }
 
-// S3DestinationDescription describes an S3 destination.
-type S3DestinationDescription struct {
-	BucketARN         string             `json:"BucketARN"`
-	Prefix            string             `json:"Prefix,omitempty"`
-	ErrorOutputPrefix string             `json:"ErrorOutputPrefix,omitempty"`
-	RoleARN           string             `json:"RoleARN"`
-	BufferingHints    *BufferingHints    `json:"BufferingHints,omitempty"`
-	CompressionFormat string             `json:"CompressionFormat,omitempty"`
-	CloudWatchLogging *CloudWatchLogging `json:"CloudWatchLoggingOptions,omitempty"`
-}
-
-// ExtendedS3DestinationDescription describes an extended S3 destination.
-type ExtendedS3DestinationDescription struct {
-	BucketARN         string             `json:"BucketARN"`
-	Prefix            string             `json:"Prefix,omitempty"`
-	ErrorOutputPrefix string             `json:"ErrorOutputPrefix,omitempty"`
-	RoleARN           string             `json:"RoleARN"`
-	BufferingHints    *BufferingHints    `json:"BufferingHints,omitempty"`
-	CompressionFormat string             `json:"CompressionFormat,omitempty"`
-	CloudWatchLogging *CloudWatchLogging `json:"CloudWatchLoggingOptions,omitempty"`
-	ProcessingConfig  *ProcessingConfig  `json:"ProcessingConfiguration,omitempty"`
-	S3BackupMode      string             `json:"S3BackupMode,omitempty"`
-}
-
-// BufferingHints contains buffering configuration.
-type BufferingHints struct {
-	SizeInMBs         int32 `json:"SizeInMBs,omitempty"`
-	IntervalInSeconds int32 `json:"IntervalInSeconds,omitempty"`
-}
-
-// CloudWatchLogging contains CloudWatch logging configuration.
-type CloudWatchLogging struct {
-	Enabled       bool   `json:"Enabled"`
-	LogGroupName  string `json:"LogGroupName,omitempty"`
-	LogStreamName string `json:"LogStreamName,omitempty"`
-}
-
-// ProcessingConfig contains processing configuration.
-type ProcessingConfig struct {
-	Enabled    bool        `json:"Enabled"`
-	Processors []Processor `json:"Processors,omitempty"`
-}
-
-// Processor represents a data processor.
-type Processor struct {
-	Type       string               `json:"Type"`
-	Parameters []ProcessorParameter `json:"Parameters,omitempty"`
-}
-
-// ProcessorParameter represents a processor parameter.
-type ProcessorParameter struct {
-	ParameterName  string `json:"ParameterName"`
-	ParameterValue string `json:"ParameterValue"`
-}
-
-// SourceDescription describes the source of a delivery stream.
-type SourceDescription struct {
-	KinesisStreamSourceDescription *KinesisStreamSourceDescription `json:"KinesisStreamSourceDescription,omitempty"`
-}
-
-// KinesisStreamSourceDescription describes a Kinesis stream source.
-type KinesisStreamSourceDescription struct {
-	KinesisStreamARN       string    `json:"KinesisStreamARN"`
-	RoleARN                string    `json:"RoleARN"`
-	DeliveryStartTimestamp time.Time `json:"DeliveryStartTimestamp"`
+// EncryptionInput is the encryption that a request asks for.
+type EncryptionInput struct {
+	KeyType string `json:"KeyType"`
+	KeyARN  string `json:"KeyARN,omitempty"`
 }
 
 // Record represents a record to put.
@@ -142,42 +61,13 @@ type Record struct {
 
 // CreateDeliveryStreamInput is the input for CreateDeliveryStream.
 type CreateDeliveryStreamInput struct {
-	DeliveryStreamName                 string                              `json:"DeliveryStreamName"`
-	DeliveryStreamType                 string                              `json:"DeliveryStreamType,omitempty"`
-	S3DestinationConfiguration         *S3DestinationConfiguration         `json:"S3DestinationConfiguration,omitempty"`
-	ExtendedS3DestinationConfiguration *ExtendedS3DestinationConfiguration `json:"ExtendedS3DestinationConfiguration,omitempty"`
-	KinesisStreamSourceConfiguration   *KinesisStreamSourceConfiguration   `json:"KinesisStreamSourceConfiguration,omitempty"`
-	Tags                               []Tag                               `json:"Tags,omitempty"`
-}
-
-// S3DestinationConfiguration is the S3 destination configuration.
-type S3DestinationConfiguration struct {
-	BucketARN         string             `json:"BucketARN"`
-	Prefix            string             `json:"Prefix,omitempty"`
-	ErrorOutputPrefix string             `json:"ErrorOutputPrefix,omitempty"`
-	RoleARN           string             `json:"RoleARN"`
-	BufferingHints    *BufferingHints    `json:"BufferingHints,omitempty"`
-	CompressionFormat string             `json:"CompressionFormat,omitempty"`
-	CloudWatchLogging *CloudWatchLogging `json:"CloudWatchLoggingOptions,omitempty"`
-}
-
-// ExtendedS3DestinationConfiguration is the extended S3 destination configuration.
-type ExtendedS3DestinationConfiguration struct {
-	BucketARN         string             `json:"BucketARN"`
-	Prefix            string             `json:"Prefix,omitempty"`
-	ErrorOutputPrefix string             `json:"ErrorOutputPrefix,omitempty"`
-	RoleARN           string             `json:"RoleARN"`
-	BufferingHints    *BufferingHints    `json:"BufferingHints,omitempty"`
-	CompressionFormat string             `json:"CompressionFormat,omitempty"`
-	CloudWatchLogging *CloudWatchLogging `json:"CloudWatchLoggingOptions,omitempty"`
-	ProcessingConfig  *ProcessingConfig  `json:"ProcessingConfiguration,omitempty"`
-	S3BackupMode      string             `json:"S3BackupMode,omitempty"`
-}
-
-// KinesisStreamSourceConfiguration is the Kinesis stream source configuration.
-type KinesisStreamSourceConfiguration struct {
-	KinesisStreamARN string `json:"KinesisStreamARN"`
-	RoleARN          string `json:"RoleARN"`
+	DeliveryStreamName string           `json:"DeliveryStreamName"`
+	DeliveryStreamType string           `json:"DeliveryStreamType,omitempty"`
+	Encryption         *EncryptionInput `json:"DeliveryStreamEncryptionConfigurationInput,omitempty"`
+	Tags               []Tag            `json:"Tags,omitempty"`
+	// Members are all members of the request, of which the destination and the
+	// source are read.
+	Members settings `json:"-"`
 }
 
 // Tag represents a tag.
@@ -214,16 +104,17 @@ type DescribeDeliveryStreamOutput struct {
 
 // DeliveryStreamDescription describes a delivery stream.
 type DeliveryStreamDescription struct {
-	DeliveryStreamName   string                   `json:"DeliveryStreamName"`
-	DeliveryStreamARN    string                   `json:"DeliveryStreamARN"`
-	DeliveryStreamStatus string                   `json:"DeliveryStreamStatus"`
-	DeliveryStreamType   string                   `json:"DeliveryStreamType"`
-	CreateTimestamp      float64                  `json:"CreateTimestamp"`
-	LastUpdateTimestamp  float64                  `json:"LastUpdateTimestamp,omitempty"`
-	VersionID            string                   `json:"VersionId"`
-	Destinations         []DestinationDescription `json:"Destinations"`
-	HasMoreDestinations  bool                     `json:"HasMoreDestinations"`
-	Source               *SourceDescription       `json:"Source,omitempty"`
+	DeliveryStreamName                    string     `json:"DeliveryStreamName"`
+	DeliveryStreamARN                     string     `json:"DeliveryStreamARN"`
+	DeliveryStreamStatus                  string     `json:"DeliveryStreamStatus"`
+	DeliveryStreamType                    string     `json:"DeliveryStreamType"`
+	CreateTimestamp                       float64    `json:"CreateTimestamp"`
+	LastUpdateTimestamp                   float64    `json:"LastUpdateTimestamp,omitempty"`
+	VersionID                             string     `json:"VersionId"`
+	Destinations                          []settings `json:"Destinations"`
+	HasMoreDestinations                   bool       `json:"HasMoreDestinations"`
+	Source                                settings   `json:"Source,omitempty"`
+	DeliveryStreamEncryptionConfiguration Encryption `json:"DeliveryStreamEncryptionConfiguration"`
 }
 
 // ListDeliveryStreamsInput is the input for ListDeliveryStreams.
@@ -248,7 +139,7 @@ type PutRecordInput struct {
 // PutRecordOutput is the output for PutRecord.
 type PutRecordOutput struct {
 	RecordID  string `json:"RecordId"`
-	Encrypted bool   `json:"Encrypted,omitempty"`
+	Encrypted bool   `json:"Encrypted"`
 }
 
 // PutRecordBatchInput is the input for PutRecordBatch.
@@ -260,7 +151,7 @@ type PutRecordBatchInput struct {
 // PutRecordBatchOutput is the output for PutRecordBatch.
 type PutRecordBatchOutput struct {
 	FailedPutCount   int32                         `json:"FailedPutCount"`
-	Encrypted        bool                          `json:"Encrypted,omitempty"`
+	Encrypted        bool                          `json:"Encrypted"`
 	RequestResponses []PutRecordBatchResponseEntry `json:"RequestResponses"`
 }
 
@@ -273,39 +164,30 @@ type PutRecordBatchResponseEntry struct {
 
 // UpdateDestinationInput is the input for UpdateDestination.
 type UpdateDestinationInput struct {
-	DeliveryStreamName             string                       `json:"DeliveryStreamName"`
-	CurrentDeliveryStreamVersionID string                       `json:"CurrentDeliveryStreamVersionId"`
-	DestinationID                  string                       `json:"DestinationId"`
-	S3DestinationUpdate            *S3DestinationUpdate         `json:"S3DestinationUpdate,omitempty"`
-	ExtendedS3DestinationUpdate    *ExtendedS3DestinationUpdate `json:"ExtendedS3DestinationUpdate,omitempty"`
-}
-
-// S3DestinationUpdate is the S3 destination update configuration.
-type S3DestinationUpdate struct {
-	BucketARN         string             `json:"BucketARN,omitempty"`
-	Prefix            string             `json:"Prefix,omitempty"`
-	ErrorOutputPrefix string             `json:"ErrorOutputPrefix,omitempty"`
-	RoleARN           string             `json:"RoleARN,omitempty"`
-	BufferingHints    *BufferingHints    `json:"BufferingHints,omitempty"`
-	CompressionFormat string             `json:"CompressionFormat,omitempty"`
-	CloudWatchLogging *CloudWatchLogging `json:"CloudWatchLoggingOptions,omitempty"`
-}
-
-// ExtendedS3DestinationUpdate is the extended S3 destination update configuration.
-type ExtendedS3DestinationUpdate struct {
-	BucketARN         string             `json:"BucketARN,omitempty"`
-	Prefix            string             `json:"Prefix,omitempty"`
-	ErrorOutputPrefix string             `json:"ErrorOutputPrefix,omitempty"`
-	RoleARN           string             `json:"RoleARN,omitempty"`
-	BufferingHints    *BufferingHints    `json:"BufferingHints,omitempty"`
-	CompressionFormat string             `json:"CompressionFormat,omitempty"`
-	CloudWatchLogging *CloudWatchLogging `json:"CloudWatchLoggingOptions,omitempty"`
-	ProcessingConfig  *ProcessingConfig  `json:"ProcessingConfiguration,omitempty"`
-	S3BackupMode      string             `json:"S3BackupMode,omitempty"`
+	DeliveryStreamName             string `json:"DeliveryStreamName"`
+	CurrentDeliveryStreamVersionID string `json:"CurrentDeliveryStreamVersionId"`
+	DestinationID                  string `json:"DestinationId"`
+	// Members are all members of the request, of which the update of the
+	// destination is read.
+	Members settings `json:"-"`
 }
 
 // UpdateDestinationOutput is the output for UpdateDestination.
 type UpdateDestinationOutput struct{}
+
+// StartDeliveryStreamEncryptionInput is the input for StartDeliveryStreamEncryption.
+type StartDeliveryStreamEncryptionInput struct {
+	DeliveryStreamName string           `json:"DeliveryStreamName"`
+	Encryption         *EncryptionInput `json:"DeliveryStreamEncryptionConfigurationInput,omitempty"`
+}
+
+// StopDeliveryStreamEncryptionInput is the input for StopDeliveryStreamEncryption.
+type StopDeliveryStreamEncryptionInput struct {
+	DeliveryStreamName string `json:"DeliveryStreamName"`
+}
+
+// EncryptionOutput is the output for the operations that change the encryption.
+type EncryptionOutput struct{}
 
 // ListTagsForDeliveryStreamInput is the input for ListTagsForDeliveryStream.
 type ListTagsForDeliveryStreamInput struct {
@@ -338,20 +220,16 @@ type UntagDeliveryStreamInput struct {
 // UntagDeliveryStreamOutput is the output for UntagDeliveryStream.
 type UntagDeliveryStreamOutput struct{}
 
-// ErrorResponse represents an error response.
-type ErrorResponse struct {
-	Type    string `json:"__type"`
-	Message string `json:"message"`
-}
-
 // Error represents a service error.
 type Error = service.CodedError
 
 // Error codes.
 const (
-	errResourceNotFound   = "ResourceNotFoundException"
-	errResourceInUse      = "ResourceInUseException"
-	errInvalidArgument    = "InvalidArgumentException"
-	errLimitExceeded      = "LimitExceededException"
-	errServiceUnavailable = "ServiceUnavailableException"
+	errResourceNotFound       = "ResourceNotFoundException"
+	errResourceInUse          = "ResourceInUseException"
+	errInvalidArgument        = "InvalidArgumentException"
+	errLimitExceeded          = "LimitExceededException"
+	errConcurrentModification = "ConcurrentModificationException"
+	errValidation             = "ValidationException"
+	errSerialization          = "SerializationException"
 )
