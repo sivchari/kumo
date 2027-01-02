@@ -731,6 +731,7 @@ func userPoolClientToOutput(client *UserPoolClient) *UserPoolClientOutput {
 		RefreshTokenValidity:            client.RefreshTokenValidity,
 		AccessTokenValidity:             client.AccessTokenValidity,
 		IDTokenValidity:                 client.IDTokenValidity,
+		TokenValidityUnits:              client.TokenValidityUnits,
 		ExplicitAuthFlows:               client.ExplicitAuthFlows,
 		SupportedIdentityProviders:      client.SupportedIdentityProviders,
 		CallbackURLs:                    client.CallbackURLs,

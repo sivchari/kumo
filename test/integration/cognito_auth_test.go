@@ -3,12 +3,104 @@
 package integration
 
 import (
+	"encoding/base64"
+	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/cognitoidentityprovider"
 	"github.com/aws/aws-sdk-go-v2/service/cognitoidentityprovider/types"
 )
+
+// tokenLifetime returns how long a token lives, in seconds.
+func tokenLifetime(t *testing.T, token *string) float64 {
+	t.Helper()
+
+	claims := tokenClaims(t, token)
+	issued, _ := claims["iat"].(float64)
+	expires, _ := claims["exp"].(float64)
+
+	return expires - issued
+}
+
+// tokenClaims returns the claims of a token without checking its signature,
+// which TestCognito_Tokens does.
+func tokenClaims(t *testing.T, token *string) map[string]any {
+	t.Helper()
+
+	parts := strings.Split(aws.ToString(token), ".")
+	if len(parts) != 3 {
+		t.Fatalf("token has %d parts", len(parts))
+	}
+
+	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	claims := map[string]any{}
+	if err := json.Unmarshal(payload, &claims); err != nil {
+		t.Fatal(err)
+	}
+
+	return claims
+}
+
+func TestCognito_TokenValidity(t *testing.T) {
+	client := newCognitoClient(t)
+	ctx := t.Context()
+	poolID := createCognitoPool(t, client, &cognitoidentityprovider.CreateUserPoolInput{})
+	createCognitoUser(t, client, poolID, "alice")
+	confirmCognitoUser(t, client, poolID, "alice")
+
+	create := func(input cognitoidentityprovider.CreateUserPoolClientInput) (*types.UserPoolClientType, error) {
+		input.UserPoolId, input.ClientName = aws.String(poolID), aws.String("validity-client")
+
+		out, err := client.CreateUserPoolClient(ctx, &input)
+		if err != nil {
+			return nil, err
+		}
+
+		return out.UserPoolClient, nil
+	}
+
+	// The unit of the access and ID token validity is hours unless given.
+	settings, err := create(cognitoidentityprovider.CreateUserPoolClientInput{
+		AccessTokenValidity: aws.Int32(90), IdTokenValidity: aws.Int32(2),
+		TokenValidityUnits: &types.TokenValidityUnitsType{AccessToken: types.TimeUnitsTypeMinutes},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if units := settings.TokenValidityUnits; units == nil || units.AccessToken != types.TimeUnitsTypeMinutes || units.IdToken != "" {
+		t.Errorf("TokenValidityUnits = %+v, want the access token in minutes and nothing else", units)
+	}
+
+	out, err := signInCognitoUser(ctx, client, aws.ToString(settings.ClientId), "alice", cognitoPassword)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	result := out.AuthenticationResult
+	if access, id := tokenLifetime(t, result.AccessToken), tokenLifetime(t, result.IdToken); result.ExpiresIn != 90*60 || access != 90*60 || id != 2*60*60 {
+		t.Errorf("ExpiresIn = %d, access token %v s, ID token %v s, want 90 minutes, 90 minutes and 2 hours",
+			result.ExpiresIn, access, id)
+	}
+
+	for name, refused := range map[string]cognitoidentityprovider.CreateUserPoolClientInput{
+		"an access token of 2 days": {AccessTokenValidity: aws.Int32(48)},
+		"an ID token of a minute": {
+			IdTokenValidity: aws.Int32(1), TokenValidityUnits: &types.TokenValidityUnitsType{IdToken: types.TimeUnitsTypeMinutes},
+		},
+		"an unknown unit": {TokenValidityUnits: &types.TokenValidityUnitsType{RefreshToken: "weeks"}},
+	} {
+		if _, err := create(refused); err == nil {
+			t.Errorf("CreateUserPoolClient took %s", name)
+		}
+	}
+}
 
 func TestCognito_Passwords(t *testing.T) {
 	client := newCognitoClient(t)

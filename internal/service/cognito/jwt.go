@@ -25,10 +25,6 @@ const (
 	idTokenUse     = "id"
 	accessTokenUse = "access"
 	accessScope    = "aws.cognito.signin.user.admin"
-	// tokenValidityUnitSeconds converts the stored token validity (minutes)
-	// to seconds. kumo interprets IDTokenValidity/AccessTokenValidity as
-	// minutes, matching the default of 60 (= 1 hour, ExpiresIn 3600).
-	tokenValidityUnitSeconds = 60
 	// rsaKeyBits is the modulus size for User Pool signing keys.
 	rsaKeyBits = 2048
 )
@@ -132,7 +128,7 @@ func issueTokens(
 		attrNameEmail:      userAttributeValue(user.Attributes, attrNameEmail),
 		"auth_time":        iat,
 		"iat":              iat,
-		"exp":              iat + int64(client.IDTokenValidity)*tokenValidityUnitSeconds,
+		"exp":              now.Add(client.idTokenLifetime()).Unix(),
 		"jti":              uuid.New().String(),
 	}
 	if phoneNumber := userAttributeValue(user.Attributes, attrNamePhoneNumber); phoneNumber != "" {
@@ -152,7 +148,7 @@ func issueTokens(
 		"username":  user.Username,
 		"scope":     accessScope,
 		"iat":       iat,
-		"exp":       iat + int64(client.AccessTokenValidity)*tokenValidityUnitSeconds,
+		"exp":       now.Add(client.accessTokenLifetime()).Unix(),
 		"jti":       uuid.New().String(),
 	})
 	if err != nil {
@@ -169,7 +165,7 @@ func issueTokens(
 		return "", "", 0, err
 	}
 
-	return idToken, accessToken, client.AccessTokenValidity * tokenValidityUnitSeconds, nil
+	return idToken, accessToken, int32(client.accessTokenLifetime().Seconds()), nil
 }
 
 // userPoolID returns the ID of the pool that issued the token, which ends the

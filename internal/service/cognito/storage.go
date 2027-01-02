@@ -184,6 +184,10 @@ func (s *MemoryStorage) UnmarshalJSON(data []byte) error {
 		}
 	}
 
+	for _, client := range s.UserPoolClients {
+		client.adoptEarlierTokenValidity()
+	}
+
 	return nil
 }
 
@@ -403,6 +407,7 @@ func (s *MemoryStorage) CreateUserPoolClient(_ context.Context, req *CreateUserP
 		RefreshTokenValidity:            req.RefreshTokenValidity,
 		AccessTokenValidity:             req.AccessTokenValidity,
 		IDTokenValidity:                 req.IDTokenValidity,
+		TokenValidityUnits:              cmp.Or(req.TokenValidityUnits, &TokenValidityUnits{}),
 		ExplicitAuthFlows:               req.ExplicitAuthFlows,
 		SupportedIdentityProviders:      req.SupportedIdentityProviders,
 		CallbackURLs:                    req.CallbackURLs,
@@ -416,16 +421,13 @@ func (s *MemoryStorage) CreateUserPoolClient(_ context.Context, req *CreateUserP
 		client.ClientSecret = generateSecret()
 	}
 
+	if err := client.checkTokenValidity(); err != nil {
+		return nil, err
+	}
+
 	if client.RefreshTokenValidity == 0 {
-		client.RefreshTokenValidity = 30
-	}
-
-	if client.AccessTokenValidity == 0 {
-		client.AccessTokenValidity = 60
-	}
-
-	if client.IDTokenValidity == 0 {
-		client.IDTokenValidity = 60
+		unit := timeUnit(client.units().RefreshToken, day)
+		client.RefreshTokenValidity = int32(defaultRefreshLifetime.Seconds() / unit.Seconds())
 	}
 
 	s.UserPoolClients[clientID] = client
