@@ -717,12 +717,20 @@ func TestELBv2_TargetGroupDefaults(t *testing.T) {
 		"tcp":    group("tcp", types.ProtocolEnumTcp, types.TargetTypeEnumInstance),
 		"tcp-ip": group("tcp-ip", types.ProtocolEnumTcp, types.TargetTypeEnumIp),
 		"udp":    group("udp", types.ProtocolEnumUdp, types.TargetTypeEnumInstance),
-		"geneve": group("geneve", types.ProtocolEnumGeneve, types.TargetTypeEnumInstance),
-		"lambda": group("lambda", "", types.TargetTypeEnumLambda),
-		"http2":  group("http2", types.ProtocolEnumHttp, types.TargetTypeEnumInstance),
+		// Network Load Balancer groups that are checked over HTTP and HTTPS.
+		"tcp-http":  group("tcp-http", types.ProtocolEnumTcp, types.TargetTypeEnumInstance),
+		"tls-https": group("tls-https", types.ProtocolEnumTls, types.TargetTypeEnumInstance),
+		"geneve":    group("geneve", types.ProtocolEnumGeneve, types.TargetTypeEnumInstance),
+		"lambda":    group("lambda", "", types.TargetTypeEnumLambda),
+		"http2":     group("http2", types.ProtocolEnumHttp, types.TargetTypeEnumInstance),
 	} {
-		if name == "http2" {
+		switch name {
+		case "http2":
 			input.ProtocolVersion = aws.String("HTTP2")
+		case "tcp-http":
+			input.HealthCheckProtocol = types.ProtocolEnumHttp
+		case "tls-https":
+			input.HealthCheckProtocol = types.ProtocolEnumHttps
 		}
 
 		arn := createELBv2TargetGroup(t, client, input)

@@ -557,7 +557,7 @@ func getTargetGroupDefaults(req *CreateTargetGroupRequest) targetGroupDefaults {
 		defaults.targetType = "instance"
 	}
 
-	checks := healthCheckDefaultsFor(req.Protocol, defaults.targetType)
+	checks := healthCheckDefaultsFor(req.Protocol, defaults.targetType, req.HealthCheckProtocol)
 	defaults.healthCheckPort = cmp.Or(defaults.healthCheckPort, checks.healthCheckPort)
 	defaults.healthCheckProtocol = cmp.Or(defaults.healthCheckProtocol, checks.healthCheckProtocol)
 
@@ -579,8 +579,9 @@ func getTargetGroupDefaults(req *CreateTargetGroupRequest) targetGroupDefaults {
 }
 
 // healthCheckDefaultsFor returns the health check that AWS gives a group of the
-// protocol and target type.
-func healthCheckDefaultsFor(protocol, targetType string) targetGroupDefaults {
+// protocol and target type. checkProtocol is the health check protocol that was
+// asked for, empty when none was.
+func healthCheckDefaultsFor(protocol, targetType, checkProtocol string) targetGroupDefaults {
 	checks := targetGroupDefaults{
 		healthCheckPort:     "traffic-port",
 		healthCheckProtocol: protocolTCP,
@@ -600,11 +601,14 @@ func healthCheckDefaultsFor(protocol, targetType string) targetGroupDefaults {
 		checks.healthCheckPort = "80"
 		checks.healthCheckInterval = 10
 		checks.healthCheckTimeout = 5
-	case protocol == protocolHTTP:
+	case isHTTP(protocol):
+		// The CreateTargetGroup reference says 6 and 10 seconds, against the
+		// Application Load Balancer guide and its own example response.
 		checks.healthCheckProtocol = protocolHTTP
+		checks.healthCheckTimeout = 5
+	case checkProtocol == protocolHTTP:
+		// A Network Load Balancer waits less for an HTTP answer.
 		checks.healthCheckTimeout = 6
-	case protocol == protocolHTTPS:
-		checks.healthCheckProtocol = protocolHTTP
 	}
 
 	return checks
