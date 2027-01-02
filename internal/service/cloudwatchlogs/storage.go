@@ -764,13 +764,23 @@ func (m *MemoryStorage) DescribeLogGroups(_ context.Context, req *DescribeLogGro
 		return nil, err
 	}
 
+	listing := groupListing(req)
+
+	first, err := parseGroupToken(req.NextToken, listing)
+	if err != nil {
+		return nil, err
+	}
+
 	groups := m.filterLogGroups(req)
 
 	sort.Slice(groups, func(i, j int) bool {
 		return groups[i].LogGroupName < groups[j].LogGroupName
 	})
 
-	result, nextToken := paginateLogGroups(groups, req.NextToken, limit)
+	result, nextToken := paginateLogGroups(groups, first, limit)
+	if nextToken != "" {
+		nextToken = listing + "/" + nextToken
+	}
 
 	return &DescribeLogGroupsResponse{
 		LogGroups: result,

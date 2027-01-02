@@ -110,6 +110,30 @@ func parseEventCursor(token, listing string) (eventCursor, error) {
 	return eventCursor{direction: direction, listing: listing, key: key}, nil
 }
 
+// groupListing is the namesHash of what a DescribeLogGroups request lists, so
+// that its token is refused with other filters.
+func groupListing(req *DescribeLogGroupsRequest) string {
+	return namesHash(slices.Concat(
+		[]string{"DescribeLogGroups", req.LogGroupNamePrefix, req.LogGroupNamePattern, req.LogGroupClass},
+		req.LogGroupIdentifiers,
+	)...)
+}
+
+// parseGroupToken returns the name the page of a DescribeLogGroups token starts
+// at. An empty token is the first page.
+func parseGroupToken(token, listing string) (string, error) {
+	if token == "" {
+		return "", nil
+	}
+
+	issuedFor, first, _ := strings.Cut(token, "/")
+	if issuedFor != listing || first == "" {
+		return "", &LogsError{Code: errInvalidParameter, Message: invalidNextTokenMessage}
+	}
+
+	return first, nil
+}
+
 // eventPageSize returns the page size of a request for events. Without a limit
 // it is the largest one.
 func eventPageSize(limit *int32) (int, error) {
