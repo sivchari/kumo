@@ -28,6 +28,7 @@ const (
 	errInvalidNextToken     = "InvalidNextToken"
 	errInvalidCombination   = "InvalidParameterCombination"
 	errValidation           = "ValidationError"
+	errInvalidFormat        = "InvalidFormat"
 )
 
 // errUnusableNextToken answers a NextToken that no page of the operation held.
@@ -345,7 +346,12 @@ func (s *Service) SetAlarmState(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := s.storage.SetAlarmState(r.Context(), req.AlarmName, req.StateValue, req.StateReason); err != nil {
+	if !requireCloudWatchParameter(w, r, req.StateReason != nil, "StateReason") {
+		return
+	}
+
+	if err := s.storage.SetAlarmState(r.Context(), req.AlarmName, req.StateValue, *req.StateReason,
+		WithStateReasonData(req.StateReasonData)); err != nil {
 		handleCloudWatchError(w, r, err)
 
 		return
@@ -862,6 +868,7 @@ func (s *Service) DescribeAlarmsCBOR(w http.ResponseWriter, r *http.Request) {
 			InsufficientDataActions:          alarm.InsufficientDataActions,
 			EvaluateLowSampleCountPercentile: alarm.EvaluateLowSampleCountPercentile,
 			Metrics:                          alarm.Metrics,
+			StateReasonData:                  alarm.StateReasonData,
 		}
 	}
 
@@ -916,13 +923,16 @@ func (s *Service) SetAlarmStateCBOR(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if req.AlarmName == "" {
-		server.WriteCBORError(w, errInvalidParameter, "AlarmName is required", http.StatusBadRequest)
-
+	if !requireCloudWatchCBORParameter(w, req.AlarmName != "", "AlarmName") {
 		return
 	}
 
-	if err := s.storage.SetAlarmState(r.Context(), req.AlarmName, req.StateValue, req.StateReason); err != nil {
+	if !requireCloudWatchCBORParameter(w, req.StateReason != nil, "StateReason") {
+		return
+	}
+
+	if err := s.storage.SetAlarmState(r.Context(), req.AlarmName, req.StateValue, *req.StateReason,
+		WithStateReasonData(req.StateReasonData)); err != nil {
 		handleCloudWatchCBORError(w, err)
 
 		return

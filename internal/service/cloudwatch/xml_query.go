@@ -256,6 +256,7 @@ type xmlMetricAlarm struct {
 	TreatMissingData                   string           `xml:"TreatMissingData,omitempty"`
 	EvaluateLowSampleCountPercentile   string           `xml:"EvaluateLowSampleCountPercentile,omitempty"`
 	Metrics                            *xmlQueryList    `xml:"Metrics,omitempty"`
+	StateReasonData                    string           `xml:"StateReasonData,omitempty"`
 }
 
 type xmlQueryList struct {
@@ -381,6 +382,7 @@ func metricAlarmsToXML(alarms []MetricAlarm) []xmlMetricAlarm {
 			TreatMissingData:                   a.TreatMissingData,
 			EvaluateLowSampleCountPercentile:   a.EvaluateLowSampleCountPercentile,
 			Metrics:                            queriesToXML(a.Metrics),
+			StateReasonData:                    a.StateReasonData,
 		})
 	}
 

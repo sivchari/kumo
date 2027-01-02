@@ -167,6 +167,8 @@ type Alarm struct {
 	// Metrics replaces MetricName and the fields that describe it in an alarm
 	// on metric math.
 	Metrics []MetricDataQuery
+
+	StateReasonData string // JSON, or empty
 }
 
 // PutMetricDataRequest is the request for PutMetricData.
@@ -263,16 +265,18 @@ type PutMetricAlarmRequest struct {
 
 // SetAlarmStateRequest is the request for SetAlarmState.
 type SetAlarmStateRequest struct {
-	AlarmName   string `json:"AlarmName"`
-	StateValue  string `json:"StateValue"`
-	StateReason string `json:"StateReason"`
+	AlarmName       string  `json:"AlarmName"`
+	StateValue      string  `json:"StateValue"`
+	StateReason     *string `json:"StateReason"` // required, but may be empty
+	StateReasonData string  `json:"StateReasonData,omitempty"`
 }
 
 // SetAlarmStateCBORRequest is the CBOR request for SetAlarmState.
 type SetAlarmStateCBORRequest struct {
-	AlarmName   string `cbor:"AlarmName"`
-	StateValue  string `cbor:"StateValue"`
-	StateReason string `cbor:"StateReason"`
+	AlarmName       string  `cbor:"AlarmName"`
+	StateValue      string  `cbor:"StateValue"`
+	StateReason     *string `cbor:"StateReason"`
+	StateReasonData string  `cbor:"StateReasonData,omitempty"`
 }
 
 // DeleteAlarmsRequest is the request for DeleteAlarms.
@@ -370,7 +374,8 @@ type MetricAlarm struct {
 	InsufficientDataActions            []string      `json:"InsufficientDataActions,omitempty"`
 	EvaluateLowSampleCountPercentile   string        `json:"EvaluateLowSampleCountPercentile,omitempty"`
 
-	Metrics []MetricDataQuery `json:"Metrics,omitempty"`
+	Metrics         []MetricDataQuery `json:"Metrics,omitempty"`
+	StateReasonData string            `json:"StateReasonData,omitempty"`
 }
 
 // ListTagsForResourceResponse is the response for ListTagsForResource.
@@ -481,7 +486,8 @@ type MetricAlarmCBOR struct {
 	InsufficientDataActions            []string    `cbor:"InsufficientDataActions,omitempty"`
 	EvaluateLowSampleCountPercentile   string      `cbor:"EvaluateLowSampleCountPercentile,omitempty"`
 
-	Metrics []MetricDataQuery `cbor:"Metrics,omitempty"`
+	Metrics         []MetricDataQuery `cbor:"Metrics,omitempty"`
+	StateReasonData string            `cbor:"StateReasonData,omitempty"`
 }
 
 // ListTagsForResourceCBORResponse is the CBOR response for ListTagsForResource.
