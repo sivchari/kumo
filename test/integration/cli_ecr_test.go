@@ -37,6 +37,15 @@ func TestCLI_ECR_TagsAndLogin(t *testing.T) {
 	}
 }
 
+// A boolean inside a structured flag reaches the server as one.
+func TestCLI_ECR_PutImageScanningConfiguration(t *testing.T) {
+	name := createECRRepository(t, newECRClient(t), uniqueName("test-cli-scanning"))
+
+	out := runCLI(t, "ecr", "put-image-scanning-configuration", "--repository-name", name,
+		"--image-scanning-configuration", "scanOnPush=true")
+	golden.New(t, golden.WithIgnoreFields("RepositoryName", "ResultMetadata")).Assert(t.Name(), out)
+}
+
 // One round trip shows that the generated ECR commands are part of the CLI and
 // parse their structured flags.
 func TestCLI_ECR_DescribeImages(t *testing.T) {
