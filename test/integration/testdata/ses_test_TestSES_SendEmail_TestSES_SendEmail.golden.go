@@ -1,4 +1,12 @@
 {
-  "MessageId": "2c3e3184-807a-484f-b4ea-71bf0043e71a",
-  "ResultMetadata": {}
+  "body": "Text body",
+  "destination": [
+    "to@example.com",
+    "second@example.com",
+    "cc@example.com",
+    "bcc@example.com"
+  ],
+  "htmlBody": "\u003cp\u003eHTML body\u003c/p\u003e",
+  "source": "send@ses.example.com",
+  "subject": "Subject"
 }
