@@ -10,8 +10,11 @@ import (
 	"time"
 )
 
-// nextRecord is the data of a record that follows another.
-const nextRecord = "second"
+// The data of records that tests tell apart.
+const (
+	youngRecord = "young"
+	nextRecord  = "second"
+)
 
 // putString writes a record to the test stream through the API.
 func putString(t *testing.T, svc *Service, data string) {
@@ -72,6 +75,59 @@ func poll(t *testing.T, svc *Service, iterator string, limit int) recordPage {
 	}
 
 	return page
+}
+
+// TestGetRecords_Retention checks that records are gone once they are older than
+// the retention period, and stay gone when the period grows afterwards.
+func TestGetRecords_Retention(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		store := NewMemoryStorage()
+		createKinesisTestStream(t, store)
+		svc := New(store)
+		horizon := func() string { return poll(t, svc, iteratorFor(t, svc, ShardIteratorTypeTrimHorizon, ""), 10).data() }
+
+		putString(t, svc, "old")
+
+		number := poll(t, svc, iteratorFor(t, svc, ShardIteratorTypeTrimHorizon, ""), 10)
+
+		time.Sleep(20 * time.Hour)
+		putString(t, svc, youngRecord)
+		time.Sleep(4 * time.Hour)
+
+		if got := horizon(); got != "old,young" {
+			t.Errorf("at 24h: %q", got)
+		}
+
+		time.Sleep(time.Second)
+
+		if got := horizon(); got != youngRecord {
+			t.Errorf("past 24h: %q", got)
+		}
+
+		// A number of a record that is gone reads on from the oldest one.
+		after := iteratorFor(t, svc, ShardIteratorTypeAfterSequenceNumber,
+			fmt.Sprintf(`,"StartingSequenceNumber":%q`, number.Records[0].SequenceNumber))
+		if got := poll(t, svc, after, 10).data(); got != youngRecord {
+			t.Errorf("after a trimmed record: %q", got)
+		}
+
+		if status := jsonCall(t, svc, "IncreaseStreamRetentionPeriod",
+			fmt.Sprintf(`{"StreamName":%q,"RetentionPeriodHours":48}`, testStreamName), nil); status != http.StatusOK {
+			t.Fatalf("IncreaseStreamRetentionPeriod: status %d", status)
+		}
+
+		if got := horizon(); got != youngRecord {
+			t.Errorf("after the increase: %q", got)
+		}
+
+		time.Sleep(30 * time.Hour)
+
+		if got := horizon(); got != youngRecord {
+			t.Errorf("within 48h: %q", got)
+		}
+	})
 }
 
 // TestGetRecords_MillisBehindLatest checks the distance to the latest record in

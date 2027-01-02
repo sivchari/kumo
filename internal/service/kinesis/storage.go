@@ -64,6 +64,15 @@ type Storage interface {
 	ListStreams(ctx context.Context, exclusiveStartStreamName string, limit int32) ([]*Stream, bool, error)
 	ListShards(ctx context.Context, streamName string, afterShardID string, maxResults int32) ([]*Shard, string, error)
 
+	// Settings of a stream.
+	IncreaseStreamRetentionPeriod(ctx context.Context, streamName string, hours int32) error
+	DecreaseStreamRetentionPeriod(ctx context.Context, streamName string, hours int32) error
+	AddTagsToStream(ctx context.Context, streamName string, tags map[string]string) error
+	RemoveTagsFromStream(ctx context.Context, streamName string, keys []string) error
+	StreamTags(ctx context.Context, streamName string) (map[string]string, error)
+	StartStreamEncryption(ctx context.Context, streamName, keyID string) error
+	StopStreamEncryption(ctx context.Context, streamName string) error
+
 	// Record operations.
 	PutRecord(ctx context.Context, streamName string, data []byte, partitionKey string, explicitHashKey string) (string, string, error)
 	PutRecords(ctx context.Context, streamName string, records []PutRecordsRequestEntry) ([]PutRecordsResultEntry, int32, error)
@@ -240,6 +249,26 @@ func (s *MemoryStorage) shardLocked(streamName, shardID string) (*ShardData, err
 	}
 
 	return data, nil
+}
+
+// updateStream applies a change to a stream and persists it. A change that
+// returns an error must leave the stream as it was.
+func (s *MemoryStorage) updateStream(name string, change func(*StreamData) error) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	sd, err := s.streamLocked(name)
+	if err != nil {
+		return err
+	}
+
+	if err := change(sd); err != nil {
+		return err
+	}
+
+	s.saveLocked()
+
+	return nil
 }
 
 // CreateStream creates a new stream.
