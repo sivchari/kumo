@@ -8,6 +8,8 @@ import (
 )
 
 const (
+	// testResourceName names the load balancer and the target group.
+	testResourceName = "kumo-local"
 	// copyKey is the key of every tag and attribute of the test.
 	copyKey = "made"
 	// forwardAction is the action type of its listener and rule.
@@ -77,11 +79,14 @@ func readCopies(t *testing.T, s *MemoryStorage, made copyResources) []any {
 	ctx := t.Context()
 	listenerArn, ruleArn := made.listener.ListenerArn, made.rule.RuleArn
 
-	var errs [11]error
+	var errs [14]error
 
-	var results [15]any
+	var results [18]any
 
-	results[11], results[12], results[13], results[14] = made.lb, made.tg, made.listener, made.rule
+	results[14], results[15], results[16], results[17] = made.lb, made.tg, made.listener, made.rule
+	results[11], errs[11] = s.DescribeTags(ctx, made.arns())
+	results[12], errs[12] = s.DescribeLoadBalancerAttributes(ctx, made.lb.LoadBalancerArn)
+	results[13], errs[13] = s.DescribeTargetGroupAttributes(ctx, made.tg.TargetGroupArn)
 	results[0], errs[0] = s.DescribeLoadBalancers(ctx, nil, nil)
 	results[1], errs[1] = s.DescribeLoadBalancers(ctx, []string{made.lb.LoadBalancerArn}, nil)
 	results[2], errs[2] = s.DescribeTargetGroups(ctx, nil, nil, "")
