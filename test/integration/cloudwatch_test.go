@@ -4,13 +4,21 @@ package integration
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	awshttp "github.com/aws/aws-sdk-go-v2/aws/transport/http"
 	"github.com/aws/aws-sdk-go-v2/service/cloudwatch"
 	"github.com/aws/aws-sdk-go-v2/service/cloudwatch/types"
+	"github.com/aws/aws-sdk-go-v2/service/sns"
+	"github.com/aws/aws-sdk-go-v2/service/sqs"
+	sqstypes "github.com/aws/aws-sdk-go-v2/service/sqs/types"
 	"github.com/aws/smithy-go"
 	"github.com/sivchari/golden"
 )
@@ -23,526 +31,575 @@ func newCloudWatchClient(t *testing.T) *cloudwatch.Client {
 	})
 }
 
-func TestCloudWatch_PutMetricData(t *testing.T) {
-	client := newCloudWatchClient(t)
-	ctx := t.Context()
+// dimensions returns the dimensions of the name and value pairs.
+func dimensions(pairs ...string) []types.Dimension {
+	result := make([]types.Dimension, 0, len(pairs)/2)
+	for i := 0; i < len(pairs); i += 2 {
+		result = append(result, types.Dimension{Name: aws.String(pairs[i]), Value: aws.String(pairs[i+1])})
+	}
 
-	// Put metric data.
-	_, err := client.PutMetricData(ctx, &cloudwatch.PutMetricDataInput{
-		Namespace: aws.String("TestNamespace"),
-		MetricData: []types.MetricDatum{
-			{
-				MetricName: aws.String("TestMetric"),
-				Value:      aws.Float64(100.0),
-				Unit:       types.StandardUnitCount,
-				Dimensions: []types.Dimension{
-					{
-						Name:  aws.String("Environment"),
-						Value: aws.String("Test"),
-					},
-				},
-			},
-		},
-	})
-	if err != nil {
+	return result
+}
+
+func putMetricData(t *testing.T, client *cloudwatch.Client, namespace string, data ...types.MetricDatum) {
+	t.Helper()
+
+	if _, err := client.PutMetricData(t.Context(), &cloudwatch.PutMetricDataInput{
+		Namespace:  aws.String(namespace),
+		MetricData: data,
+	}); err != nil {
 		t.Fatal(err)
 	}
 }
 
-func TestCloudWatch_ListMetrics(t *testing.T) {
-	client := newCloudWatchClient(t)
-	ctx := t.Context()
-
-	namespace := "TestListMetrics"
-	metricName := "ListTestMetric"
-
-	// Put metric data first.
-	_, err := client.PutMetricData(ctx, &cloudwatch.PutMetricDataInput{
-		Namespace: aws.String(namespace),
-		MetricData: []types.MetricDatum{
-			{
-				MetricName: aws.String(metricName),
-				Value:      aws.Float64(42.0),
-				Unit:       types.StandardUnitCount,
-			},
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// List metrics.
-	output, err := client.ListMetrics(ctx, &cloudwatch.ListMetricsInput{
-		Namespace:  aws.String(namespace),
-		MetricName: aws.String(metricName),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	found := false
-
-	for _, m := range output.Metrics {
-		if *m.Namespace == namespace && *m.MetricName == metricName {
-			found = true
-
-			break
-		}
-	}
-
-	if !found {
-		t.Errorf("metric %s/%s not found in list", namespace, metricName)
+// metricDatum returns a datapoint of the metric, which is of now.
+func metricDatum(name string, value float64, dims ...string) types.MetricDatum {
+	return types.MetricDatum{
+		MetricName: aws.String(name),
+		Value:      aws.Float64(value),
+		Dimensions: dimensions(dims...),
 	}
 }
 
 func TestCloudWatch_GetMetricStatistics(t *testing.T) {
 	client := newCloudWatchClient(t)
-	ctx := t.Context()
+	namespace := uniqueName("Kumo/Statistics")
 
-	namespace := "TestGetStats"
-	metricName := "StatsTestMetric"
-
-	// Put some metric data.
-	_, err := client.PutMetricData(ctx, &cloudwatch.PutMetricDataInput{
-		Namespace: aws.String(namespace),
-		MetricData: []types.MetricDatum{
-			{
-				MetricName: aws.String(metricName),
-				Value:      aws.Float64(10.0),
-				Unit:       types.StandardUnitCount,
-			},
-			{
-				MetricName: aws.String(metricName),
-				Value:      aws.Float64(20.0),
-				Unit:       types.StandardUnitCount,
-			},
-			{
-				MetricName: aws.String(metricName),
-				Value:      aws.Float64(30.0),
-				Unit:       types.StandardUnitCount,
-			},
+	putMetricData(t, client, namespace,
+		types.MetricDatum{
+			MetricName: aws.String("Latency"),
+			Values:     []float64{1, 2, 6},
+			Unit:       types.StandardUnitMilliseconds,
+			Dimensions: dimensions("Host", "a", "Zone", "z"),
 		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Get metric statistics.
-	now := time.Now()
-	output, err := client.GetMetricStatistics(ctx, &cloudwatch.GetMetricStatisticsInput{
-		Namespace:  aws.String(namespace),
-		MetricName: aws.String(metricName),
-		StartTime:  aws.Time(now.Add(-1 * time.Hour)),
-		EndTime:    aws.Time(now.Add(1 * time.Hour)),
-		Period:     aws.Int32(60),
-		Statistics: []types.Statistic{
-			types.StatisticSum,
-			types.StatisticAverage,
-			types.StatisticMinimum,
-			types.StatisticMaximum,
-			types.StatisticSampleCount,
+		// Another metric, as its dimensions differ.
+		metricDatum("Latency", 1000, "Host", "b", "Zone", "z"),
+		types.MetricDatum{
+			MetricName:      aws.String("Summarized"),
+			StatisticValues: &types.StatisticSet{SampleCount: aws.Float64(4), Sum: aws.Float64(20), Minimum: aws.Float64(1), Maximum: aws.Float64(9)},
 		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	)
 
-	golden.New(t, golden.WithIgnoreFields("Timestamp", "ResultMetadata")).Assert(t.Name(), output)
-}
+	// The datapoints are read as one period.
+	const period = 3600
 
-func TestCloudWatch_PutMetricAlarm(t *testing.T) {
-	client := newCloudWatchClient(t)
-	ctx := t.Context()
-
-	alarmName := "test-alarm"
-
-	// Put metric alarm.
-	_, err := client.PutMetricAlarm(ctx, &cloudwatch.PutMetricAlarmInput{
-		AlarmName:          aws.String(alarmName),
-		MetricName:         aws.String("TestMetric"),
-		Namespace:          aws.String("TestNamespace"),
-		Statistic:          types.StatisticAverage,
-		Period:             aws.Int32(60),
-		EvaluationPeriods:  aws.Int32(1),
-		Threshold:          aws.Float64(80.0),
-		ComparisonOperator: types.ComparisonOperatorGreaterThanThreshold,
-		ActionsEnabled:     aws.Bool(true),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteAlarms(context.Background(), &cloudwatch.DeleteAlarmsInput{
-			AlarmNames: []string{alarmName},
+	statistics := func(name string, end time.Time, dims []types.Dimension, stats ...types.Statistic) []types.Datapoint {
+		out, err := client.GetMetricStatistics(t.Context(), &cloudwatch.GetMetricStatisticsInput{
+			Namespace:  aws.String(namespace),
+			MetricName: aws.String(name),
+			Dimensions: dims,
+			StartTime:  aws.Time(end.Add(-2 * time.Hour)),
+			EndTime:    aws.Time(end),
+			Period:     aws.Int32(period),
+			Statistics: stats,
 		})
-	})
-}
+		if err != nil {
+			t.Fatal(err)
+		}
 
-func TestCloudWatch_DescribeAlarms(t *testing.T) {
-	client := newCloudWatchClient(t)
-	ctx := t.Context()
-
-	alarmName := "test-describe-alarm"
-
-	// Put metric alarm.
-	_, err := client.PutMetricAlarm(ctx, &cloudwatch.PutMetricAlarmInput{
-		AlarmName:          aws.String(alarmName),
-		MetricName:         aws.String("DescribeTestMetric"),
-		Namespace:          aws.String("TestNamespace"),
-		Statistic:          types.StatisticAverage,
-		Period:             aws.Int32(60),
-		EvaluationPeriods:  aws.Int32(1),
-		Threshold:          aws.Float64(90.0),
-		ComparisonOperator: types.ComparisonOperatorGreaterThanOrEqualToThreshold,
-	})
-	if err != nil {
-		t.Fatal(err)
+		return out.Datapoints
 	}
 
-	t.Cleanup(func() {
-		_, _ = client.DeleteAlarms(context.Background(), &cloudwatch.DeleteAlarmsInput{
-			AlarmNames: []string{alarmName},
-		})
+	now := time.Now().Add(time.Minute)
+	// The order of the dimensions does not make another metric.
+	reordered := dimensions("Zone", "z", "Host", "a")
+
+	golden.New(t, golden.WithIgnoreFields("Timestamp")).Assert(t.Name(), map[string]any{
+		"all": statistics("Latency", now, reordered, types.StatisticSampleCount, types.StatisticSum,
+			types.StatisticAverage, types.StatisticMinimum, types.StatisticMaximum),
+		"sumOnly":         statistics("Latency", now, reordered, types.StatisticSum),
+		"statisticValues": statistics("Summarized", now, nil, types.StatisticAverage),
+		"earlier":         statistics("Latency", now.Add(-3*time.Hour), reordered, types.StatisticSum),
 	})
-
-	// Describe alarms.
-	output, err := client.DescribeAlarms(ctx, &cloudwatch.DescribeAlarmsInput{
-		AlarmNames: []string{alarmName},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	golden.New(t, golden.WithIgnoreFields("AlarmArn", "AlarmConfigurationUpdatedTimestamp", "StateTransitionedTimestamp", "StateUpdatedTimestamp", "ResultMetadata")).Assert(t.Name(), output)
-}
-
-func TestCloudWatch_DeleteAlarms(t *testing.T) {
-	client := newCloudWatchClient(t)
-	ctx := t.Context()
-
-	alarmName := "test-delete-alarm"
-
-	// Put metric alarm.
-	_, err := client.PutMetricAlarm(ctx, &cloudwatch.PutMetricAlarmInput{
-		AlarmName:          aws.String(alarmName),
-		MetricName:         aws.String("DeleteTestMetric"),
-		Namespace:          aws.String("TestNamespace"),
-		Statistic:          types.StatisticAverage,
-		Period:             aws.Int32(60),
-		EvaluationPeriods:  aws.Int32(1),
-		Threshold:          aws.Float64(50.0),
-		ComparisonOperator: types.ComparisonOperatorLessThanThreshold,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Delete alarm.
-	_, err = client.DeleteAlarms(ctx, &cloudwatch.DeleteAlarmsInput{
-		AlarmNames: []string{alarmName},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Verify alarm is deleted.
-	output, err := client.DescribeAlarms(ctx, &cloudwatch.DescribeAlarmsInput{
-		AlarmNames: []string{alarmName},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if len(output.MetricAlarms) != 0 {
-		t.Errorf("expected alarm to be deleted, but found %d alarms", len(output.MetricAlarms))
-	}
 }
 
 func TestCloudWatch_GetMetricData(t *testing.T) {
 	client := newCloudWatchClient(t)
-	ctx := t.Context()
+	namespace := uniqueName("Kumo/MetricData")
+	at := time.Now().Add(-time.Hour).Truncate(time.Minute)
 
-	namespace := "TestGetMetricData"
-	metricName := "DataTestMetric"
+	// kumo refuses a Timestamp in the protocol of this SDK, so the datapoints
+	// of another time go in as AWS JSON.
+	postCloudWatchJSON(t.Context(), t, "PutMetricData", fmt.Sprintf(`{"Namespace": %q, "MetricData": [
+		{"MetricName": "Latency", "Value": 7, "Timestamp": %d},
+		{"MetricName": "Latency", "Value": 500, "Timestamp": %d},
+		{"MetricName": "Latency", "Value": 1000, "Timestamp": %d, "Dimensions": [{"Name": "Host", "Value": "a"}]}
+	]}`, namespace, at.Unix(), at.Add(-2*time.Hour).Unix(), at.Unix()))
+	// A datapoint without a timestamp is of now.
+	putMetricData(t, client, namespace, metricDatum("Untimed", 3))
 
-	// Put metric data.
-	_, err := client.PutMetricData(ctx, &cloudwatch.PutMetricDataInput{
-		Namespace: aws.String(namespace),
-		MetricData: []types.MetricDatum{
-			{
-				MetricName: aws.String(metricName),
-				Value:      aws.Float64(100.0),
-				Unit:       types.StandardUnitCount,
+	query := func(id, metric string) types.MetricDataQuery {
+		return types.MetricDataQuery{
+			Id: aws.String(id),
+			MetricStat: &types.MetricStat{
+				Metric: &types.Metric{Namespace: aws.String(namespace), MetricName: aws.String(metric)},
+				Period: aws.Int32(60),
+				Stat:   aws.String("Sum"),
 			},
-		},
+		}
+	}
+
+	out, err := client.GetMetricData(t.Context(), &cloudwatch.GetMetricDataInput{
+		StartTime:         aws.Time(at.Add(-time.Minute)),
+		EndTime:           aws.Time(time.Now().Add(time.Minute)),
+		MetricDataQueries: []types.MetricDataQuery{query("latency", "Latency"), query("untimed", "Untimed"), query("unknown", "Missing")},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	// Get metric data.
-	now := time.Now()
-	output, err := client.GetMetricData(ctx, &cloudwatch.GetMetricDataInput{
-		StartTime: aws.Time(now.Add(-1 * time.Hour)),
-		EndTime:   aws.Time(now.Add(1 * time.Hour)),
-		MetricDataQueries: []types.MetricDataQuery{
-			{
-				Id: aws.String("m1"),
-				MetricStat: &types.MetricStat{
-					Metric: &types.Metric{
-						Namespace:  aws.String(namespace),
-						MetricName: aws.String(metricName),
-					},
-					Period: aws.Int32(60),
-					Stat:   aws.String("Average"),
-				},
-			},
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
+	for _, result := range out.MetricDataResults {
+		if aws.ToString(result.Id) == "latency" && !slices.EqualFunc(result.Timestamps, []time.Time{at}, time.Time.Equal) {
+			t.Errorf("Timestamps = %v, want %v", result.Timestamps, at)
+		}
 	}
 
-	golden.New(t, golden.WithIgnoreFields("Timestamps", "ResultMetadata")).Assert(t.Name(), output)
+	golden.New(t, golden.WithIgnoreFields("Timestamps")).Assert(t.Name(), out.MetricDataResults)
 }
 
-func TestCloudWatch_PutMetricDataWithDimensions(t *testing.T) {
+func TestCloudWatch_ListMetrics(t *testing.T) {
 	client := newCloudWatchClient(t)
-	ctx := t.Context()
+	namespace, otherNamespace := "Kumo/List", "Kumo/ListOther"
 
-	namespace := "TestDimensions"
-	metricName := "DimensionMetric"
+	putMetricData(t, client, namespace,
+		metricDatum("Requests", 1, "Host", "a"),
+		metricDatum("Requests", 1, "Host", "b"),
+		metricDatum("Errors", 1, "Host", "a", "Zone", "z"),
+	)
+	putMetricData(t, client, otherNamespace, metricDatum("Requests", 1, "Host", "a"))
 
-	// Put metric data with dimensions.
-	_, err := client.PutMetricData(ctx, &cloudwatch.PutMetricDataInput{
-		Namespace: aws.String(namespace),
-		MetricData: []types.MetricDatum{
-			{
-				MetricName: aws.String(metricName),
-				Value:      aws.Float64(50.0),
-				Unit:       types.StandardUnitPercent,
-				Dimensions: []types.Dimension{
-					{
-						Name:  aws.String("InstanceId"),
-						Value: aws.String("i-12345"),
-					},
-					{
-						Name:  aws.String("InstanceType"),
-						Value: aws.String("t2.micro"),
-					},
-				},
-			},
-		},
+	list := func(input cloudwatch.ListMetricsInput) []types.Metric {
+		input.Namespace = aws.String(namespace)
+
+		out, err := client.ListMetrics(t.Context(), &input)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return out.Metrics
+	}
+
+	golden.New(t).Assert(t.Name(), map[string]any{
+		"namespace": list(cloudwatch.ListMetricsInput{}),
+		"name":      list(cloudwatch.ListMetricsInput{MetricName: aws.String("Requests")}),
+		"dimension": list(cloudwatch.ListMetricsInput{
+			Dimensions: []types.DimensionFilter{{Name: aws.String("Host"), Value: aws.String("a")}},
+		}),
+		"dimensionName": list(cloudwatch.ListMetricsInput{
+			Dimensions: []types.DimensionFilter{{Name: aws.String("Zone")}},
+		}),
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// List metrics with dimension filter.
-	output, err := client.ListMetrics(ctx, &cloudwatch.ListMetricsInput{
-		Namespace:  aws.String(namespace),
-		MetricName: aws.String(metricName),
-		Dimensions: []types.DimensionFilter{
-			{
-				Name:  aws.String("InstanceId"),
-				Value: aws.String("i-12345"),
-			},
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if len(output.Metrics) == 0 {
-		t.Fatal("expected at least one metric with matching dimensions, got none")
-	}
 }
 
-func TestCloudWatch_SetAlarmState(t *testing.T) {
-	client := newCloudWatchClient(t)
-	ctx := t.Context()
-	alarmName := "test-set-alarm-state"
+// putAlarm creates or updates the alarm and deletes it when the test ends.
+func putAlarm(t *testing.T, client *cloudwatch.Client, input *cloudwatch.PutMetricAlarmInput) {
+	t.Helper()
 
-	// Create alarm.
-	_, err := client.PutMetricAlarm(ctx, &cloudwatch.PutMetricAlarmInput{
-		AlarmName:          aws.String(alarmName),
-		MetricName:         aws.String("TestMetric"),
-		Namespace:          aws.String("TestNamespace"),
-		Statistic:          types.StatisticAverage,
-		Period:             aws.Int32(60),
-		EvaluationPeriods:  aws.Int32(1),
-		Threshold:          aws.Float64(50.0),
-		ComparisonOperator: types.ComparisonOperatorGreaterThanThreshold,
-	})
-	if err != nil {
+	if _, err := client.PutMetricAlarm(t.Context(), input); err != nil {
 		t.Fatal(err)
 	}
+
+	name := aws.ToString(input.AlarmName)
 
 	t.Cleanup(func() {
-		_, _ = client.DeleteAlarms(context.Background(), &cloudwatch.DeleteAlarmsInput{
-			AlarmNames: []string{alarmName},
-		})
+		_, _ = client.DeleteAlarms(context.Background(), &cloudwatch.DeleteAlarmsInput{AlarmNames: []string{name}})
 	})
+}
 
-	// SetAlarmState.
-	_, err = client.SetAlarmState(ctx, &cloudwatch.SetAlarmStateInput{
-		AlarmName:   aws.String(alarmName),
-		StateValue:  types.StateValueAlarm,
-		StateReason: aws.String("Test alarm"),
-	})
+// sumAlarm returns an alarm on the sum of a metric.
+func sumAlarm(name string) *cloudwatch.PutMetricAlarmInput {
+	return &cloudwatch.PutMetricAlarmInput{
+		AlarmName:          aws.String(name),
+		Namespace:          aws.String("Kumo/Alarms"),
+		MetricName:         aws.String("Errors"),
+		Statistic:          types.StatisticSum,
+		Period:             aws.Int32(60),
+		EvaluationPeriods:  aws.Int32(1),
+		Threshold:          aws.Float64(1),
+		ComparisonOperator: types.ComparisonOperatorGreaterThanOrEqualToThreshold,
+	}
+}
+
+func setAlarmState(t *testing.T, client *cloudwatch.Client, name string, state types.StateValue, reason string) {
+	t.Helper()
+
+	if _, err := client.SetAlarmState(t.Context(), &cloudwatch.SetAlarmStateInput{
+		AlarmName:   aws.String(name),
+		StateValue:  state,
+		StateReason: aws.String(reason),
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func describeAlarms(t *testing.T, client *cloudwatch.Client, input *cloudwatch.DescribeAlarmsInput) []types.MetricAlarm {
+	t.Helper()
+
+	out, err := client.DescribeAlarms(t.Context(), input)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	// DescribeAlarms should reflect the new state.
-	descOutput, err := client.DescribeAlarms(ctx, &cloudwatch.DescribeAlarmsInput{
-		AlarmNames: []string{alarmName},
+	return out.MetricAlarms
+}
+
+func alarmNames(alarms []types.MetricAlarm) []string {
+	names := []string{}
+	for _, alarm := range alarms {
+		names = append(names, aws.ToString(alarm.AlarmName))
+	}
+
+	return names
+}
+
+func TestCloudWatch_DescribeAlarms(t *testing.T) {
+	client := newCloudWatchClient(t)
+	prefix := "test-describe-alarms-"
+
+	full := &cloudwatch.PutMetricAlarmInput{
+		AlarmName:          aws.String(prefix + "full"),
+		AlarmDescription:   aws.String("latency is high"),
+		Namespace:          aws.String("Kumo/Alarms"),
+		MetricName:         aws.String("Latency"),
+		Dimensions:         dimensions("Host", "a"),
+		Statistic:          types.StatisticAverage,
+		Period:             aws.Int32(300),
+		EvaluationPeriods:  aws.Int32(3),
+		Threshold:          aws.Float64(90.5),
+		ComparisonOperator: types.ComparisonOperatorGreaterThanThreshold,
+		ActionsEnabled:     aws.Bool(false),
+		AlarmActions:       []string{"arn:aws:sns:us-east-1:000000000000:test-describe-alarm"},
+		OKActions:          []string{"arn:aws:sns:us-east-1:000000000000:test-describe-ok"},
+	}
+	putAlarm(t, client, full)
+	putAlarm(t, client, sumAlarm(prefix+"minimal"))
+	putAlarm(t, client, sumAlarm("test-described-elsewhere"))
+	setAlarmState(t, client, prefix+"minimal", types.StateValueAlarm, "test")
+
+	byName := describeAlarms(t, client, &cloudwatch.DescribeAlarmsInput{AlarmNames: []string{prefix + "full"}})
+	byPrefix := describeAlarms(t, client, &cloudwatch.DescribeAlarmsInput{AlarmNamePrefix: aws.String(prefix)})
+	inAlarm := describeAlarms(t, client, &cloudwatch.DescribeAlarmsInput{
+		AlarmNamePrefix: aws.String(prefix), StateValue: types.StateValueAlarm,
 	})
-	if err != nil {
+	onePage := describeAlarms(t, client, &cloudwatch.DescribeAlarmsInput{
+		AlarmNamePrefix: aws.String(prefix), MaxRecords: aws.Int32(1),
+	})
+
+	if _, err := client.DeleteAlarms(t.Context(), &cloudwatch.DeleteAlarmsInput{
+		AlarmNames: []string{prefix + "full", prefix + "minimal"},
+	}); err != nil {
 		t.Fatal(err)
 	}
+
 	golden.New(t, golden.WithIgnoreFields(
-		"AlarmArn", "StateUpdatedTimestamp", "AlarmConfigurationUpdatedTimestamp", "ResultMetadata",
-	)).Assert(t.Name(), descOutput)
+		"AlarmConfigurationUpdatedTimestamp", "StateUpdatedTimestamp", "StateTransitionedTimestamp",
+	)).Assert(t.Name(), map[string]any{
+		"byName":       byName,
+		"byPrefix":     alarmNames(byPrefix),
+		"inAlarmState": alarmNames(inAlarm),
+		"maxRecords1":  len(onePage),
+		"afterDelete":  alarmNames(describeAlarms(t, client, &cloudwatch.DescribeAlarmsInput{AlarmNamePrefix: aws.String(prefix)})),
+	})
 }
 
-func TestCloudWatch_TagOperations(t *testing.T) {
-	client := newCloudWatchClient(t)
-	ctx := t.Context()
+// historyRecord is an alarm history item without what differs on every run.
+type historyRecord struct {
+	Type    types.HistoryItemType
+	Summary string
+	Data    any
+}
 
-	alarmName := "test-tag-operations-alarm"
+// historyRecords returns the items with run, which makes their alarm name
+// unique, cut from their text.
+func historyRecords(t *testing.T, items []types.AlarmHistoryItem, run string) []historyRecord {
+	t.Helper()
 
-	// Create an alarm to tag.
-	_, err := client.PutMetricAlarm(ctx, &cloudwatch.PutMetricAlarmInput{
-		AlarmName:          aws.String(alarmName),
-		MetricName:         aws.String("TagTestMetric"),
-		Namespace:          aws.String("TestNamespace"),
-		Statistic:          types.StatisticAverage,
-		Period:             aws.Int32(60),
-		EvaluationPeriods:  aws.Int32(1),
-		Threshold:          aws.Float64(70.0),
-		ComparisonOperator: types.ComparisonOperatorGreaterThanThreshold,
-	})
-	if err != nil {
-		t.Fatal(err)
+	records := []historyRecord{}
+
+	for _, item := range items {
+		var data any
+
+		cut := strings.ReplaceAll(aws.ToString(item.HistoryData), run, "")
+		if err := json.Unmarshal([]byte(cut), &data); err != nil {
+			t.Fatalf("HistoryData is not JSON: %v (%s)", err, cut)
+		}
+
+		summary := strings.ReplaceAll(aws.ToString(item.HistorySummary), run, "")
+		records = append(records, historyRecord{Type: item.HistoryItemType, Summary: summary, Data: data})
 	}
 
-	t.Cleanup(func() {
-		_, _ = client.DeleteAlarms(context.Background(), &cloudwatch.DeleteAlarmsInput{
-			AlarmNames: []string{alarmName},
-		})
-	})
-
-	// Get the alarm ARN from DescribeAlarms.
-	descOutput, err := client.DescribeAlarms(ctx, &cloudwatch.DescribeAlarmsInput{
-		AlarmNames: []string{alarmName},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if len(descOutput.MetricAlarms) == 0 {
-		t.Fatal("expected alarm to exist after PutMetricAlarm")
-	}
-
-	alarmARN := *descOutput.MetricAlarms[0].AlarmArn
-
-	// TagResource — attach two tags.
-	_, err = client.TagResource(ctx, &cloudwatch.TagResourceInput{
-		ResourceARN: aws.String(alarmARN),
-		Tags: []types.Tag{
-			{Key: aws.String("Environment"), Value: aws.String("Production")},
-			{Key: aws.String("Team"), Value: aws.String("Platform")},
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// ListTagsForResource — verify both tags are returned.
-	listOutput, err := client.ListTagsForResource(ctx, &cloudwatch.ListTagsForResourceInput{
-		ResourceARN: aws.String(alarmARN),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_after_tag", listOutput)
-
-	// UntagResource — remove one tag.
-	_, err = client.UntagResource(ctx, &cloudwatch.UntagResourceInput{
-		ResourceARN: aws.String(alarmARN),
-		TagKeys:     []string{"Team"},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// ListTagsForResource — verify only the remaining tag is returned.
-	listOutput2, err := client.ListTagsForResource(ctx, &cloudwatch.ListTagsForResourceInput{
-		ResourceARN: aws.String(alarmARN),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_after_untag", listOutput2)
+	return records
 }
 
 func TestCloudWatch_DescribeAlarmHistory(t *testing.T) {
 	client := newCloudWatchClient(t)
-	ctx := t.Context()
-	alarmName := recordAlarmHistory(t, client)
+	run := "-" + uniqueSuffix()
+	name := "test-alarm-state" + run
 
-	input := &cloudwatch.DescribeAlarmHistoryInput{
-		AlarmName:       aws.String(alarmName),
-		HistoryItemType: types.HistoryItemTypeStateUpdate,
+	putAlarm(t, client, sumAlarm(name))
+
+	setAlarmState(t, client, name, types.StateValueAlarm, "breached")
+	// Neither the same state again nor a new configuration is a state change.
+	setAlarmState(t, client, name, types.StateValueAlarm, "breached")
+
+	updated := sumAlarm(name)
+	updated.Threshold = aws.Float64(2)
+	putAlarm(t, client, updated)
+
+	described := func() types.MetricAlarm {
+		alarms := describeAlarms(t, client, &cloudwatch.DescribeAlarmsInput{AlarmNames: []string{name}})
+		if len(alarms) != 1 {
+			t.Fatalf("alarms = %d, want 1", len(alarms))
+		}
+
+		return alarms[0]
+	}
+	afterUpdate := described()
+
+	// The timestamp of a response has millisecond precision. The requests
+	// above put the state change below that long after the alarm's creation.
+	before := time.Now().Truncate(time.Millisecond)
+
+	setAlarmState(t, client, name, types.StateValueOk, "recovered")
+
+	if got := aws.ToTime(described().StateUpdatedTimestamp); got.Before(before) {
+		t.Errorf("StateUpdatedTimestamp = %v, want the time of SetAlarmState, not before %v", got, before)
 	}
 
-	history, err := client.DescribeAlarmHistory(ctx, input)
-	if err != nil {
+	history := func(input cloudwatch.DescribeAlarmHistoryInput) *cloudwatch.DescribeAlarmHistoryOutput {
+		if input.AlarmName == nil {
+			input.AlarmName = aws.String(name)
+		}
+
+		out, err := client.DescribeAlarmHistory(t.Context(), &input)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return out
+	}
+
+	count := func(input cloudwatch.DescribeAlarmHistoryInput) int {
+		return len(history(input).AlarmHistoryItems)
+	}
+
+	hourAgo, inAnHour := aws.Time(time.Now().Add(-time.Hour)), aws.Time(time.Now().Add(time.Hour))
+	ascending := history(cloudwatch.DescribeAlarmHistoryInput{ScanBy: types.ScanByTimestampAscending})
+	counts := map[string]int{
+		"stateUpdates": count(cloudwatch.DescribeAlarmHistoryInput{HistoryItemType: types.HistoryItemTypeStateUpdate}),
+		"aroundNow":    count(cloudwatch.DescribeAlarmHistoryInput{StartDate: hourAgo, EndDate: inAnHour}),
+		"startsLater":  count(cloudwatch.DescribeAlarmHistoryInput{StartDate: inAnHour}),
+		"endedBefore":  count(cloudwatch.DescribeAlarmHistoryInput{EndDate: hourAgo}),
+		"composite":    count(cloudwatch.DescribeAlarmHistoryInput{AlarmTypes: []types.AlarmType{types.AlarmTypeCompositeAlarm}}),
+		"contributor":  count(cloudwatch.DescribeAlarmHistoryInput{AlarmContributorId: aws.String("deadbeef")}),
+		"otherAlarm":   count(cloudwatch.DescribeAlarmHistoryInput{AlarmName: aws.String("no-such-alarm")}),
+	}
+
+	// An item recorded between two pages does not shift the second one.
+	first := history(cloudwatch.DescribeAlarmHistoryInput{MaxRecords: aws.Int32(1)})
+	setAlarmState(t, client, name, types.StateValueAlarm, "breached")
+	second := history(cloudwatch.DescribeAlarmHistoryInput{MaxRecords: aws.Int32(1), NextToken: first.NextToken})
+
+	if _, err := client.DeleteAlarms(t.Context(), &cloudwatch.DeleteAlarmsInput{AlarmNames: []string{name}}); err != nil {
 		t.Fatal(err)
 	}
 
-	g := golden.New(t, golden.WithIgnoreFields("AlarmName", "Timestamp", "ResultMetadata"), golden.WithIgnoreOrder(false))
-	g.Assert(t.Name(), history)
+	counts["afterDelete"] = count(cloudwatch.DescribeAlarmHistoryInput{})
 
-	if _, err := client.DeleteAlarms(ctx, &cloudwatch.DeleteAlarmsInput{AlarmNames: []string{alarmName}}); err != nil {
-		t.Fatal(err)
-	}
-
-	history, err = client.DescribeAlarmHistory(ctx, input)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	g.Assert(t.Name()+"_after_delete", history)
+	golden.New(t, golden.WithIgnoreFields("alarmConfigurationUpdatedTimestamp"), golden.WithIgnoreOrder(false)).
+		Assert(t.Name(), map[string]any{
+			"alarmAfterUpdate": []any{afterUpdate.StateValue, aws.ToString(afterUpdate.StateReason), aws.ToFloat64(afterUpdate.Threshold)},
+			"history":          historyRecords(t, ascending.AlarmHistoryItems, run),
+			"firstPage":        historyRecords(t, first.AlarmHistoryItems, run),
+			"secondPage":       historyRecords(t, second.AlarmHistoryItems, run),
+			"counts":           counts,
+		})
 }
 
-func TestCloudWatch_DescribeAlarmHistory_Errors(t *testing.T) {
+// refusal is what a refused request answered.
+type refusal struct {
+	Status  int
+	Code    string
+	Message string
+}
+
+// refusalFrom returns what the request that failed with err was answered.
+func refusalFrom(t *testing.T, err error) refusal {
+	t.Helper()
+
+	var (
+		apiErr      smithy.APIError
+		responseErr *awshttp.ResponseError
+	)
+
+	if !errors.As(err, &apiErr) || !errors.As(err, &responseErr) {
+		t.Fatalf("expected an API error, got %v", err)
+	}
+
+	return refusal{Status: responseErr.HTTPStatusCode(), Code: apiErr.ErrorCode(), Message: apiErr.ErrorMessage()}
+}
+
+func TestCloudWatch_RefusedRequests(t *testing.T) {
 	client := newCloudWatchClient(t)
 
-	tests := []struct {
-		name  string
-		input *cloudwatch.DescribeAlarmHistoryInput
-	}{
-		{name: "max_records", input: &cloudwatch.DescribeAlarmHistoryInput{MaxRecords: aws.Int32(101)}},
-		{name: "next_token", input: &cloudwatch.DescribeAlarmHistoryInput{NextToken: aws.String("not-a-token")}},
+	history := func(input cloudwatch.DescribeAlarmHistoryInput) refusal {
+		_, err := client.DescribeAlarmHistory(t.Context(), &input)
+
+		return refusalFrom(t, err)
 	}
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			_, err := client.DescribeAlarmHistory(t.Context(), tt.input)
+	_, missingErr := client.SetAlarmState(t.Context(), &cloudwatch.SetAlarmStateInput{
+		AlarmName:   aws.String("test-no-such-alarm"),
+		StateValue:  types.StateValueAlarm,
+		StateReason: aws.String("test"),
+	})
 
-			var apiErr smithy.APIError
-			if !errors.As(err, &apiErr) {
-				t.Fatalf("expected an API error, got %v", err)
+	golden.New(t).Assert(t.Name(), map[string]refusal{
+		"setStateOfMissingAlarm": refusalFrom(t, missingErr),
+		"historyMaxRecords":      history(cloudwatch.DescribeAlarmHistoryInput{MaxRecords: aws.Int32(101)}),
+		"historyNextToken":       history(cloudwatch.DescribeAlarmHistoryInput{NextToken: aws.String("not-a-token")}),
+		"historyScanBy":          history(cloudwatch.DescribeAlarmHistoryInput{ScanBy: "Sideways"}),
+	})
+}
+
+// newAlarmActionTarget creates a topic with a queue subscribed to it, which
+// receives the messages as they are published.
+func newAlarmActionTarget(t *testing.T, topics *sns.Client, queues *sqs.Client, name string) (topicARN string, queueURL *string) {
+	t.Helper()
+
+	topic, err := topics.CreateTopic(t.Context(), &sns.CreateTopicInput{Name: aws.String(uniqueName(name))})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	queue, err := queues.CreateQueue(t.Context(), &sqs.CreateQueueInput{QueueName: aws.String(uniqueName(name))})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		_, _ = topics.DeleteTopic(context.Background(), &sns.DeleteTopicInput{TopicArn: topic.TopicArn})
+		_, _ = queues.DeleteQueue(context.Background(), &sqs.DeleteQueueInput{QueueUrl: queue.QueueUrl})
+	})
+
+	attributes, err := queues.GetQueueAttributes(t.Context(), &sqs.GetQueueAttributesInput{
+		QueueUrl:       queue.QueueUrl,
+		AttributeNames: []sqstypes.QueueAttributeName{sqstypes.QueueAttributeNameQueueArn},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := topics.Subscribe(t.Context(), &sns.SubscribeInput{
+		TopicArn:   topic.TopicArn,
+		Protocol:   aws.String("sqs"),
+		Endpoint:   aws.String(attributes.Attributes[string(sqstypes.QueueAttributeNameQueueArn)]),
+		Attributes: map[string]string{"RawMessageDelivery": "true"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	return aws.ToString(topic.TopicArn), queue.QueueUrl
+}
+
+// alarmMessage is what a notification of an alarm action says about the change.
+type alarmMessage struct {
+	AlarmName      string
+	OldStateValue  string
+	NewStateValue  string
+	NewStateReason string
+}
+
+// TestCloudWatch_AlarmActions reads what SetAlarmState published: kumo
+// publishes before it answers, so no message is still on its way.
+func TestCloudWatch_AlarmActions(t *testing.T) {
+	client := newCloudWatchClient(t)
+	topics, queues := newSNSClient(t), newSQSClient(t)
+	alarmTopic, alarmQueue := newAlarmActionTarget(t, topics, queues, "test-alarm-action")
+	okTopic, okQueue := newAlarmActionTarget(t, topics, queues, "test-ok-action")
+
+	for name, enabled := range map[string]bool{"test-action-alarm": true, "test-action-alarm-muted": false} {
+		input := sumAlarm(name)
+		input.ActionsEnabled = aws.Bool(enabled)
+		input.AlarmActions = []string{alarmTopic}
+		input.OKActions = []string{okTopic}
+		putAlarm(t, client, input)
+	}
+
+	setAlarmState(t, client, "test-action-alarm-muted", types.StateValueAlarm, "muted")
+	setAlarmState(t, client, "test-action-alarm", types.StateValueAlarm, "breached")
+	setAlarmState(t, client, "test-action-alarm", types.StateValueOk, "recovered")
+
+	received := func(queueURL *string) []alarmMessage {
+		out, err := queues.ReceiveMessage(t.Context(), &sqs.ReceiveMessageInput{QueueUrl: queueURL, MaxNumberOfMessages: 10})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		messages := []alarmMessage{}
+
+		for _, raw := range out.Messages {
+			var message alarmMessage
+			if err := json.Unmarshal([]byte(aws.ToString(raw.Body)), &message); err != nil {
+				t.Fatalf("notification is not JSON: %v (%s)", err, aws.ToString(raw.Body))
 			}
 
-			golden.New(t).Assert(tt.name, map[string]string{"Code": apiErr.ErrorCode(), "Message": apiErr.ErrorMessage()})
-		})
+			messages = append(messages, message)
+		}
+
+		return messages
 	}
+
+	golden.New(t).Assert(t.Name(), map[string][]alarmMessage{
+		"alarmActions": received(alarmQueue),
+		"okActions":    received(okQueue),
+	})
+}
+
+func TestCloudWatch_Tags(t *testing.T) {
+	client := newCloudWatchClient(t)
+	name := "test-tagged-alarm"
+	putAlarm(t, client, sumAlarm(name))
+
+	alarms := describeAlarms(t, client, &cloudwatch.DescribeAlarmsInput{AlarmNames: []string{name}})
+	if len(alarms) != 1 {
+		t.Fatalf("alarms = %d, want 1", len(alarms))
+	}
+
+	arn := alarms[0].AlarmArn
+
+	tag := func(pairs ...string) {
+		tags := make([]types.Tag, 0, len(pairs)/2)
+		for i := 0; i < len(pairs); i += 2 {
+			tags = append(tags, types.Tag{Key: aws.String(pairs[i]), Value: aws.String(pairs[i+1])})
+		}
+
+		if _, err := client.TagResource(t.Context(), &cloudwatch.TagResourceInput{ResourceARN: arn, Tags: tags}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	list := func() []types.Tag {
+		out, err := client.ListTagsForResource(t.Context(), &cloudwatch.ListTagsForResourceInput{ResourceARN: arn})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return out.Tags
+	}
+
+	tag("Environment", "Production", "Team", "Platform")
+	// A second call adds keys and overwrites the value of one already there.
+	tag("Environment", "Staging", "Cost", "42")
+	tagged := list()
+
+	if _, err := client.UntagResource(t.Context(), &cloudwatch.UntagResourceInput{
+		ResourceARN: arn, TagKeys: []string{"Team"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	golden.New(t).Assert(t.Name(), map[string][]types.Tag{"tagged": tagged, "untagged": list()})
 }
 
 // recordAlarmHistory creates an alarm, moves it to ALARM and then OK, and
@@ -551,33 +608,9 @@ func recordAlarmHistory(t *testing.T, client *cloudwatch.Client) string {
 	t.Helper()
 
 	alarmName := "test-alarm-history-" + uniqueSuffix()
-
-	if _, err := client.PutMetricAlarm(t.Context(), &cloudwatch.PutMetricAlarmInput{
-		AlarmName:          aws.String(alarmName),
-		MetricName:         aws.String("TestMetric"),
-		Namespace:          aws.String("TestNamespace"),
-		Statistic:          types.StatisticSum,
-		Period:             aws.Int32(60),
-		EvaluationPeriods:  aws.Int32(1),
-		Threshold:          aws.Float64(1),
-		ComparisonOperator: types.ComparisonOperatorGreaterThanOrEqualToThreshold,
-	}); err != nil {
-		t.Fatal(err)
-	}
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteAlarms(context.Background(), &cloudwatch.DeleteAlarmsInput{AlarmNames: []string{alarmName}})
-	})
-
-	for _, state := range []types.StateValue{types.StateValueAlarm, types.StateValueOk} {
-		if _, err := client.SetAlarmState(t.Context(), &cloudwatch.SetAlarmStateInput{
-			AlarmName:   aws.String(alarmName),
-			StateValue:  state,
-			StateReason: aws.String("test"),
-		}); err != nil {
-			t.Fatal(err)
-		}
-	}
+	putAlarm(t, client, sumAlarm(alarmName))
+	setAlarmState(t, client, alarmName, types.StateValueAlarm, "test")
+	setAlarmState(t, client, alarmName, types.StateValueOk, "test")
 
 	return alarmName
 }
