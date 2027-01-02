@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/fxamacker/cbor/v2"
+
 	"github.com/sivchari/kumo/internal/service"
 )
 
@@ -67,6 +69,19 @@ func (t *jsonTimestamp) UnmarshalJSON(data []byte) error {
 	}
 
 	t.Time = time.UnixMilli(int64(math.Round(seconds * 1000))).UTC()
+
+	return nil
+}
+
+// UnmarshalCBOR accepts the epoch time of RPC v2 CBOR, for request types
+// that the AWS JSON and CBOR protocols share.
+func (t *jsonTimestamp) UnmarshalCBOR(data []byte) error {
+	var v time.Time
+	if err := cbor.Unmarshal(data, &v); err != nil {
+		return fmt.Errorf("invalid timestamp: %w", err)
+	}
+
+	t.Time = v.UTC()
 
 	return nil
 }
