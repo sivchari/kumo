@@ -12,6 +12,7 @@ const (
 	maxNameLength        = 2048
 	maxDescriptionLength = 1024
 	maxHierarchyLevels   = 15
+	maxBatchNames        = 10
 
 	// publicParameterPath is where AWS publishes its public parameters.
 	publicParameterPath = "/aws/service/"
@@ -66,6 +67,29 @@ func validateEnum(member, value string, values []string) error {
 func tooLong(member string, limit int) *ParameterError {
 	return invalid("1 validation error detected: Value at '%s' failed to satisfy constraint: "+
 		"Member must have length less than or equal to %d", member, limit)
+}
+
+// batchNames returns the names a batch request is about, each one once and in
+// the order given.
+func batchNames(names []string) ([]string, error) {
+	if len(names) == 0 {
+		return nil, invalid("Names is required")
+	}
+
+	if len(names) > maxBatchNames {
+		return nil, invalid("1 validation error detected: Value '[%s]' at 'names' failed to satisfy constraint: "+
+			"Member must have length less than or equal to %d", strings.Join(names, ", "), maxBatchNames)
+	}
+
+	once := make([]string, 0, len(names))
+
+	for _, name := range names {
+		if !slices.Contains(once, name) {
+			once = append(once, name)
+		}
+	}
+
+	return once, nil
 }
 
 // validateNewName checks the name of a parameter about to be created. A name

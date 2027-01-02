@@ -93,13 +93,14 @@ func (s *Service) GetParameters(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if len(req.Names) == 0 {
-		writeSSMError(w, ErrInvalidParameterValue, "Names is required", http.StatusBadRequest)
+	names, err := batchNames(req.Names)
+	if err != nil {
+		handleSSMError(w, err)
 
 		return
 	}
 
-	params, invalidParams, err := s.storage.GetParameters(r.Context(), req.Names)
+	params, invalidParams, err := s.storage.GetParameters(r.Context(), names)
 	if err != nil {
 		writeSSMError(w, ErrServiceException, "Internal server error", http.StatusInternalServerError)
 
@@ -191,13 +192,14 @@ func (s *Service) DeleteParameters(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if len(req.Names) == 0 {
-		writeSSMError(w, ErrInvalidParameterValue, "Names is required", http.StatusBadRequest)
+	names, err := batchNames(req.Names)
+	if err != nil {
+		handleSSMError(w, err)
 
 		return
 	}
 
-	deleted, invalid, err := s.storage.DeleteParameters(r.Context(), req.Names)
+	deleted, invalid, err := s.storage.DeleteParameters(r.Context(), names)
 	if err != nil {
 		writeSSMError(w, ErrServiceException, "Internal server error", http.StatusInternalServerError)
 
