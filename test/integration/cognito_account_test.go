@@ -362,6 +362,45 @@ func TestCognito_DisableUser(t *testing.T) {
 	cognitoTokens(t, client, clientID, "self", cognitoPassword)
 }
 
+// TestCognito_ResendConfirmationCode checks that the code of a sign-up is sent
+// again to the phone number of a user who has yet to confirm it.
+func TestCognito_ResendConfirmationCode(t *testing.T) {
+	t.Parallel()
+
+	client := newCognitoClient(t)
+	ctx := t.Context()
+	poolID := createCognitoPool(t, client, &cognitoidentityprovider.CreateUserPoolInput{
+		AutoVerifiedAttributes: []types.VerifiedAttributeType{types.VerifiedAttributeTypePhoneNumber},
+	})
+	clientID := createCognitoClientID(t, client, poolID)
+
+	if _, err := signUpCognitoUser(ctx, client, clientID, "slow", "phone_number", "+15555550100"); err != nil {
+		t.Fatal(err)
+	}
+
+	resend := func() (*cognitoidentityprovider.ResendConfirmationCodeOutput, error) {
+		return client.ResendConfirmationCode(ctx, &cognitoidentityprovider.ResendConfirmationCodeInput{
+			ClientId: aws.String(clientID), Username: aws.String("slow"),
+		})
+	}
+
+	out, err := resend()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name(), out)
+
+	if _, err := client.ConfirmSignUp(ctx, &cognitoidentityprovider.ConfirmSignUpInput{
+		ClientId: aws.String(clientID), Username: aws.String("slow"), ConfirmationCode: aws.String(cognitoCode),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = resend()
+	assertAPIErrorCode(t, err, "InvalidParameterException")
+}
+
 // TestCognito_UpdateUserPoolClient checks that an update keeps the ID, secret
 // and name of a client and resets the settings that it leaves out.
 func TestCognito_UpdateUserPoolClient(t *testing.T) {

@@ -77,6 +77,7 @@ type Storage interface {
 	// Authentication operations.
 	SignUp(ctx context.Context, req *SignUpRequest) (*User, error)
 	ConfirmSignUp(ctx context.Context, clientID, username, code string) error
+	ResendConfirmationCode(ctx context.Context, clientID, username string) (*CodeDeliveryDetails, error)
 	ForgotPassword(ctx context.Context, clientID, username string) (*CodeDeliveryDetails, error)
 	ConfirmForgotPassword(ctx context.Context, clientID, username, code, password string) error
 	// Authenticate verifies the username/password for the client and returns

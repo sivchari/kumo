@@ -61,6 +61,48 @@ func (s *Service) ConfirmForgotPassword(w http.ResponseWriter, r *http.Request) 
 	writeEmpty(w, s.storage.ConfirmForgotPassword(r.Context(), req.ClientID, req.Username, req.ConfirmationCode, req.Password))
 }
 
+// ResendConfirmationCode handles the ResendConfirmationCode API, which sends
+// the code of a sign-up again.
+func (s *Service) ResendConfirmationCode(w http.ResponseWriter, r *http.Request) {
+	var req ResendConfirmationCodeRequest
+	if !decodeCognitoRequest(w, r, &req) {
+		return
+	}
+
+	if _, err := s.checkClient(r.Context(), req.ClientID, req.SecretHash, req.Username); err != nil {
+		handleError(w, err)
+
+		return
+	}
+
+	details, err := s.storage.ResendConfirmationCode(r.Context(), req.ClientID, req.Username)
+	writeCodeDelivery(w, details, err)
+}
+
+// ResendConfirmationCode says where the code of a sign-up that has yet to be
+// confirmed goes, which only a pool that verifies an address or number by itself
+// sends.
+func (s *MemoryStorage) ResendConfirmationCode(_ context.Context, clientID, username string) (*CodeDeliveryDetails, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	_, pool, user, err := s.signingInLocked(clientID, username)
+	if err != nil {
+		return nil, err
+	}
+
+	if user.UserStatus != UserStatusUnconfirmed {
+		return nil, invalidParameter("User is already confirmed.")
+	}
+
+	name := pool.codeAttribute(user.Attributes)
+	if name == "" {
+		return nil, invalidParameter("Cannot resend codes. Auto verification not turned on.")
+	}
+
+	return deliveryDetails(name, userAttributeValue(user.Attributes, name)), nil
+}
+
 // writeCodeDelivery writes where a code has gone, or err.
 func writeCodeDelivery(w http.ResponseWriter, details *CodeDeliveryDetails, err error) {
 	if err != nil {
