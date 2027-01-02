@@ -325,8 +325,16 @@ func (s *MemoryStorage) DeleteUserPool(_ context.Context, userPoolID string) err
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if _, ok := s.UserPools[userPoolID]; !ok {
+	pool, ok := s.UserPools[userPoolID]
+	if !ok {
 		return &ServiceError{Code: errUserPoolNotFound, Message: msgUserPoolNotFound}
+	}
+
+	if pool.DeletionProtection == deletionProtectionActive {
+		return &ServiceError{
+			Code:    errInvalidParameter,
+			Message: "The user pool cannot be deleted because deletion protection is activated.",
+		}
 	}
 
 	for clientID, client := range s.UserPoolClients {

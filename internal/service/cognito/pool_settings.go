@@ -1,5 +1,11 @@
 package cognito
 
+// The values of the DeletionProtection of a pool.
+const (
+	deletionProtectionActive   = "ACTIVE"
+	deletionProtectionInactive = "INACTIVE"
+)
+
 // repeatMfaLocked writes into the MFA configuration of the pool whether MFA is
 // on, which the pool says. The caller must hold s.mu.
 func (s *MemoryStorage) repeatMfaLocked(pool *UserPool) {
@@ -40,4 +46,6 @@ func (p *UserPool) configure(settings *UserPoolSettings) {
 	p.AdminCreateUserConfig = convertAdminCreateUserConfigInput(settings.AdminCreateUserConfig)
 	p.AutoVerifiedAttrs = settings.AutoVerifiedAttributes
 	p.MFAConfiguration = settings.MfaConfiguration
+	p.Tags = settings.UserPoolTags
+	p.DeletionProtection = settings.DeletionProtection
 }

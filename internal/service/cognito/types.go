@@ -68,6 +68,8 @@ type UserPool struct {
 	MFAConfiguration      string
 	EmailConfiguration    *EmailConfiguration
 	AdminCreateUserConfig *AdminCreateUserConfig
+	Tags                  map[string]string
+	DeletionProtection    string
 	SigningKey            *signingKey // RSA key pair used to sign and publish JWTs (lazily generated)
 }
 
@@ -211,6 +213,8 @@ type UserPoolSettings struct {
 	MfaConfiguration       string                      `json:"MfaConfiguration,omitempty"`
 	EmailConfiguration     *EmailConfigurationInput    `json:"EmailConfiguration,omitempty"`
 	AdminCreateUserConfig  *AdminCreateUserConfigInput `json:"AdminCreateUserConfig,omitempty"`
+	UserPoolTags           map[string]string           `json:"UserPoolTags,omitempty"`
+	DeletionProtection     string                      `json:"DeletionProtection,omitempty"`
 }
 
 // AdminCreateUserConfigInput represents the admin-create-user configuration in
