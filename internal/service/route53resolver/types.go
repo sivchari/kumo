@@ -325,6 +325,24 @@ type ListTagsForResourceResponse struct {
 	NextToken string `json:"NextToken,omitempty"`
 }
 
+// TagResourceRequest is the request for TagResource.
+type TagResourceRequest struct {
+	ResourceARN string `json:"ResourceArn"`
+	Tags        []Tag  `json:"Tags"`
+}
+
+// TagResourceResponse is the response for TagResource.
+type TagResourceResponse struct{}
+
+// UntagResourceRequest is the request for UntagResource.
+type UntagResourceRequest struct {
+	ResourceARN string   `json:"ResourceArn"`
+	TagKeys     []string `json:"TagKeys"`
+}
+
+// UntagResourceResponse is the response for UntagResource.
+type UntagResourceResponse struct{}
+
 // ErrorResponse represents a Route 53 Resolver error response.
 type ErrorResponse struct {
 	Type    string `json:"__type"`

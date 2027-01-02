@@ -1,6 +1,7 @@
 package route53resolver
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -465,6 +466,48 @@ func (s *Service) ListTagsForResource(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// TagResource handles the TagResource action.
+func (s *Service) TagResource(w http.ResponseWriter, r *http.Request) {
+	serveAction(w, r, checkTagRequest, func(ctx context.Context, req *TagResourceRequest) (any, error) {
+		return TagResourceResponse{}, s.storage.TagResource(ctx, req.ResourceARN, req.Tags)
+	})
+}
+
+// UntagResource handles the UntagResource action.
+func (s *Service) UntagResource(w http.ResponseWriter, r *http.Request) {
+	serveAction(w, r, checkUntagRequest, func(ctx context.Context, req *UntagResourceRequest) (any, error) {
+		return UntagResourceResponse{}, s.storage.UntagResource(ctx, req.ResourceARN, req.TagKeys)
+	})
+}
+
+// serveAction reads the request of an action, checks it and writes what do
+// answers.
+func serveAction[Req any](
+	w http.ResponseWriter, r *http.Request, check func(*Req) error, do func(context.Context, *Req) (any, error),
+) {
+	var req Req
+	if err := service.ReadJSONRequest(r, &req); err != nil {
+		writeResolverError(w, errInvalidParameter, "Failed to parse request body")
+
+		return
+	}
+
+	if err := check(&req); err != nil {
+		handleResolverError(w, err)
+
+		return
+	}
+
+	response, err := do(r.Context(), &req)
+	if err != nil {
+		handleResolverError(w, err)
+
+		return
+	}
+
+	writeJSONResponse(w, response)
+}
+
 // actionHandlers maps each action name to its handler.
 var actionHandlers = map[string]func(*Service, http.ResponseWriter, *http.Request){
 	"CreateResolverEndpoint":          (*Service).CreateResolverEndpoint,
@@ -481,6 +524,8 @@ var actionHandlers = map[string]func(*Service, http.ResponseWriter, *http.Reques
 	"DisassociateResolverRule":        (*Service).DisassociateResolverRule,
 	"ListResolverRuleAssociations":    (*Service).ListResolverRuleAssociations,
 	"ListTagsForResource":             (*Service).ListTagsForResource,
+	"TagResource":                     (*Service).TagResource,
+	"UntagResource":                   (*Service).UntagResource,
 }
 
 // DispatchAction routes the request to the appropriate handler based on X-Amz-Target header.
