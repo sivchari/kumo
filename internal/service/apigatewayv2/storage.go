@@ -28,6 +28,7 @@ const (
 	msgInvalidAuthorizerID  = "Invalid authorizer identifier specified"
 	msgInvalidIntegrationID = "Invalid integration identifier specified"
 	msgInvalidStageID       = "Invalid stage identifier specified"
+	msgInvalidDeploymentID  = "Invalid deployment identifier specified"
 )
 
 // defaultRegion is used to build AWS-shaped endpoints when AWS_DEFAULT_REGION
@@ -78,6 +79,10 @@ type Storage interface {
 	GetTags(ctx context.Context, arn string) (map[string]string, error)
 	TagResource(ctx context.Context, arn string, tags map[string]string) error
 	UntagResource(ctx context.Context, arn string, keys []string) error
+
+	// Change applies change to an API, which change leaves as it was when it
+	// fails.
+	Change(ctx context.Context, apiID string, change func(*APIData) error) error
 }
 
 // Option is a configuration option for MemoryStorage.
@@ -1032,7 +1037,7 @@ func (s *MemoryStorage) GetDeployment(_ context.Context, apiID, deploymentID str
 
 	deployment, exists := data.Deployments[deploymentID]
 	if !exists {
-		return nil, &ServiceError{Code: errNotFound, Message: "Invalid deployment identifier specified"}
+		return nil, &ServiceError{Code: errNotFound, Message: msgInvalidDeploymentID}
 	}
 
 	return deployment.clone(), nil
@@ -1067,7 +1072,7 @@ func (s *MemoryStorage) DeleteDeployment(_ context.Context, apiID, deploymentID 
 	}
 
 	if _, exists := data.Deployments[deploymentID]; !exists {
-		return &ServiceError{Code: errNotFound, Message: "Invalid deployment identifier specified"}
+		return &ServiceError{Code: errNotFound, Message: msgInvalidDeploymentID}
 	}
 
 	if err := data.checkDeploymentUnused(deploymentID); err != nil {

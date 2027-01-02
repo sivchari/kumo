@@ -104,7 +104,15 @@ func (s *Service) registerAPIRoutes(r service.Router) {
 	r.HandleFunc("POST", "/v2/apis/{apiId}/deployments", s.CreateDeployment)
 	r.HandleFunc("GET", "/v2/apis/{apiId}/deployments", s.GetDeployments)
 	r.HandleFunc("GET", "/v2/apis/{apiId}/deployments/{deploymentId}", s.GetDeployment)
+	r.HandleFunc("PATCH", "/v2/apis/{apiId}/deployments/{deploymentId}", s.UpdateDeployment)
 	r.HandleFunc("DELETE", "/v2/apis/{apiId}/deployments/{deploymentId}", s.DeleteDeployment)
+
+	// Routes that remove a part of an API, a stage or a route.
+	r.HandleFunc("DELETE", "/v2/apis/{apiId}/cors", s.DeleteCorsConfiguration)
+	r.HandleFunc("DELETE", "/v2/apis/{apiId}/stages/{stageName}/accesslogsettings", s.DeleteAccessLogSettings)
+	r.HandleFunc("DELETE", "/v2/apis/{apiId}/stages/{stageName}/routesettings/{routeKey...}", s.DeleteRouteSettings)
+	r.HandleFunc("DELETE", "/v2/apis/{apiId}/routes/{routeId}/requestparameters/{requestParameterKey...}",
+		s.DeleteRouteRequestParameter)
 
 	// Tag routes. The resource ARN is captured as a trailing wildcard
 	// because it contains ':' and '/' characters.
