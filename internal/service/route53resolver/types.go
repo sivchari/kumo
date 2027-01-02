@@ -22,6 +22,7 @@ type ResolverEndpoint struct {
 	ResolverEndpointType  string
 	Protocols             []string
 	IPAddresses           []*IPAddressResponse
+	Tags                  []Tag
 }
 
 // IPAddressRequest represents an IP address request.
@@ -59,6 +60,7 @@ type ResolverRule struct {
 	ShareStatus        string
 	CreationTime       string
 	ModificationTime   string
+	Tags               []Tag
 }
 
 // TargetAddress represents a target IP address for forwarding.
@@ -277,6 +279,47 @@ type ListResolverRuleAssociationsResponse struct {
 	NextToken                string                           `json:"NextToken,omitempty"`
 	MaxResults               int                              `json:"MaxResults"`
 	ResolverRuleAssociations []*ResolverRuleAssociationOutput `json:"ResolverRuleAssociations"`
+}
+
+// GetResolverRuleAssociationRequest is the request for
+// GetResolverRuleAssociation.
+type GetResolverRuleAssociationRequest struct {
+	ResolverRuleAssociationID string `json:"ResolverRuleAssociationId"`
+}
+
+// GetResolverRuleAssociationResponse is the response for
+// GetResolverRuleAssociation.
+type GetResolverRuleAssociationResponse struct {
+	ResolverRuleAssociation *ResolverRuleAssociationOutput `json:"ResolverRuleAssociation"`
+}
+
+// ListResolverEndpointIPAddressesRequest is the request for
+// ListResolverEndpointIpAddresses.
+type ListResolverEndpointIPAddressesRequest struct {
+	ResolverEndpointID string `json:"ResolverEndpointId"`
+	MaxResults         *int   `json:"MaxResults,omitempty"`
+	NextToken          string `json:"NextToken,omitempty"`
+}
+
+// ListResolverEndpointIPAddressesResponse is the response for
+// ListResolverEndpointIpAddresses.
+type ListResolverEndpointIPAddressesResponse struct {
+	IPAddresses []*IPAddressResponse `json:"IpAddresses"`
+	MaxResults  int                  `json:"MaxResults"`
+	NextToken   string               `json:"NextToken,omitempty"`
+}
+
+// ListTagsForResourceRequest is the request for ListTagsForResource.
+type ListTagsForResourceRequest struct {
+	ResourceARN string `json:"ResourceArn"`
+	MaxResults  *int   `json:"MaxResults,omitempty"`
+	NextToken   string `json:"NextToken,omitempty"`
+}
+
+// ListTagsForResourceResponse is the response for ListTagsForResource.
+type ListTagsForResourceResponse struct {
+	Tags      []Tag  `json:"Tags"`
+	NextToken string `json:"NextToken,omitempty"`
 }
 
 // ErrorResponse represents a Route 53 Resolver error response.

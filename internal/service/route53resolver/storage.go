@@ -46,6 +46,10 @@ type Storage interface {
 	ListResolverRuleAssociations(
 		ctx context.Context, maxResults int, nextToken string, filters ...Filter,
 	) ([]*ResolverRuleAssociation, string, error)
+	GetResolverRuleAssociation(ctx context.Context, id string) (*ResolverRuleAssociation, error)
+
+	// Tags
+	ResourceTags(ctx context.Context, arn string) ([]Tag, error)
 }
 
 // Option is a configuration option for MemoryStorage.
@@ -227,6 +231,7 @@ func (s *MemoryStorage) CreateResolverEndpoint(_ context.Context, req *CreateRes
 		ResolverEndpointType:  req.ResolverEndpointType,
 		Protocols:             slices.Clone(req.Protocols),
 		IPAddresses:           ipAddresses,
+		Tags:                  slices.Clone(req.Tags),
 	}
 
 	if endpoint.ResolverEndpointType == "" {
@@ -370,6 +375,7 @@ func (s *MemoryStorage) CreateResolverRule(_ context.Context, req *CreateResolve
 		ShareStatus:        "NOT_SHARED",
 		CreationTime:       now,
 		ModificationTime:   now,
+		Tags:               slices.Clone(req.Tags),
 	}
 
 	s.Rules[id] = rule
@@ -478,6 +484,45 @@ func (s *MemoryStorage) AssociateResolverRule(_ context.Context, req *AssociateR
 	s.saveLocked()
 
 	return assoc.clone(), nil
+}
+
+// GetResolverRuleAssociation retrieves a resolver rule association by ID.
+func (s *MemoryStorage) GetResolverRuleAssociation(_ context.Context, id string) (*ResolverRuleAssociation, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	assoc, exists := s.Associations[id]
+	if !exists {
+		return nil, &ResolverError{
+			Code:    errResourceNotFound,
+			Message: fmt.Sprintf("Resolver rule association with ID '%s' does not exist", id),
+		}
+	}
+
+	return assoc.clone(), nil
+}
+
+// ResourceTags returns the tags of the endpoint or rule that arn names.
+func (s *MemoryStorage) ResourceTags(_ context.Context, arn string) ([]Tag, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	for _, endpoint := range s.Endpoints {
+		if endpoint.ARN == arn {
+			return slices.Clone(endpoint.Tags), nil
+		}
+	}
+
+	for _, rule := range s.Rules {
+		if rule.ARN == arn {
+			return slices.Clone(rule.Tags), nil
+		}
+	}
+
+	return nil, &ResolverError{
+		Code:    errResourceNotFound,
+		Message: fmt.Sprintf("Resource '%s' does not exist", arn),
+	}
 }
 
 // DisassociateResolverRule disassociates a resolver rule from a VPC.
