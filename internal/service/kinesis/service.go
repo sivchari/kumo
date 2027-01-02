@@ -17,6 +17,8 @@ var _ io.Closer = (*Service)(nil)
 type Service struct {
 	storage  Storage
 	handlers map[string]http.HandlerFunc
+	// subscriptions are the SubscribeToShard calls being served.
+	subscriptions subscriptions
 }
 
 // New creates a new Kinesis service.

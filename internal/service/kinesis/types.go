@@ -168,6 +168,29 @@ type GetResourcePolicyResponse struct {
 	Policy string `json:"Policy"`
 }
 
+// StartingPosition is where a subscription reads from.
+type StartingPosition struct {
+	Type           string     `json:"Type"`
+	SequenceNumber string     `json:"SequenceNumber,omitempty"`
+	Timestamp      *timestamp `json:"Timestamp,omitempty"`
+}
+
+// SubscribeToShardRequest is the request for SubscribeToShard.
+type SubscribeToShardRequest struct {
+	ConsumerARN      string            `json:"ConsumerARN"`
+	ShardID          string            `json:"ShardId"`
+	StartingPosition *StartingPosition `json:"StartingPosition"`
+}
+
+// SubscribeToShardEvent is an event of a subscription.
+type SubscribeToShardEvent struct {
+	Records []RecordOutput `json:"Records"`
+	// ContinuationSequenceNumber is absent only at the end of a shard.
+	ContinuationSequenceNumber string       `json:"ContinuationSequenceNumber,omitempty"`
+	MillisBehindLatest         int64        `json:"MillisBehindLatest"`
+	ChildShards                []ChildShard `json:"ChildShards,omitempty"`
+}
+
 // EmptyResponse is the response of an operation that returns nothing.
 type EmptyResponse struct{}
 
